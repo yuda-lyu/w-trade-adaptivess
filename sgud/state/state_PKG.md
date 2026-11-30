@@ -15,6 +15,7 @@
 | 計時器相關之測試 | 測試皆以注入(`opt.sleep` / `opt.read`)或狀態同步,無「延時後斷言」;**1.0.46 起三處計時器皆帶 `opt.onTrace`**(`createResourceMonitor`、`runNodeProc`、`waitRunEnd` = `tools/waitEvent.mjs` 之輪詢本體〔抽出於 `src/arsi/waitEnd.mjs`〕;沿用 wsemi 之 `getTrace`;排程第 477 項 ①),測試以等事件為同步點、時間本身以假時鐘驗證 | R-PKG-8;`unit-run`、`unit-timerTrace` |
 | 測試不得改寫入版控之文件(排程第 580 項之③) | 輪末鉤子末段之專案文件自動整理(R-REC-17)以模組常數 `FD_ROOT` 之 `sgud` 為對象,測試改專案夾到暫存夾並不改變此路徑:8 個測試檔(`unit-dreamOnly`、`unit-envChangedHint`、`unit-fillBacklog`、`unit-fillRevise`、`unit-fillRun`、`unit-guardInline`、`unit-outwardSaturated`、`unit-signsClause`;修前於複本實測共 40 案觸發)於本庫之回饋檔 / 經驗檔逾上限時會改寫版控中之文件並多出 `<名>_<年月日>.md`(2026-11-21 曾產生 `feedback_20261121.md`)⇒ 各專案建構處設 `st.rsi.docLimits = false`(其餘已套者:`unit-evalHints`、`unit-aliasBase`;`unit-reworkId` 之專案建於子行程且 `ARSI_ROOT` 為暫存夾,刻意不套);守門:靜態(建專案且走到輪末鉤子之測試檔須關閉)+ 動態(同一次執行內每個測試前後比對本庫 `sgud`,有變動者於全部測試之後一併失敗並列出測試與檔名);**只動測試與守門,不動 `src`** | R-PKG-10;`unit-sgudUntouched`(4 案 + 動態守門)、變異 TI01 ~ TI09 |
 | 於 npm 包內執行測試 | `unit-package` 於無 `.git` 且無 `.gitignore` 時略過 `.gitignore` 之列項檢查、去識別掃描改以包內全部文字檔為範圍(只略過任一層 `node_modules` 與包根下之測試暫存夾);`npm pack` 解開後跑全套 0 失敗(188 通過、4 略過);有 `.git` 而缺 `.gitignore` 者仍失敗 | R-PKG-1、R-PKG-5;`unit-package` |
+| 路徑內外之判定與結果物件之失敗轉拋 | 操作掃描、寫入範圍、禁區字樣之來源、`fakeRound` 之假審定與三個測試工具之判定用 wsemi 之 `isPathInside` / `chkFsResult`(README〈Breaking changes〉);待併改:`src/cli/eval.mjs` 之 `logEval` 仍以前綴判定(屬評估器指紋) | R-PKG-13;`unit-pathInside`;變異 PI01 ~ PI29 |
 
 ## 5. 已知缺口與待辦
 

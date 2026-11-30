@@ -3,6 +3,7 @@ import strictAssert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import isPathInside from 'wsemi/src/isPathInside.mjs'
 
 
 //非嚴格斷言之動態盤點(規則 R-PKG-12; 排程第 614 項④; 補 test/tools/auditAssert.mjs 之靜態盤點: 期望值為變數者靜態無從得知其內容):
@@ -103,7 +104,7 @@ let siteOf = () => {
                 continue
             }
             //相對於工作目錄(Windows 之磁碟機代號大小寫不同者亦縮)
-            let under = p.toLowerCase().startsWith(`${root.toLowerCase()}/`)
+            let under = isPathInside(`${root.toLowerCase()}/`, p.toLowerCase())
             return `${under ? p.slice(root.length + 1) : p}:${m[2]}`
         }
     }

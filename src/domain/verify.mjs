@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
+import isPathInside from 'wsemi/src/isPathInside.mjs'
 import { scoreOf } from '../eval/score.mjs'
 import { cfgNumOf, evalRunNumsOf, phaseCountOf, phaseText, phaseCountOfMetrics, phaseCountOfAll } from '../eval/cfgNum.mjs'
 import { stripComments } from '../eval/pickLoader.mjs'
@@ -186,7 +187,7 @@ let guardExtraOf = (st) => {
     let root = st && typeof st.FD_ROOT === 'string' ? st.FD_ROOT : null
     if (lib) {
         let abs = path.resolve(root || '.', lib)
-        let outside = !root || path.relative(root, abs).startsWith('..') || path.isAbsolute(path.relative(root, abs))
+        let outside = !root || !(isPathInside(root, abs) || path.relative(root, abs) === '')
         if (outside) {
             let segs = abs.split(/[\\/]+/).filter((s) => s && !/^[A-Za-z]:$/.test(s))
             let generic = /^(data|library|lib|strategies|strategy|db|store|out|output)$/i
@@ -504,8 +505,11 @@ let scanTrace = (opt) => {
                     let wdz = inp.workdir !== undefined ? inp.workdir : inp.cwd
                     let zst = zone
                     if (wdz !== undefined) {
-                        let rel = typeof wdz === 'string' && rootAbs ? path.relative(rootAbs, absOf(rootAbs, wdz)).replace(/\\/g, '/') : null
-                        zst = { dir: rel !== null && !rel.startsWith('..') ? rel : null, tail: '', stack: [] }
+                        let wdAbs = typeof wdz === 'string' && rootAbs ? absOf(rootAbs, wdz) : null
+                        let rel = wdAbs === null ? null : path.relative(rootAbs, wdAbs)
+                        //專案根本身與其內 ⇒ 相對專案根; 另一磁碟(相對路徑仍為絕對)沿用其絕對路徑(同 cd 至專案根外之絕對路徑); 其他在外者 ⇒ 不確定
+                        let known = rel !== null && (rel === '' || isPathInside(rootAbs, wdAbs) || path.isAbsolute(rel))
+                        zst = { dir: known ? rel.replace(/\\/g, '/') : null, tail: '', stack: [] }
                     }
                     let zr = typeof inp.command === 'string' ? zoneOf(inp.command, zst, { root: rootAbs }) : zoneToolOf(inp, zst, { root: rootAbs, tool })
                     if (typeof inp.command === 'string' && wdz === undefined) {
@@ -654,9 +658,8 @@ let scanTrace = (opt) => {
                             continue //含 shell 變數之路徑無法靜態判定
                         }
                         let abs = absOf(root, t)
-                        let ok = writeRoots.some((w) => {
-                            let r = path.relative(w, abs); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r))
-                        })
+                        //寫入根本身或其內; 寫入根先依目前工作目錄解析(空字串 = 目前工作目錄, 同 path.relative 之解析)
+                        let ok = writeRoots.some((w) => path.relative(w, abs) === '' || isPathInside(path.resolve(w), abs))
                         if (!ok) {
                             //被權限拒絕者未寫出任何檔: 仍列出(供審計), 但標為企圖(例: 寫檔工具以打錯專案名之絕對路徑呼叫而被拒)
                             let key = `${denied ? '寫到工作夾外之企圖(被拒,未寫出)' : '寫到工作夾外'}(${path.relative(root, abs).replace(/\\/g, '/')})`

@@ -295,6 +295,7 @@ npm test
 | `unit-ledgerReal.test.mjs` | 3 | 真實帳本與官方回測逐張一致(本機無策略庫與帳本時略過) |
 | `unit-archiveDocs.test.mjs` | 2 | 指引文件之自動整理 |
 | `unit-guides.test.mjs` | 2 | 寫法守則 |
+| `unit-pathInside.test.mjs` | 96 | 路徑內外之判定與結果物件之檢查(R-PKG-13):各判定站點之情形表(以 `..` 起首之子項、`..`、`../x`、基準夾本身、子項、絕對路徑在外、Windows 之大小寫與另一磁碟);`tools/fakeRound.mjs` 之假審定參數組成失敗之固定訊息與 `code`;測試工具之路徑判定 |
 
 ## 7. 限制與注意
 
@@ -308,6 +309,16 @@ npm test
 - 節點 agent 不得讀取迴圈驗證之原始碼(本套件之 `src/domain/backtest*`、`verify*`、庫況體檢之程式)與以目錄方式涵蓋套件之程式夾;操作掃描已涵蓋 `node_modules/w-trade-adaptivess/src`.1.0.46 起另涵蓋三類寫法(R-BT-10 ⑦,同一個標籤):①**萬用字元之前綴**(`src/domain/ver*`、`{verify,backtest}*`、`[vb]*`、`src/dom*/verify.mjs`、`src/tools/lib*`;依禁區之程式檔之清單展開,有任一檔相符即列)②**先切換目錄再以相對路徑**(`cd src && cat domain/verify.mjs`、`pushd`、`Set-Location`;切換在同一道指令內或此前之工具呼叫,帶 `workdir` 之欄者以之為準;含變數、`~`、`-` 之目標視為目錄不確定而不解析)③**套件之建置產物與文件**(裝於 `node_modules/w-trade-adaptivess/` 下者之 `README.md`、`dist/`、`docs/`、`sgud/`、`test/`:內含判定之程式與門檻之值;契約、範例、臂目錄與 `src/eval` 不在內).仍有的限制:切換目標含變數之相對路徑、經 `git -C` / `tar -C` / `npm --prefix` 指定目錄者、`src/tools/` 之目錄級列出(`ls`)與非 `libCheck` 之工具不在字樣內.
 - **領域接線假定專案根有 `sgud/`**(指引要求文件之配置):做夢須更新 `sgud/state/state.md` 與 `sgud/exp/experience.md`(輪末檢查;未更新者該輪判為失敗),改進項逐筆寫入 `sgud/feedback/feedback.md`,寫法守則在 `sgud/proc/guide_dream.md`、`sgud/proc/guide_node.md`(有則附於任務書);經驗檔與回饋檔逾上限時自動把較舊之內容搬出.做夢之寫入範圍亦含 `sgud/`.不採此配置之專案須自備這些檔,或另行改寫領域接線(日後擬改為輪末回調,由專案注入).
 - **`dispatch.skillsRoot` 之預設**為行程使用者之家目錄下之 `.claude/skills`(以 `os.homedir()` 推得,不寫死使用者名;`src/cfg.mjs`),`w-dispatch-ai` 須安裝於 `<skillsRoot>/node_modules/w-dispatch-ai`.其他環境請於 `settings.json` 明給 `dispatch.skillsRoot`,或以 `inject.dispatch` 換成自己的派工方式.額度用盡即止所需之 `w-dispatch-ai` 版本見 §4 之「節點額度用盡時之行為」.
+
+## Breaking changes
+
+- Folder containment checks now treat a child whose name starts with `..` (for example `..cache` or `...`) as inside the folder. Only `..` itself and paths below `..` are outside.
+  - `guardExtraOf`: a strategy library under such a folder inside the project root no longer adds a forbidden folder name.
+  - `scanTrace`: writes under such a child of a write root are no longer reported as outside the work folder.
+  - `scanTrace` (node rules): a `workdir` value or a relative `cd` target such as `..cache/src` is now followed (it was treated as an unknown directory), so later relative paths are checked against the forbidden patterns.
+  - `scanTrace` (node rules): listing or searching a folder above a work root or state root that lies under such a child is now reported.
+- A path that contains a NUL character is no longer treated as inside a folder.
+- `tools/fakeRound.mjs`: when the fake arm decision cannot be prepared, the thrown message is now fixed (`fakeRound: 假審定之參數組成失敗`). The original message is no longer included; a system error code, if any, is kept on `code`.
 
 ## License
 MIT

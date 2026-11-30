@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { syncBuiltinESMExports } from 'node:module'
+import isPathInside from 'wsemi/src/isPathInside.mjs'
 
 
 //測試用之預載(node --import): 讓被測之命令列入口於結束時、釋放輪次鎖之前暫停, 供父行程於「入口仍持有鎖」之時點起第二個入口、觀察互斥(事件同步, 不以延時)
@@ -40,7 +41,7 @@ if (sig && go && lockFp && root) {
                 for (let t of targets) {
                     if (typeof t === 'string' || t instanceof URL) {
                         let n = norm(t instanceof URL ? t.pathname : t)
-                        if (n.startsWith(`${rootN}/`) && n !== lockN && !n.includes('/logs/') && !n.includes('/_hold_')) {
+                        if (isPathInside(rootN, n) && n !== lockN && !n.includes('/logs/') && !n.includes('/_hold_')) {
                             firstWrite = { op, rel: n.slice(rootN.length + 1), lock: readLock() }
                             break
                         }

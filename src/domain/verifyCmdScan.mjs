@@ -1,4 +1,5 @@
 import path from 'path'
+import isPathInside from 'wsemi/src/isPathInside.mjs'
 import { ENTRY_RULES, entryWrites } from './agentEntries.mjs'
 
 
@@ -495,9 +496,10 @@ let listRootExempt = (cmd, re, { base, workRoot, cwdKnown = true }) => {
         return false
     }
     let wr = path.resolve(workRoot)
+    //coversRoot, 路徑 p 是否為工作夾之根本身或其上層
     let coversRoot = (p) => {
-        let rel = path.relative(absOf(base, p), wr)
-        return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+        let from = absOf(base, p)
+        return path.relative(from, wr) === '' || isPathInside(from, wr)
     }
     for (let { r, pats } of need) {
         if (pats.some((w) => /[*?[]/.test(dropQuotes(w))) || (!r.paths.length && !r.stdin)) {
@@ -729,8 +731,9 @@ let rlCovers = (p, base, stateRoot) => {
     if (!isAbs && base === null) {
         return true
     }
-    let rel = path.relative(absOf(isAbs ? '.' : base, d || '.'), path.resolve(stateRoot))
-    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+    let from = absOf(isAbs ? '.' : base, d || '.')
+    let sr = path.resolve(stateRoot)
+    return path.relative(from, sr) === '' || isPathInside(from, sr)
 }
 //scriptListsRoot(src, base, stateRoot), 一段腳本(node / python 之內嵌腳本、here-doc 交給 node / python 者、寫入之程式檔之內容)是否遞迴列出狀態根或其上層:
 //  列目錄之呼叫(readdir / opendir / glob / os.walk / scandir / listdir / iterdir / rglob 類)∧ 遞迴之線索(recursive、isDirectory、withFileTypes、**、walk、rglob、is_dir)
@@ -1047,14 +1050,16 @@ let zoneOf = (cmd, st0, { root = '', depth = 0 } = {}) => {
             let t = zoneNorm(target)
             if (/^([A-Za-z]:\/|\/)/.test(t)) {
                 let a = absOf(rootN || '/', t).replace(/\\/g, '/').replace(/\/+$/, '')
-                //專案根之內 ⇒ 相對專案根(大小寫不拘地比對前綴、保留原寫法); 專案根之外 ⇒ 絕對路徑
-                st.dir = rootN && a.toLowerCase() === rootN.toLowerCase() ? '' : (rootN && a.toLowerCase().startsWith(`${rootN.toLowerCase()}/`) ? a.slice(rootN.length + 1) : a)
+                //專案根之內 ⇒ 相對專案根(大小寫不拘: 兩者先轉小寫再判定; 相對部分保留原寫法); 專案根之外 ⇒ 絕對路徑
+                let al = a.toLowerCase()
+                let rl = rootN.toLowerCase()
+                st.dir = rootN && al === rl ? '' : (rootN && isPathInside(`${rl}/`, al) ? a.slice(rootN.length + 1) : a)
                 st.tail = ''
             }
             else {
                 let r = join(baseOf(), t)
-                if (r.startsWith('..')) {
-                    //逾專案根(或不確定之基準之上): 不確定
+                if (r === '..' || r.startsWith('../')) {
+                    //逾專案根(或不確定之基準之上): 不確定; r 為正規化之相對字串、無基準夾可比 ⇒ 依首段判定(名稱以 .. 起首之子夾如 ..foo 在內)
                     st.dir = null
                     st.tail = ''
                 }

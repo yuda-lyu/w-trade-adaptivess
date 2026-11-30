@@ -2,6 +2,7 @@ import assert from 'assert/strict'
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
+import isPathInside from 'wsemi/src/isPathInside.mjs'
 import { stripSearchPatterns } from '../src/domain/verifyCmdScan.mjs'
 import { scanTrace, deniedHalt, datedIn, evalsLogged, evalsDistinct, noLogTried, lostVersions, notesOf, isHalfOf, shortShareOf, sideFlowIssue, extSurfaceOf, extFlagIssue, setGuardExtra, guardExtraOf, EXT_FLAG_HEAD } from '../src/domain/verify.mjs'
 import { backtestCfg } from '../src/domain/backtestCfg.mjs'
@@ -228,9 +229,8 @@ describe('守門:架構邊界', function () {
     it('回測期之私有根預設在專案夾之外;g_backtest.mjs 未授權即拒絕', () => {
         //R-BT-2
         let bt = backtestCfg({})
-        let r = path.relative(FD_ROOT, bt.privateRoot)
-        assert(r.startsWith('..'), `私有根 ${bt.privateRoot} 應在專案夾 ${FD_ROOT} 之外`)
-        assert(path.relative(bt.privateRoot, bt.ledgerDir) === path.join('ledger', 'full') && !path.relative(bt.privateRoot, bt.resultDir).startsWith('..'))
+        assert(!isPathInside(FD_ROOT, bt.privateRoot) && path.relative(FD_ROOT, bt.privateRoot) !== '', `私有根 ${bt.privateRoot} 應在專案夾 ${FD_ROOT} 之外`)
+        assert(path.relative(bt.privateRoot, bt.ledgerDir) === path.join('ledger', 'full') && isPathInside(bt.privateRoot, bt.resultDir))
         //backtestCfg 檔頭: 預設啟用; minLadder 預設 0(凡可評估且未超過硬上限之成品皆算); 旗標判準為七相位平均 > 0 且最差相位 > 0
         assert.deepEqual([bt.enabled, bt.minLadder, bt.rule], [true, 0, { meanMin: 0, worstPhaseMin: 0 }])
         let src = read(path.join(FD_ROOT, 'src', 'cli', 'backtest.mjs'))

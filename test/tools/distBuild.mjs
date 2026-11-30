@@ -1,4 +1,5 @@
 import path from 'path'
+import isPathInside from 'wsemi/src/isPathInside.mjs'
 
 
 //distBuild, 以 toolg/gDistRollup.mjs 同一組選項把指定套件根之 ./src 打包為 UMD 單檔(排程第 477 項 ② 之驗證用; 供 test/unit-pkgRoot.test.mjs 與於發布包解開之目錄驗證)
@@ -11,11 +12,11 @@ if (!root0 || !out0) {
 }
 let root = path.resolve(root0)
 let out = path.resolve(out0)
-let rel = path.relative(root, out).replace(/\\/g, '/')
-if (!rel || rel.startsWith('..')) {
+if (!isPathInside(root, out)) {
     console.log('輸出夾須在套件根之下')
     process.exit(2)
 }
+let rel = path.relative(root, out).replace(/\\/g, '/')
 let rollupFiles
 try {
     rollupFiles = (await import('w-package-tools/src/rollupFiles.mjs')).default

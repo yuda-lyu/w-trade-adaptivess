@@ -8,6 +8,7 @@
 import fs from 'fs'
 import path from 'path'
 import { spawnSync } from 'child_process'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import { settingsOrExit, FD_ROOT, P, cliGuard } from '../cfg.mjs'
 import { peekRound, nextLayerId, makePaths, readArmExtensions } from '../engineApi.mjs'
 import { writeJson } from '../engineProtocol.mjs'
@@ -187,9 +188,7 @@ let fakeLayer = nextLayerId(P0.catalog)
 g0.propose({ round: 0, from: '假主控', items: [{ kind: 'layer', title: '假新層', mechanism: '驗擴充' }, { kind: 'new', layer: fakeLayer, title: '假新臂', mechanism: '假機制之中性描述' }] })
 let decideFake = (id, o) => {
     let a = decideArgsOf(g0.list().find((x) => x.id === id), { accept: true, why: '假審定', ...o, catalog: g0.effectiveCatalog() })
-    if (a.error) {
-        throw new Error(a.error)
-    }
+    chkFsResult(a, 'fakeRound: 假審定之參數組成失敗')
     return g0.decide(id, a.args)
 }
 decideFake('P001', { desc: '驗擴充' })

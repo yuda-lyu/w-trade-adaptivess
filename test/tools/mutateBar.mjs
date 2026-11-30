@@ -1328,7 +1328,7 @@ let M = [
     ['ZN13', 'src/domain/verifyCmdScan.mjs', [["if (/^(?:\\/d|-[A-Za-z-]+)$/i.test(ws[k])) {", "if (false) {"]], ['unit-verifyZone']], //cmd 之 /d 與選項不略過
     ['ZN15', 'src/domain/verifyCmdScan.mjs', [["let r = abs ? absOf(rootN || '/', t).replace(/\\\\/g, '/') : join(base, t)", "let r = abs ? absOf(rootN || '/', t).replace(/\\\\/g, '/') : t"]], ['unit-verifyZone']], //相對路徑不依目錄解析與正規化
     ['ZN16', 'src/domain/verify.mjs', [["                        zone = zr.state", "                        void 0"]], ['unit-verifyZone']], //跨呼叫不沿用切換
-    ['ZN17', 'src/domain/verify.mjs', [["zst = { dir: rel !== null && !rel.startsWith('..') ? rel : null, tail: '', stack: [] }", "zst = zone"]], ['unit-verifyZone']], //不理會 workdir
+    ['ZN17', 'src/domain/verify.mjs', [["zst = { dir: known ? rel.replace(/\\\\/g, '/') : null, tail: '', stack: [] }", "zst = zone"]], ['unit-verifyZone']], //不理會 workdir
     ['ZN18', 'src/domain/verify.mjs', [["if (typeof inp.command === 'string' && wdz === undefined) {\n                        zone = zr.state", "if (typeof inp.command === 'string') {\n                        zone = zr.state"]], ['unit-verifyZone']], //帶 workdir 之呼叫改變持續之目錄
     ['ZN19', 'src/domain/verify.mjs', [["                if (nodeRules) {\n                    let rootAbs", "                if (true) {\n                    let rootAbs"]], ['unit-verifyZone']], //做夢亦套用
     ['ZN20', 'src/domain/verify.mjs', [["|node_modules[\\\\\\\\/]+${escRe(PKG_NAME)}[\\\\\\\\/]+(?:dist|docs|sgud|test|README)", "|node_modules[\\\\\\\\/]+${escRe(PKG_NAME)}[\\\\\\\\/]+(?:docs|sgud|test|README)"]], ['unit-verifyZone']], //dist 不在
@@ -1345,7 +1345,7 @@ let M = [
     ['ZN31', 'src/domain/verifyCmdScan.mjs', [["(?:(?:then|do|else|command|builtin|eval|exec)\\s+)?(cd|chdir", "(cd|chdir"]], ['unit-verifyZone']], //cd 之前綴與控制結構之關鍵字
     ['ZN32', 'src/domain/verifyCmdScan.mjs', [["            if (ZONE_DIR_RE.test(baseOf())) {\n                dirHit = true\n            }\n", ""]], ['unit-verifyZone']], //切換後之目錄本身落在禁區夾不列
     ['ZN33', 'src/domain/verifyCmdScan.mjs', [["                else {\n                    st.tail = r === '.' ? '' : r\n                }", "                else {\n                    st.tail = ''\n                }"]], ['unit-verifyZone']], //目錄不確定後不累積相對鏈
-    ['ZN34', 'src/domain/verifyCmdScan.mjs', [["                if (r.startsWith('..')) {", "                if (false) {"]], ['unit-verifyZone']], //逾專案根者不改為不確定(上層之同名夾 ../src 被當成本套件之 src; ⑦b 之不列案)
+    ['ZN34', 'src/domain/verifyCmdScan.mjs', [["                if (r === '..' || r.startsWith('../')) {", "                if (false) {"]], ['unit-verifyZone']], //逾專案根者不改為不確定(上層之同名夾 ../src 被當成本套件之 src; ⑦b 之不列案)
     ['ZN35', 'src/domain/verifyCmdScan.mjs', [["'sgud', 'sgud/rule/rulebook.md', 'sgud/state/state.md',", "'sgud',"]], ['unit-verifyZone']], //套件之 sgud 之代表檔不在候選
     ['ZN36', 'src/domain/verifyCmdScan.mjs', [["let raw = [...bases, ...(bases.length ? [] : globs)]", "let raw = [...bases, ...globs]"]], ['unit-verifyZone']], //有路徑欄者樣式欄亦單獨判(誤報)
     ['ZN37', 'src/domain/verifyCmdScan.mjs', [["/grep|search/i.test(tool) ? ['glob', 'include'] : ['pattern', 'glob', 'include']", "['pattern', 'glob', 'include']"]], ['unit-verifyZone']], //Grep 類之 pattern(內容之正規式)當路徑
@@ -1932,6 +1932,36 @@ let M = [
     ['EK10', 'src/arsi/dispatchers.mjs', [["                secrets = secretsOfWda(wda, env)\n", "                secrets = []\n"]], ['unit-errMaskSites']], //makeErrText 不取金鑰檔所列之金鑰(只用內建之樣式)
     ['EK11', 'src/arsi/dispatchers.mjs', [["let secrets = secretsOfWda(wda, env)\n    let norm", "let secrets = []\n    let norm"]], ['unit-errMaskSites']], //checkQuota 之秘密清單為空
     ['EK12', 'src/cli/rsi.mjs', [["errors: [errText(String((err && err.stack) || err), { max: 500 })] }", "errors: [String((err && err.stack) || err).slice(0, 500)] }"]], ['unit-errMaskSites']], //補做夢拋錯之堆疊(併入 hook.errors)不遮
+    //── 路徑內外之判定與 fakeRound 之結果檢查(R-PKG-13; unit-pathInside): PI01 ~ PI29 ──
+    ['PI01', 'src/domain/verify.mjs', [["let outside = !root || !(isPathInside(root, abs) || path.relative(root, abs) === '')", "let outside = !root || path.relative(root, abs).startsWith('..') || path.isAbsolute(path.relative(root, abs))"]], ['unit-pathInside']], //策略庫之內外回到前綴判定
+    ['PI02', 'src/domain/verify.mjs', [["isPathInside(root, abs) || path.relative(root, abs) === ''", "isPathInside(root, abs)"]], ['unit-pathInside']], //策略庫 = 專案根本身者判為在外
+    ['PI03', 'src/domain/verify.mjs', [["let outside = !root || !(isPathInside(root, abs) || path.relative(root, abs) === '')", "let outside = false"]], ['unit-pathInside']], //在外之策略庫不列
+    ['PI04', 'src/domain/verify.mjs', [["path.relative(w, abs) === '' || isPathInside(path.resolve(w), abs)", "path.relative(w, abs) === '' || (!path.relative(w, abs).startsWith('..') && !path.isAbsolute(path.relative(w, abs)))"]], ['unit-pathInside']], //寫入範圍回到前綴判定
+    ['PI05', 'src/domain/verify.mjs', [["path.relative(w, abs) === '' || isPathInside(path.resolve(w), abs)", "isPathInside(path.resolve(w), abs)"]], ['unit-pathInside']], //寫入根本身判為在外
+    ['PI06', 'src/domain/verify.mjs', [["isPathInside(path.resolve(w), abs)", "isPathInside(w, abs)"]], ['unit-pathInside']], //寫入根不先解析(空字串之寫入根改變)
+    ['PI07', 'src/domain/verify.mjs', [["path.relative(w, abs) === '' || isPathInside(path.resolve(w), abs)", "true"]], ['unit-pathInside']], //寫入範圍之檢查拿掉
+    ['PI08', 'src/domain/verifyCmdScan.mjs', [["return path.relative(from, wr) === '' || isPathInside(from, wr)", "return path.relative(from, wr) === '' || (!path.relative(from, wr).startsWith('..') && !path.isAbsolute(path.relative(from, wr)))"]], ['unit-pathInside']], //列出工作夾之根之上層判定回到前綴判定
+    ['PI09', 'src/domain/verifyCmdScan.mjs', [["return path.relative(from, wr) === '' || isPathInside(from, wr)", "return isPathInside(from, wr)"]], ['unit-pathInside']], //路徑 = 工作夾之根本身者免列
+    ['PI10', 'src/domain/verifyCmdScan.mjs', [["return path.relative(from, wr) === '' || isPathInside(from, wr)", "return false"]], ['unit-pathInside', 'unit-scanListRoot']], //上層判定拿掉
+    ['PI11', 'src/domain/verifyCmdScan.mjs', [["return path.relative(from, sr) === '' || isPathInside(from, sr)", "return path.relative(from, sr) === '' || (!path.relative(from, sr).startsWith('..') && !path.isAbsolute(path.relative(from, sr)))"]], ['unit-pathInside']], //遞迴列出狀態根之上層判定回到前綴判定
+    ['PI12', 'src/domain/verifyCmdScan.mjs', [["return path.relative(from, sr) === '' || isPathInside(from, sr)", "return isPathInside(from, sr)"]], ['unit-pathInside']], //路徑 = 狀態根本身者不列
+    ['PI13', 'src/domain/verifyCmdScan.mjs', [["return path.relative(from, sr) === '' || isPathInside(from, sr)", "return false"]], ['unit-pathInside', 'unit-scanEntryExec']], //判定拿掉
+    ['PI14', 'src/domain/verifyCmdScan.mjs', [["if (r === '..' || r.startsWith('../')) {", "if (r.startsWith('..')) {"]], ['unit-pathInside']], //相對之切換回到前綴判定
+    ['PI15', 'src/domain/verifyCmdScan.mjs', [["if (r === '..' || r.startsWith('../')) {", "if (r.startsWith('../')) {"]], ['unit-pathInside']], //恰為 .. 者不視為逾基準
+    ['PI16', 'src/domain/verifyCmdScan.mjs', [["if (r === '..' || r.startsWith('../')) {", "if (r === '..') {"]], ['unit-pathInside']], //../x 不視為逾基準
+    ['PI17', 'src/domain/verify.mjs', [["let known = rel !== null && (rel === '' || isPathInside(rootAbs, wdAbs) || path.isAbsolute(rel))", "let known = rel !== null && !rel.replace(/\\\\/g, '/').startsWith('..')"]], ['unit-pathInside']], //工作目錄欄回到前綴判定
+    ['PI18', 'src/domain/verify.mjs', [["isPathInside(rootAbs, wdAbs) || path.isAbsolute(rel))", "isPathInside(rootAbs, wdAbs))"]], ['unit-pathInside']], //另一磁碟之工作目錄改判不確定
+    ['PI19', 'src/domain/verify.mjs', [["rel === '' || isPathInside(rootAbs, wdAbs) || path.isAbsolute(rel)", "rel === '' || path.isAbsolute(rel)"]], ['unit-pathInside']], //專案根之內者判不確定
+    ['PI20', 'src/domain/verify.mjs', [["(rel === '' || isPathInside(rootAbs, wdAbs)", "(isPathInside(rootAbs, wdAbs)"]], ['unit-pathInside'], 'equiv'], //專案根本身判不確定(等價: 帶 workdir 之呼叫其狀態不沿用, dir '' 與 dir null + 空鏈於 zoneOf / zoneToolOf 之輸出相同; 以隨機指令對拍 0 差異)
+    ['PI21', 'src/domain/verifyCmdScan.mjs', [["st.dir = rootN && al === rl ? '' : ", "st.dir = "]], ['unit-pathInside']], //絕對之切換至專案根本身者保留絕對
+    ['PI22', 'src/domain/verifyCmdScan.mjs', [["(rootN && isPathInside(`${rl}/`, al) ? a.slice(rootN.length + 1) : a)", "a"]], ['unit-pathInside', 'unit-verifyZone']], //絕對之切換於專案根之內者不換成相對
+    ['PI23', 'src/domain/verifyCmdScan.mjs', [["isPathInside(`${rl}/`, al)", "isPathInside(rl, al)"]], ['unit-pathInside']], //專案根為磁碟根者(不補分隔)解析成該磁碟之目前目錄
+    ['PI24', 'src/tools/fakeRound.mjs', [["    chkFsResult(a, 'fakeRound: 假審定之參數組成失敗')\n", ""]], ['unit-pathInside']], //結果之檢查拿掉
+    ['PI25', 'src/tools/fakeRound.mjs', [["chkFsResult(a, 'fakeRound: 假審定之參數組成失敗')", "if (a.error) { throw new Error(a.error) }"]], ['unit-pathInside']], //回到以原訊息轉拋
+    ['PI26', 'test/tools/distBuild.mjs', [["if (!isPathInside(root, out)) {", "if (!path.relative(root, out) || path.relative(root, out).startsWith('..')) {"]], ['unit-pathInside']], //打包輸出夾回到前綴判定
+    ['PI27', 'test/tools/holdAtExit.mjs', [["isPathInside(rootN, n) && ", ""]], ['unit-pathInside']], //專案根之外之寫入亦記
+    ['PI28', 'test/tools/assertTap.mjs', [["let under = isPathInside(`${root.toLowerCase()}/`, p.toLowerCase())", "let under = false"]], ['unit-pathInside']], //工作目錄之下者不縮
+    ['PI29', 'test/tools/assertTap.mjs', [["let under = isPathInside(`${root.toLowerCase()}/`, p.toLowerCase())", "let under = true"]], ['unit-pathInside']], //工作目錄之外者亦縮
 ]
 
 let args = process.argv.slice(2)
