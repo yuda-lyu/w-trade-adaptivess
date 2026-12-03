@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { objReq, strReq, strOpt } from './inputs.mjs'
+import { dayTWOfStored } from './dayTW.mjs'
 
 
 //節點文件(node)與做夢文件(dream)之統一規格、檢核、渲染與儲存
@@ -709,17 +710,17 @@ let renderNodeMd = (d) => {
     //主控補記之未作用之臂(審計之後才發生者: 臂之定義修訂使本節點不再屬該臂, 或此欄設立前已審之節點; 規則 R-REC-20): 以此列為準
     if (isObj(d.control) && isObj(d.control.inactiveArms) && isArr(d.control.inactiveArms.arms)) {
         let c = d.control.inactiveArms
-        out.push(`- 未作用之臂(主控補記${typeof c.at === 'string' ? `;${c.at.slice(0, 10)}` : ''};以此為準): ${c.arms.length ? c.arms.join('、') : '無'}${isArr(c.offDef) && c.offDef.length ? `(其中依修訂後之定義不屬該臂、不計入已試: ${c.offDef.join('、')})` : ''}${typeof c.why === 'string' && c.why ? ` —— ${c.why}` : ''}`)
+        out.push(`- 未作用之臂(主控補記${typeof c.at === 'string' ? `;${dayTWOfStored(c.at)}` : ''};以此為準): ${c.arms.length ? c.arms.join('、') : '無'}${isArr(c.offDef) && c.offDef.length ? `(其中依修訂後之定義不屬該臂、不計入已試: ${c.offDef.join('、')})` : ''}${typeof c.why === 'string' && c.why ? ` —— ${c.why}` : ''}`)
     }
     //主控之側別曝險之放行(tools/exposure.mjs; 規則 R-REC-48): fingerprint = 放行時之成品指紋(指紋改變者放行失效); 撤銷者記 null(不列); 無此欄者逐字不變
     if (isObj(d.control) && isObj(d.control.exposureRelease)) {
         let c = d.control.exposureRelease
-        out.push(`- 側別曝險之放行(主控${typeof c.at === 'string' ? `;${c.at.slice(0, 10)}` : ''};綁定之指紋 ${typeof c.fingerprint === 'string' ? c.fingerprint.slice(0, 12) : '—'}): ${typeof c.why === 'string' ? c.why : ''}`)
+        out.push(`- 側別曝險之放行(主控${typeof c.at === 'string' ? `;${dayTWOfStored(c.at)}` : ''};綁定之指紋 ${typeof c.fingerprint === 'string' ? c.fingerprint.slice(0, 12) : '—'}): ${typeof c.why === 'string' ? c.why : ''}`)
     }
     //主控補記之成品之形式(tools/formSet.mjs; 規則 R-REC-53): 以此列為準; 清除者記 form: null(列「未歸類」); 無此欄者逐字不變
     if (isObj(d.control) && isObj(d.control.form)) {
         let c = d.control.form
-        out.push(`- 形式(主控補記${typeof c.at === 'string' ? `;${c.at.slice(0, 10)}` : ''};以此為準): ${formLabelOf(c.form)}${typeof c.why === 'string' && c.why ? ` —— ${c.why}` : ''}`)
+        out.push(`- 形式(主控補記${typeof c.at === 'string' ? `;${dayTWOfStored(c.at)}` : ''};以此為準): ${formLabelOf(c.form)}${typeof c.why === 'string' && c.why ? ` —— ${c.why}` : ''}`)
     }
     out.push('')
     return out.join('\n')
@@ -752,7 +753,7 @@ let renderDreamMd = (d) => {
         out.push('## 0. 迴圈註記(本文件完成後之更正;**與正文牴觸時以此為準**)')
         out.push('')
         for (let a of add) {
-            out.push(`- (${String(a.at || '').slice(0, 10)})${a.text}`)
+            out.push(`- (${dayTWOfStored(a.at || '')})${a.text}`)
         }
         out.push('')
     }

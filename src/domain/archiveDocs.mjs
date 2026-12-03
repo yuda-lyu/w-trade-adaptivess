@@ -1,9 +1,11 @@
 import fs from 'fs'
 import path from 'path'
 import { objReq, strReq, numOrDef } from '../arsi/inputs.mjs'
+import { dayTWOfMs, todayTW } from '../arsi/dayTW.mjs'
 
-//dateOf, 抽出日期: 有效之 Date(getTime 為有限數)原樣; 其餘(未給、字串、數字、無效之 Date)用現在(K3)
-let dateOf = (v) => (v instanceof Date && Number.isFinite(v.getTime()) ? v : new Date())
+//ymdOf, 抽出檔之檔名與檔頭所用之日期(YYYYMMDD; 台北日期, 不依主機時區; 規則 R-PKG-14), 只取一次(檢測之值即使用之值):
+//  有效之 Date(其台北日期之年份在 0000 ~ 9999)取其時點; 其餘(未給、字串、數字、無效或超出範圍之 Date)取現在(K3)
+let ymdOf = (v) => ((v instanceof Date ? dayTWOfMs(v.getTime()) : '') || todayTW()).replaceAll('-', '')
 
 //專案指引文件之自動整理(規則 R-REC-17; 無人值守時文件會逐輪變長, 節點與做夢每輪都要讀):
 //  經驗檔、回饋檔逾上限時, 把較舊之內容**原文搬到**同資料夾之 <名>_<年月日>.md(只搬不刪、條號與標題不變), 主檔留索引
@@ -12,11 +14,10 @@ let dateOf = (v) => (v instanceof Date && Number.isFinite(v.getTime()) ? v : new
 //    自最舊之節起整節搬出, 直到主檔 ≤ keepBytes; 至少保留最後 keepSections 節; 主檔之「## 已抽出之舊經驗」一節列各條之條號與標題(需要時再調閱)
 //  archiveFeedback({ fp, maxBytes, keepRows, date }) → { moved, file, before, after } 或 null
 //    回饋檔之結構: 檔頭 + 一張表(表頭兩列 + 各列); 保留最後 keepRows 列, 其餘搬出(搬出之檔帶同一表頭)
-let ymd = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
-let freeName = (dir, base, date) => {
-    let name = `${base}_${ymd(date)}.md`
+let freeName = (dir, base, ymd) => {
+    let name = `${base}_${ymd}.md`
     for (let i = 2; fs.existsSync(path.join(dir, name)); i++) {
-        name = `${base}_${ymd(date)}_${i}.md`
+        name = `${base}_${ymd}_${i}.md`
     }
     return name
 }
@@ -26,6 +27,7 @@ let INDEX_TITLE = '## 已抽出之舊經驗(原文在所列之檔;條號與標�
 /**
  * 經驗檔逾上限時,把較舊之節原文搬到同資料夾之 <名>_<年月日>.md,主檔留索引(會寫檔)
  * 輸入之檢測(R-EV-54):opt 非一般物件、fp 非非空字串 ⇒ 同步拋 invalid opt / opt.fp: must be …(先於任何寫入);maxBytes(正整數)、keepBytes、keepSections(非負整數)無效者(含 null、小數、負數、非數字)用預設(數字字串轉為數值);date 非有效之 Date 者用現在
+ * 抽出檔之檔名與檔頭之日期取 date 之台北日期(不依主機時區);台北日期之年份超出 0000～9999 之 Date 亦視為無效
  *
  * @param {Object} opt 輸入設定物件
  * @param {String} opt.fp 輸入經驗檔路徑
@@ -46,7 +48,7 @@ let archiveExperience = (opt) => {
     let maxBytes = numOrDef(maxBytes0, 'posInt', 30000)
     let keepBytes = numOrDef(keepBytes0, 'nonNegInt', 18000)
     let keepSections = numOrDef(keepSections0, 'nonNegInt', 2)
-    let date = dateOf(date0)
+    let ymd = ymdOf(date0)
     if (!fs.existsSync(fp)) {
         return null
     }
@@ -83,10 +85,10 @@ let archiveExperience = (opt) => {
     let entries = moved.flatMap((s) => s.lines).map((l) => l.match(/^(\d+)\. \*\*(.+?)\*\*/)).filter(Boolean).map((m) => ({ n: Number(m[1]), title: m[2] }))
     let dir = path.dirname(fp)
     let base = path.basename(fp, '.md')
-    let name = freeName(dir, base, date)
+    let name = freeName(dir, base, ymd)
     let from = entries.length ? Math.min(...entries.map((e) => e.n)) : null
     let to = entries.length ? Math.max(...entries.map((e) => e.n)) : null
-    let archive = [`# ${base}(${ymd(date)} 抽出之舊條目;原文照搬,條號與標題不變)`, '', `> 自 \`${path.basename(fp)}\` 抽出${from === null ? '' : `:第 ${from} ~ ${to} 條`}。主檔留有各條之條號與標題。`, '', ...moved.flatMap((s) => s.lines)].join('\n')
+    let archive = [`# ${base}(${ymd} 抽出之舊條目;原文照搬,條號與標題不變)`, '', `> 自 \`${path.basename(fp)}\` 抽出${from === null ? '' : `:第 ${from} ~ ${to} 條`}。主檔留有各條之條號與標題。`, '', ...moved.flatMap((s) => s.lines)].join('\n')
     fs.writeFileSync(path.join(dir, name), archive.endsWith('\n') ? archive : `${archive}\n`, 'utf8')
     let idxLines = idx.length ? idx[0].lines.slice() : [INDEX_TITLE, '']
     while (idxLines.length && idxLines[idxLines.length - 1].trim() === '') {
@@ -121,7 +123,7 @@ let archiveFeedback = (opt) => {
     let fp = strReq(fp0, 'opt.fp')
     let maxBytes = numOrDef(maxBytes0, 'posInt', 30000)
     let keepRows = numOrDef(keepRows0, 'nonNegInt', 14)
-    let date = dateOf(date0)
+    let ymd = ymdOf(date0)
     if (!fs.existsSync(fp)) {
         return null
     }
@@ -146,8 +148,8 @@ let archiveFeedback = (opt) => {
     let kept = rows.slice(rows.length - keepRows)
     let dir = path.dirname(fp)
     let base = path.basename(fp, '.md')
-    let name = freeName(dir, base, date)
-    fs.writeFileSync(path.join(dir, name), [`# ${base}(${ymd(date)} 抽出之舊列;原文照搬)`, '', `> 自 \`${path.basename(fp)}\` 抽出 ${moved.length} 列。`, '', ...th, ...moved, ''].join('\n'), 'utf8')
+    let name = freeName(dir, base, ymd)
+    fs.writeFileSync(path.join(dir, name), [`# ${base}(${ymd} 抽出之舊列;原文照搬)`, '', `> 自 \`${path.basename(fp)}\` 抽出 ${moved.length} 列。`, '', ...th, ...moved, ''].join('\n'), 'utf8')
     let note = `> 較早之 ${moved.length} 列已抽出至 \`${name}\`(原文照搬;需要時再調閱)。`
     while (head.length && head[head.length - 1].trim() === '') {
         head.pop()

@@ -1432,14 +1432,10 @@ let M = [
     ['IN23', 'src/cfg.mjs', [["let pm = isTool ? posMsgOf(entry, nSeen, a) : null\n                if (pm !== null && valMsg === null) {", "let pm = isTool ? posMsgOf(entry, nSeen, a) : null\n                if (false) {"]], ['unit-cliValues']], //位置引數之值不驗
     ['IN24', 'src/cfg.mjs', [["let pm = isTool ? posMsgOf(entry, nSeen, v) : null\n                    if (pm !== null && valMsg === null) {", "let pm = isTool ? posMsgOf(entry, nSeen, v) : null\n                    if (false) {"]], ['unit-cliValues']], //布林旗標之後之位置引數之值不驗
     ['IN25', 'src/cfg.mjs', [["    let x = rsiNumOf(v, kind)\n    return x === null ? def : x\n}\n\n//CLI_FLAGS", "    let x = Number(v)\n    return x === null ? def : x\n}\n\n//CLI_FLAGS"]], ['unit-cliValues']], //argNumOf 取 Number(原字串)
-    ['IN26', 'src/cfg.mjs', [["if (m === null || !calendarOk(m)) {", "if (m === null) {"]], ['unit-cliValues']], //T2 不核對日曆
-    ['IN27', 'src/cfg.mjs', [["d <= dim[mo - 1] &&", "d <= 31 &&"]], ['unit-cliValues']], //日不依月
-    ['IN28', 'src/cfg.mjs', [["&& h <= 23 &&", "&& h <= 24 &&"]], ['unit-cliValues']], //24 時
-    //IN29、IN30 為等價變異(第 5 欄 'equiv'): 分或秒為 60 者 `Date.parse` 本身回 NaN(V8 只滾動「日」, 不收分與秒之 60), 其後之 `Number.isFinite` 之核對仍拒 ⇒ `calendarOk` 之 `mi <= 59`、`s <= 59` 為重複之防線(保留以不依賴引擎之寬嚴); 等價之前提(Date.parse 對分、秒之 60 回 NaN)由 test/unit-cliValues 之時間字串案以斷言守住
-    ['IN29', 'src/cfg.mjs', [["mi <= 59 && s <= 59", "mi <= 60 && s <= 59"]], ['unit-cliValues'], 'equiv'], //60 分
-    ['IN30', 'src/cfg.mjs', [["mi <= 59 && s <= 59", "mi <= 59 && s <= 60"]], ['unit-cliValues'], 'equiv'], //60 秒
-    ['IN31', 'src/cfg.mjs', [["(y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 29 : 28", "y % 4 === 0 ? 29 : 28"]], ['unit-cliValues']], //閏年不排除世紀年
-    ['IN32', 'src/cfg.mjs', [["return m !== null && calendarOk(m) && Number.isFinite(Date.parse(`${v}Z`))", "return m !== null && Number.isFinite(Date.parse(`${v}Z`))"]], ['unit-cliValues']], //無時區之時間不核對日曆
+    //  年月日時分秒之範圍由 wsemi istime 擔任(第 846 項; 原手寫之 calendarOk 及其內部之變異 IN28 ~ IN31 隨之刪除)
+    ['IN26', 'src/cfg.mjs', [["$/.test(v) && istime(v.slice(0, 19)))) {", "$/.test(v))) {"]], ['unit-cliValues']], //T2 不核對日曆
+    ['IN27', 'src/cfg.mjs', [["$/.test(v) && istime(v.slice(0, 19)))) {", "$/.test(v) && istime(`${v.slice(0, 10)}T00:00:00`))) {"]], ['unit-cliValues']], //只核對日期部分(24 時照收)
+    ['IN32', 'src/cfg.mjs', [["$/.test(v) && istime(v.slice(0, 19)) && Number.isFinite", "$/.test(v) && Number.isFinite"]], ['unit-cliValues']], //無時區之時間不核對日曆
     //  設定檔之必給節與路徑欄、派工設定、辨識器
     ['IN34', 'src/cfg.mjs', [["if (o === null || typeof o !== 'object' || Array.isArray(o)) {", "if (o === null) {"]], ['unit-inputGates']],
     ['IN35', 'src/cfg.mjs', [["if (typeof v !== 'string' || v === '') {\n            throw new Error(`invalid ${where}: must be a non-empty string`)", "if (typeof v !== 'string') {\n            throw new Error(`invalid ${where}: must be a non-empty string`)"]], ['unit-inputGates']],
@@ -1553,7 +1549,7 @@ let M = [
     ['IN137', 'src/domain/archiveDocs.mjs', [["let maxBytes = numOrDef(maxBytes0, 'posInt', 30000)\n    let keepRows", "let maxBytes = maxBytes0 === undefined ? 30000 : maxBytes0\n    let keepRows"]], ['unit-inputOpt']],
     ['IN138', 'src/domain/archiveDocs.mjs', [["numOrDef(keepSections0, 'nonNegInt', 2)", "numOrDef(keepSections0, 'nonNegInt', 1)"]], ['unit-inputOpt']],
     ['IN139', 'src/domain/archiveDocs.mjs', [["numOrDef(keepRows0, 'nonNegInt', 14)", "numOrDef(keepRows0, 'nonNegInt', 13)"]], ['unit-inputOpt']],
-    ['IN140', 'src/domain/archiveDocs.mjs', [["let dateOf = (v) => (v instanceof Date && Number.isFinite(v.getTime()) ? v : new Date())", "let dateOf = (v) => (v instanceof Date ? v : new Date())"]], ['unit-inputOpt']],
+    ['IN140', 'src/domain/archiveDocs.mjs', [["((v instanceof Date ? dayTWOfMs(v.getTime()) : '') || todayTW())", "(v instanceof Date ? dayTWOfMs(v.getTime()) : todayTW())"]], ['unit-inputOpt']],
     ['IN141', 'src/domain/archiveDocs.mjs', [["let fp = strReq(fp0, 'opt.fp')\n    let maxBytes = numOrDef(maxBytes0, 'posInt', 30000)\n    let keepBytes", "let fp = fp0\n    let maxBytes = numOrDef(maxBytes0, 'posInt', 30000)\n    let keepBytes"]], ['unit-inputOpt']],
     ['IN142', 'src/domain/archiveDocs.mjs', [["numOrDef(keepBytes0, 'nonNegInt', 18000)", "numOrDef(keepBytes0, 'nonNegInt', 17000)"]], ['unit-inputOpt']],
     ['IN143', 'src/arsi/inputs.mjs', [["let kindOk = (k) => k === undefined || k === null || k === 'opencode' || k === 'claude'", "let kindOk = () => true"]], ['unit-inputOpt']],
@@ -1695,7 +1691,7 @@ let M = [
     ['FM10', 'src/domain/domain.mjs', [["let formOf = (n) => (n && n.evidence && FORMS.includes(n.evidence.form) ? n.evidence.form : null)", "let formOf = (n) => (n && n.evidence && n.evidence.form ? n.evidence.form : null)"]], ['unit-formRecord']], //值域外之值亦當形式
     ['FM11', 'src/arsi/records.mjs', [["        out.push(`- 形式(agent 自填): ${FORM_LABELS[d.conclusion.form]}`)\n", ""]], ['unit-formRecord']], //節點文件不列自標
     ['FM12', 'src/arsi/records.mjs', [["            out.push(`- 形式(審計所定): ${FORM_LABELS[au.form]}`)\n", ""]], ['unit-formRecord']], //節點文件不列審計所定
-    ['FM13', 'src/arsi/records.mjs', [["        out.push(`- 形式(主控補記${typeof c.at === 'string' ? `;${c.at.slice(0, 10)}` : ''};以此為準): ${formLabelOf(c.form)}${typeof c.why === 'string' && c.why ? ` —— ${c.why}` : ''}`)\n", ""]], ['unit-formRecord']], //節點文件不列主控補記
+    ['FM13', 'src/arsi/records.mjs', [["        out.push(`- 形式(主控補記${typeof c.at === 'string' ? `;${dayTWOfStored(c.at)}` : ''};以此為準): ${formLabelOf(c.form)}${typeof c.why === 'string' && c.why ? ` —— ${c.why}` : ''}`)\n", ""]], ['unit-formRecord']], //節點文件不列主控補記
     ['FM14', 'src/arsi/records.mjs', [["            out.push(`- 形式: ${FORM_LABELS[a.form]}`)\n", ""]], ['unit-formRecord']], //做夢文件不列形式
     ['FM15', 'src/tools/formSet.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {", "if (false) takeRoundLockOrExit(st.rsi.root, (lock) => {"]], ['unit-formRecord']], //輪次進行中不拒(錨點隨 peekRunLock 改為 takeRoundLockOrExit 而更新; 排程第 622 項)
     ['FM16', 'src/tools/formSet.mjs', [["let fv = formArg.trim() === 'none' ? null : formArg.trim()", "let fv = formArg.trim()"]], ['unit-formRecord']], //none 不清除
@@ -1962,6 +1958,24 @@ let M = [
     ['PI27', 'test/tools/holdAtExit.mjs', [["isPathInside(rootN, n) && ", ""]], ['unit-pathInside']], //專案根之外之寫入亦記
     ['PI28', 'test/tools/assertTap.mjs', [["let under = isPathInside(`${root.toLowerCase()}/`, p.toLowerCase())", "let under = false"]], ['unit-pathInside']], //工作目錄之下者不縮
     ['PI29', 'test/tools/assertTap.mjs', [["let under = isPathInside(`${root.toLowerCase()}/`, p.toLowerCase())", "let under = true"]], ['unit-pathInside']], //工作目錄之外者亦縮
+    //── 文件日期取台北日期(DT 系列; 規則 R-PKG-14; 第 846 項): src/arsi/dayTW.mjs 與各使用處 ──
+    ['DT01', 'src/arsi/dayTW.mjs', [["const OFFSET_MS = 8 * 3600000", "const OFFSET_MS = 0"]], ['unit-dateTZ']], //指定時點取 UTC 日期
+    ['DT02', 'src/arsi/dayTW.mjs', [["let todayTW = () => genClockTZ(TZ_DOC).date8()", "let todayTW = () => new Date().toISOString().slice(0, 10)"]], ['unit-dateTZ']], //現在取 UTC 日期
+    ['DT03', 'src/domain/domain.mjs', [["`(${todayTW()} 以改版後之評估器重跑:", "`(${new Date().toISOString().slice(0, 10)} 以改版後之評估器重跑:"]], ['unit-reworkId']], //重跑註記回到 UTC 日期
+    ['DT04', 'src/domain/domain.mjs', [["`(${todayTW()} 補算擴充診斷:", "`(${new Date().toISOString().slice(0, 10)} 補算擴充診斷:"]], ['unit-fillRevise']], //補算註記回到 UTC 日期
+    ['DT05', 'src/arsi/records.mjs', [["`;${dayTWOfStored(c.at)}` : ''};以此為準): ${c.arms", "`;${c.at.slice(0, 10)}` : ''};以此為準): ${c.arms"]], ['unit-dateTZ']], //未作用之臂之補記日期回到 UTC
+    ['DT06', 'src/arsi/records.mjs', [["`;${dayTWOfStored(c.at)}` : ''};綁定之指紋", "`;${c.at.slice(0, 10)}` : ''};綁定之指紋"]], ['unit-dateTZ']], //放行之日期回到 UTC
+    ['DT07', 'src/arsi/records.mjs', [["`;${dayTWOfStored(c.at)}` : ''};以此為準): ${formLabelOf", "`;${c.at.slice(0, 10)}` : ''};以此為準): ${formLabelOf"]], ['unit-dateTZ']], //形式之補記日期回到 UTC
+    ['DT08', 'src/arsi/records.mjs', [["- (${dayTWOfStored(a.at || '')})", "- (${String(a.at || '').slice(0, 10)})"]], ['unit-dateTZ']], //迴圈註記日期回到 UTC
+    ['DT09', 'src/domain/archiveDocs.mjs', [["(v instanceof Date ? dayTWOfMs(v.getTime()) : '')", "(v instanceof Date && Number.isFinite(v.getTime()) ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}` : '')"]], ['unit-dateTZ']], //給定之時點取主機本機日期
+    ['DT10', 'src/domain/archiveDocs.mjs', [["|| todayTW()).replaceAll", "|| new Date().toISOString().slice(0, 10)).replaceAll"]], ['unit-dateTZ']], //未給者取 UTC 日期
+    ['DT11', 'src/arsi/dayTW.mjs', [["return day || s.slice(0, 10)", "return day"]], ['unit-dateTZ']], //非時刻之已存值不照原字串
+    ['DT12', 'src/arsi/dayTW.mjs', [["return y >= 0 && y <= 9999 ? d.toISOString().slice(0, 10) : ''", "return d.toISOString().slice(0, 10)"]], ['unit-dateTZ']], //年份範圍不檢
+    ['DT13', 'src/arsi/dayTW.mjs', [["(?:\\.\\d{1,3})?(?:Z|", "\\.\\d{3}(?:Z|"]], ['unit-dateTZ']], //無毫秒之帶時區時刻不換算
+    ['DT14', 'src/arsi/dayTW.mjs', [["&& istime(s.slice(0, 19)) ? ", "? "]], ['unit-dateTZ']], //不核對日曆(2 月 30 日滾動)
+    ['DT15', 'src/domain/archiveDocs.mjs', [["(v instanceof Date ? dayTWOfMs(v.getTime()) : '')", "(v instanceof Date ? dayTWOfMs(v.getTime()) && dayTWOfMs(v.getTime()) : '')"]], ['unit-dateTZ']], //抽出日期取兩次(檢測之值非使用之值)
+    ['DT16', 'src/arsi/dayTW.mjs', [["(?:\\.\\d{1,3})?(?:Z|", "(?:\\.\\d{3})?(?:Z|"]], ['unit-dateTZ']], //1 ~ 2 位之小數秒不換算
+    ['DT17', 'src/arsi/dayTW.mjs', [["(?:Z|[+-]\\d{2}:\\d{2})$/", "(?:Z|[+-]\\d{2}:\\d{2})?$/"]], ['unit-dateTZ']], //無時區之字串依主機時區換算
 ]
 
 let args = process.argv.slice(2)

@@ -7,6 +7,7 @@ import { specHash } from '../src/engineApi.mjs'
 import * as FP from '../src/domain/fillPlan.mjs'
 import * as FK from '../src/domain/fillKeys.mjs'
 import { makeTmp } from './tools/synthLedger.mjs'
+import { fakeClock } from './tools/fakeClock.mjs'
 import { runNodeProc } from '../src/domain/proc.mjs'
 import { pathToFileURL, fileURLToPath } from 'url'
 import { spawnSync } from 'child_process'
@@ -439,6 +440,20 @@ describe('附算與補算之採信條件與邊界', function () {
         }
         let notes = P.records.getNodeDoc(ids[1]).harness.notes
         assert.equal(notes.filter((s) => /^\(\d{4}-\d{2}-\d{2} 補算擴充診斷:/.test(s)).length, 1, JSON.stringify(notes))
+    })
+
+    it('節點文件之補算註記之日期取台北日期(台北凌晨注入時刻;規則 R-PKG-14)', async () => {
+        let { P, ids, runEval } = mk2()
+        //2026-12-03T16:30Z = 台北 12-04 00:30(UTC 日期為 12-03)
+        let restore = fakeClock('2026-12-03T16:30:00.000Z')
+        try {
+            await P.fill({ targets: [ids[1]], force: true, postfit: false, runEval, storeAfter: false })
+        }
+        finally {
+            restore()
+        }
+        let notes = P.records.getNodeDoc(ids[1]).harness.notes
+        assert.equal(notes.filter((s) => s.startsWith('(2026-12-04 補算擴充診斷:')).length, 1, JSON.stringify(notes))
     })
 
     it('原子寫入:補算檔與狀態檔皆先寫暫存檔(帶行程代號)再改名;不直接寫正式檔', async () => {

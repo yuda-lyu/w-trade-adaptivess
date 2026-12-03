@@ -1,6 +1,7 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import istime from 'wsemi/src/istime.mjs'
 import { rsiNumOf, RSI_NUM_KINDS } from './arsi/rsiNums.mjs'
 import { agentsCheck } from './arsi/inputs.mjs'
 import { evalScoreOf, FREQ_BANDS_ORDER_CODE } from './eval/cfgNum.mjs'
@@ -295,21 +296,14 @@ let CLI_VALUES = {
  * @example
  * timeMsOf('2026-11-23T10:00:00Z') // => 1795428000000
  */
+//  年月日時分秒是否真實存在以 wsemi 之 istime 核對(前 19 字): V8 之 Date.parse 會把 2026-02-30 滾成 3 月 2 日、T24:00:00 接受 ⇒ 不能只靠 Date.parse
 let timeMsOf = (v) => {
-    let m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(?:Z|[+-](\d{2}):(\d{2}))?$/.exec(v) : null
-    if (m === null || !calendarOk(m)) {
+    if (!(typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})?$/.test(v) && istime(v.slice(0, 19)))) {
         return null
     }
     //帶時差者之時差須為 00:00 ~ 23:59(以下之 Date.parse 對 +99:99 之類回 NaN, 一併擋)
     let ms = Date.parse(v)
     return Number.isFinite(ms) ? ms : null
-}
-
-//calendarOk, 年月日時分秒之範圍(正規式之前六組; 月 1 ~ 12、日 1 ~ 該月之日數〔含閏年〕、時 0 ~ 23、分 0 ~ 59、秒 0 ~ 59): V8 之 Date.parse 會把 2026-02-30 滾成 3 月 2 日、T24:00:00 接受 ⇒ 另以此核對「真實存在之時刻」
-let calendarOk = (m) => {
-    let [y, mo, d, h, mi, s] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6])]
-    let dim = [31, (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-    return mo >= 1 && mo <= 12 && d >= 1 && d <= dim[mo - 1] && h <= 23 && mi <= 59 && s <= 59
 }
 
 //isLocalTimeStr, 無時區之時間字串(YYYY-MM-DDTHH:mm:ss, 可帶 .SSS; 設定檔 periods 所用之寫法, 評估器以 `${v}Z` 解析)是否有效: 真實存在之時刻(同 timeMsOf 之範圍核對); 帶 Z 或時差者無效(附加 Z 後不可解析)
@@ -323,8 +317,7 @@ let calendarOk = (m) => {
  * isLocalTimeStr('2026-02-30T00:00:00') // => false
  */
 let isLocalTimeStr = (v) => {
-    let m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?$/.exec(v) : null
-    return m !== null && calendarOk(m) && Number.isFinite(Date.parse(`${v}Z`))
+    return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?$/.test(v) && istime(v.slice(0, 19)) && Number.isFinite(Date.parse(`${v}Z`))
 }
 
 //CLI_VALUE_DESC, 'time' 之描述(其餘數字種類之描述取 RSI_NUM_KINDS)

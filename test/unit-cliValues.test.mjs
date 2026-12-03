@@ -156,21 +156,26 @@ describe('命令列旗標與位置引數之值之檢測(排程第 607 項)', fun
                 assert.strictEqual(timeMsOf(v), null, `timeMsOf ${v}`)
                 assert.strictEqual(M('waitEvent', ['--since', v]), `invalid --since: must be ${TIME_DESC}`, `--since ${v}`)
             }
-            //前提(變異 IN29、IN30 為等價之依據): 引擎對分、秒之 60 本身回 NaN, 故 calendarOk 之 mi、s 之上限為重複之防線; 引擎日後改寬時此斷言轉紅而提醒
-            assert(Number.isNaN(Date.parse('2026-11-23T10:60:00Z')) && Number.isNaN(Date.parse('2026-11-23T10:00:60Z')), 'Date.parse 對 60 分 / 60 秒回 NaN')
             for (let v of ['2024-02-29T00:00:00Z', '2026-11-23T23:59:59Z', '2000-02-29T00:00:00', '2026-12-31T23:59:59.999+08:00']) {
                 assert(Number.isFinite(timeMsOf(v)), `timeMsOf ${v}`)
                 assert.strictEqual(M('waitEvent', ['--since', v]), null, `--since ${v}`)
+            }
+            //年份 0000 ~ 0099 依其本身之曆法判定(不對映為 19xx): 0000、0096 閏年; 0001、0100 平年
+            for (let v of ['0000-02-29T00:00:00Z', '0096-02-29T00:00:00']) {
+                assert(Number.isFinite(timeMsOf(v)), `timeMsOf ${v}`)
+            }
+            for (let v of ['0001-02-29T00:00:00Z', '0100-02-29T00:00:00']) {
+                assert.strictEqual(timeMsOf(v), null, `timeMsOf ${v}`)
             }
         })
 
         it('isLocalTimeStr(設定檔 periods 所用之無時區寫法): 真實存在之 YYYY-MM-DDTHH:mm:ss(可帶 .SSS)有效; 帶 Z 或時差、只有日期、空格分隔、不存在之日期、非字串無效', () => {
             let { isLocalTimeStr } = CFG
             assert(typeof isLocalTimeStr === 'function', '有 isLocalTimeStr')
-            for (let v of ['2026-08-01T00:00:00', '2026-08-01T00:00:00.5', '2026-08-01T23:59:59.999', '2024-02-29T00:00:00']) {
+            for (let v of ['2026-08-01T00:00:00', '2026-08-01T00:00:00.5', '2026-08-01T23:59:59.999', '2024-02-29T00:00:00', '0000-02-29T00:00:00']) {
                 assert.strictEqual(isLocalTimeStr(v), true, v)
             }
-            for (let v of ['2026-08-01T00:00:00Z', '2026-08-01T00:00:00+08:00', '2026-08-01', '2026-08-01 00:00:00', '2026-02-30T00:00:00', '2026-08-01T24:00:00', '', 5, null, undefined, {}, ' 2026-08-01T00:00:00']) {
+            for (let v of ['2026-08-01T00:00:00Z', '2026-08-01T00:00:00+08:00', '2026-08-01', '2026-08-01 00:00:00', '2026-02-30T00:00:00', '2026-08-01T24:00:00', '2100-02-29T00:00:00', '2026-08-01T00:00:00.1234', '', 5, null, undefined, {}, ' 2026-08-01T00:00:00', ['2026-08-01T00:00:00'], Object('2026-08-01T00:00:00')]) {
                 assert.strictEqual(isLocalTimeStr(v), false, String(v))
             }
         })

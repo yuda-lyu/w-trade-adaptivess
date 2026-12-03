@@ -118,7 +118,12 @@ writeSynthLedger(ld, { n: 60, nBars: 2400, seed: 8 })
 let P2 = mkP()
 res.env1 = P2.envKey
 res.idNew = { id1: P2.idOf(s1), id2: P2.idOf(s2) }
+//重跑註記之日期(規則 R-PKG-14): 注入時刻於台北凌晨(2026-12-03T16:30Z = 台北 12-04 00:30; UTC 日期為 12-03)
+let { fakeClock } = await import(${JSON.stringify(pathToFileURL(path.join(FD_ROOT, 'test', 'tools', 'fakeClock.mjs')).href)})
+let restoreClock = fakeClock('2026-12-03T16:30:00.000Z')
 res.rv1 = (await P2.reverifyAll({ why: 'ledger rebuilt' })).map((r) => ({ nodeId: r.nodeId, ok: r.ok }))
+restoreClock()
+res.note1 = P2.records.getNodeDoc(id1).harness.notes[0]
 res.idsAfter = P2.rsi.store.listIndex().map((x) => x.id).sort()
 res.dirsAfterReverify = fs.readdirSync(wk).sort()
 //同規格之非已執行之存根(id 排在前): 起點取已執行者
@@ -177,6 +182,8 @@ console.log('RESULT ' + JSON.stringify(res))
         //鑑別前提: 鍵改變、舊節點經全樹重算保留其 id 而現行之 idOf 不同
         assert.notEqual(res.env1, res.env0)
         assert(res.rv0.every((r) => r.ok) && res.rv1.every((r) => r.ok), JSON.stringify([res.rv0, res.rv1]))
+        //重跑註記之日期取台北日期(R-PKG-14; 原: UTC 日期, 台北凌晨少一日)
+        assert(res.note1.startsWith('(2026-12-04 以改版後之評估器重跑:ledger rebuilt;'), res.note1)
         assert.deepStrictEqual(res.idsAfter, [id1, id2, id3].sort())
         assert(res.idNew.id1 !== id1 && res.idNew.id2 !== id2)
         //全樹重算(驗證之 refsOf)不另建以新 id 為名之工作夾

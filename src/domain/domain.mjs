@@ -18,6 +18,7 @@ import { EVAL_VERSION } from './evalVersion.mjs'
 import { createArsi } from '../arsi/arsi.mjs'
 import { createToolbox } from '../arsi/toolbox.mjs'
 import { agentsCheck } from '../arsi/inputs.mjs'
+import { todayTW } from '../arsi/dayTW.mjs'
 import { makeDispatch } from '../arsi/dispatchers.mjs'
 import { createResourceMonitor } from '../arsi/resources.mjs'
 import { resolveRunConfig, stopFileOf, stopFileExists } from '../arsi/runner.mjs'
@@ -2088,7 +2089,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             })
             let d = records.getNodeDoc(n.id)
             if (d && d.harness) {
-                let note = `(${new Date().toISOString().slice(0, 10)} 以改版後之評估器重跑:${why};下列數字為重跑所得,agent 當時之自報為舊評估器之數字)`
+                let note = `(${todayTW()} 以改版後之評估器重跑:${why};下列數字為重跑所得,agent 當時之自報為舊評估器之數字)`
                 d.harness = { ...d.harness, summary: v.summary, notes: [note, ...v.notes], fingerprint: v.fingerprint, raw: v.raw, validation: v.validation, score: rsi.store.getNode(n.id).score, evalJson: v.evalJson }
                 //重跑時新增之機械檢查項(交付當時尚無此檢查者)補入迴圈檢查; 其餘檢查項(操作掃描、自報比對)照留
                 let isExtFlag = (s) => String(s).startsWith(EXT_FLAG_HEAD)
@@ -2336,7 +2337,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 ...(sum0 ? { summary: [...sum0, ...filled.map(lineOf)] } : {}),
                 ...(isObjF(d.harness.raw) && isObjF(d.harness.raw.metrics) ? { raw: { ...d.harness.raw, metrics: merge(d.harness.raw.metrics) } } : {}),
                 //註記: 同前綴之舊列(前次之補算)以本次者取代, 不無界成長
-                notes: [...(Array.isArray(d.harness.notes) ? d.harness.notes : []).filter((s) => !/^\(\d{4}-\d{2}-\d{2} 補算擴充診斷:/.test(String(s))), `(${new Date().toISOString().slice(0, 10)} 補算擴充診斷:${filled.join('、')};選集指紋與正本相同,其餘數字未動;補算之值另存於狀態根之 ${FILL_DIR}/<節點 id>.json)`],
+                notes: [...(Array.isArray(d.harness.notes) ? d.harness.notes : []).filter((s) => !/^\(\d{4}-\d{2}-\d{2} 補算擴充診斷:/.test(String(s))), `(${todayTW()} 補算擴充診斷:${filled.join('、')};選集指紋與正本相同,其餘數字未動;補算之值另存於狀態根之 ${FILL_DIR}/<節點 id>.json)`],
             }
             if (d.harness.checks && Array.isArray(d.harness.checks.issues)) {
                 d.harness.checks = { ...d.harness.checks, issues: [...d.harness.checks.issues.filter(dropOld), ...addFlags] }

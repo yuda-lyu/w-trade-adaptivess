@@ -20,7 +20,8 @@ describe('archiveDocs:專案指引文件之自動整理', function () {
         let mk = () => ['# 經驗', '', '> 說明', '', '## 主代理(建置期)', '', body(1), body(2), '', '## 做夢 agent(r001)', '', body(3), body(4), '', '## 做夢 agent(r002)', '', body(5), '', '## 做夢 agent(r003)', '', body(6), ''].join('\n')
         fs.writeFileSync(fp, mk(), 'utf8')
         assert.strictEqual(archiveExperience({ fp, maxBytes: 1e6 }), null)
-        let r = archiveExperience({ fp, maxBytes: 2000, keepBytes: 2500, keepSections: 2, date: new Date(2026, 10, 12) })
+        //抽出檔之日期取給定時點之台北日期(R-PKG-14): 給帶時區之時點, 不依主機時區
+        let r = archiveExperience({ fp, maxBytes: 2000, keepBytes: 2500, keepSections: 2, date: new Date('2026-11-12T00:00:00+08:00') })
         assert.deepEqual([r.moved, r.from, r.to, r.file], [4, 1, 4, 'experience_20261112.md'])
         let main = fs.readFileSync(fp, 'utf8')
         let arc = fs.readFileSync(path.join(t.dir, 'experience_20261112.md'), 'utf8')
@@ -30,7 +31,7 @@ describe('archiveDocs:專案指引文件之自動整理', function () {
         assert(main.indexOf('## 已抽出之舊經驗') < main.indexOf('## 做夢 agent(r002)'))
         //再逾上限: 索引節續寫、不重複建; 同日之檔名加序號; 仍至少保留最後兩節
         fs.appendFileSync(fp, ['## 做夢 agent(r004)', '', body(7), ''].join('\n'))
-        let r2 = archiveExperience({ fp, maxBytes: 2000, keepBytes: 2500, keepSections: 2, date: new Date(2026, 10, 12) })
+        let r2 = archiveExperience({ fp, maxBytes: 2000, keepBytes: 2500, keepSections: 2, date: new Date('2026-11-12T00:00:00+08:00') })
         assert.deepEqual([r2.moved, r2.from, r2.to, r2.file], [1, 5, 5, 'experience_20261112_2.md'])
         let main2 = fs.readFileSync(fp, 'utf8')
         assert.equal(main2.split('## 已抽出之舊經驗').length - 1, 1)
@@ -43,7 +44,7 @@ describe('archiveDocs:專案指引文件之自動整理', function () {
         let row = (i) => `| 2026-11-12 | 類別 | 對象${i} | ${'內容'.repeat(60)} | 依據 |`
         fs.writeFileSync(fp, ['# 回饋', '', '> 說明', '', '| 日期 | 類別 | 對象 | 內容 | 依據 |', '|---|---|---|---|---|', ...Array.from({ length: 10 }, (_, i) => row(i + 1)), ''].join('\n'), 'utf8')
         assert.strictEqual(archiveFeedback({ fp, maxBytes: 1e6 }), null)
-        let r = archiveFeedback({ fp, maxBytes: 1000, keepRows: 3, date: new Date(2026, 10, 12) })
+        let r = archiveFeedback({ fp, maxBytes: 1000, keepRows: 3, date: new Date('2026-11-12T00:00:00+08:00') })
         assert.deepEqual([r.moved, r.file], [7, 'feedback_20261112.md'])
         let main = fs.readFileSync(fp, 'utf8')
         let arc = fs.readFileSync(path.join(t.dir, 'feedback_20261112.md'), 'utf8')
