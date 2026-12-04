@@ -10,7 +10,7 @@ import { archiveFeedback } from '../src/domain/archiveDocs.mjs'
 
 
 //本套件寫入或渲染之「日期」(規則 R-PKG-14): 一律台北日期, 不依執行主機之時區
-//  規格: ①dayTWOfMs / dayTWOfStored / todayTW 之換算與邊界 ②節點文件之主控補記三列與做夢文件之迴圈註記以台北日期渲染
+//  規格: ①dayTWOfMs / dayTWOfStored / todayTW 之換算與邊界(台北日期 = IANA Asia/Taipei, 含歷史偏移; 已存時刻之小數秒恰三位) ②節點文件之主控補記三列與做夢文件之迴圈註記以台北日期渲染
 //    ③指引文件抽出檔之檔名與檔頭之日期取台北日期 ④以上在不同主機時區(子行程之 env.TZ)之結果相同; 時間字串之檢查(timeMsOf / isLocalTimeStr)與期間長度之寫法亦不隨主機時區而變
 //  注入時刻 EARLY = 2026-12-03T16:30:00Z = 台北 2026-12-04 00:30(UTC 日期與多數主機之本機日期為 12-03)
 const EARLY = '2026-12-03T16:30:00.000Z'
@@ -39,26 +39,66 @@ describe('文件日期取台北日期,不依主機時區(規則 R-PKG-14)', func
             }
         })
 
-        it('非有限數之毫秒 ⇒ 空字串', () => {
-            for (let v of [NaN, Infinity, -Infinity, undefined, null, '1', 8.64e15 + 1]) {
+        it('非有限數之毫秒(含數字字串與 Date 物件) ⇒ 空字串', () => {
+            for (let v of [NaN, Infinity, -Infinity, undefined, null, '1', new Date(0), 8.64e15 + 1]) {
                 assert.strictEqual(dayTWOfMs(v), '', String(v))
             }
         })
 
-        it('已存時刻:帶時區者換算(Z、±hh:mm、有無毫秒);無時區、只有日期、非時刻、時差寫法不可解析者照原字串前 10 字', () => {
+        //台北日期 = IANA Asia/Taipei 之日期(非固定 +08:00): 地方平時 +08:06(1895 年以前)、+09:00(1937-10 ~ 1945-09 與戰後數年之夏令)之台北午夜前後
+        it('歷史偏移之年代取台北當時之曆(非固定 +08:00);1980 年起同 +08:00', () => {
+            let cases = [
+                ['1890-03-01T15:53:59.999Z', '1890-03-01'],
+                ['1890-03-01T15:54:00.000Z', '1890-03-02'], //地方平時 +08:06
+                ['1940-06-01T15:00:00.000Z', '1940-06-02'],
+                ['1946-07-01T15:00:00.000Z', '1946-07-02'],
+                ['1975-06-01T14:59:59.999Z', '1975-06-01'],
+                ['1975-06-01T15:00:00.000Z', '1975-06-02'],
+                ['1975-10-01T15:00:00.000Z', '1975-10-01'], //該年之夏令已結束
+                ['1979-08-01T15:00:00.000Z', '1979-08-02'],
+                ['1980-07-01T15:59:59.999Z', '1980-07-01'],
+                ['1980-07-01T16:00:00.000Z', '1980-07-02'],
+            ]
+            for (let [t, day] of cases) {
+                assert.strictEqual(dayTWOfMs(Date.parse(t)), day, t)
+                assert.strictEqual(dayTWOfStored(t), day, t)
+            }
+            assert.strictEqual(dayTWOfStored('1975-06-01T23:00:00+08:00'), '1975-06-02', '以 +08:00 寫之時刻亦依台北當時之偏移換算')
+            //年份 0000 之下界: 該年代為地方平時 +08:06, 台北 0000-01-01 00:00 = 前一年 UTC 15:54
+            assert.strictEqual(dayTWOfMs(Date.parse('-000001-12-31T15:54:00.000Z')), '0000-01-01')
+            assert.strictEqual(dayTWOfMs(Date.parse('-000001-12-31T15:53:59.999Z')), '')
+        })
+
+        it('已存時刻:帶時區者換算(Z、±hh:mm〔hh 00～23、mm 00～59〕、無小數秒或三位毫秒);無時區、只有日期、非時刻、時差寫法無效者照原字串前 10 字', () => {
             assert.strictEqual(dayTWOfStored(EARLY), '2026-12-04')
             assert.strictEqual(dayTWOfStored('2026-12-03T16:00:00Z'), '2026-12-04')
             assert.strictEqual(dayTWOfStored('2026-12-03T23:59:59+08:00'), '2026-12-03', '台北時區者即其日期')
             assert.strictEqual(dayTWOfStored('2026-12-03T11:00:00-05:00'), '2026-12-04')
             assert.strictEqual(dayTWOfStored('2026-12-04T05:59:59.999+14:00'), '2026-12-03')
-            //非整點之時差照換算; 毫秒 1 ~ 3 位皆為時刻(同時間字串之寫法 T2)
-            for (let v of ['2026-12-03T21:30:00+05:30', '2026-12-03T12:30:00-03:30', '2026-12-03T16:30:00.5Z', '2026-12-03T16:30:00.12Z']) {
+            //非整點之時差、-00:00 照換算; 時差之上限 ±23:59
+            for (let v of ['2026-12-03T21:30:00+05:30', '2026-12-03T12:30:00-03:30', '2026-12-03T16:30:00-00:00']) {
                 assert.strictEqual(dayTWOfStored(v), '2026-12-04', v)
             }
-            for (let v of ['2026-12-03T23:00:00', '2026-12-03', '2026-12-03T23:00:00|08:00', '2026-12-03T23:00:00+99:99', '2026-02-30T23:00:00Z', '2026-12-03T24:00:00Z', '9999-12-31T16:00:00Z', ' 2026-12-03T23:00:00Z', '2026-12-03T23:00:00.1234Z', 'abc', '']) {
+            assert.strictEqual(dayTWOfStored('2026-12-05T10:00:00+23:59'), '2026-12-04')
+            assert.strictEqual(dayTWOfStored('2026-12-03T17:00:00.000-23:59'), '2026-12-05')
+            //照原字串. 小寫 z、無冒號之時差、2 月 30 日、24 時: Date.parse 收之且換算後為另一日, 故收錄與否可分辨
+            for (let v of ['2026-12-03T23:00:00', '2026-12-03', '2026-12-03T23:00:00z', '2026-12-03T23:00:00-0500', '2026-12-03T23:00:00|08:00', '2026-12-03T23:00:00+99:99', '2026-12-03T23:00:00+24:00', '2026-12-03T23:00:00+08:60', '2026-02-30T23:00:00Z', '2026-12-03T24:00:00Z', '9999-12-31T16:00:00Z', ' 2026-12-03T23:00:00Z', 'abc', '']) {
+                assert.strictEqual(dayTWOfStored(v), v.slice(0, 10), v)
+            }
+            //三位毫秒者之檢查同上(toISOString 之寫法走另一分支): 不存在之日期、24 時、小寫 z、無冒號之時差
+            for (let v of ['2026-02-30T23:00:00.000Z', '2026-12-03T24:00:00.000Z', '2026-12-03T23:00:00.000z', '2026-12-03T23:00:00.000-0500']) {
                 assert.strictEqual(dayTWOfStored(v), v.slice(0, 10), v)
             }
             assert.strictEqual(dayTWOfStored(123), '123')
+        })
+
+        //小數秒之寫法以 wsemi istimemsTZ 為準(恰三位; toISOString 之寫法); 下列照原字串之各例若被換算皆為次日
+        it('小數秒只收恰三位;一、二、四位照原字串前 10 字', () => {
+            assert.strictEqual(dayTWOfStored('2026-12-03T16:30:00.500Z'), '2026-12-04')
+            assert.strictEqual(dayTWOfStored('2026-12-04T00:30:00.000+08:00'), '2026-12-04')
+            for (let v of ['2026-12-03T16:30:00.5Z', '2026-12-03T16:30:00.12Z', '2026-12-03T16:30:00.1234Z', '2026-12-03T16:30:00.12-05:00']) {
+                assert.strictEqual(dayTWOfStored(v), v.slice(0, 10), v)
+            }
         })
 
         it('抽出檔之日期只取一次: 逐次回傳不同時點之 Date ⇒ 檔名與檔頭同一日(檢測之值即使用之值)', () => {
@@ -136,6 +176,8 @@ let out = {
     localDay: [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((x) => String(x).padStart(2, '0')).join('-'),
     today: todayTW(),
     stored: ['2026-12-03T23:00:00', '2026-12-03', ' 2026-12-03T23:00:00Z'].map((v) => dayTWOfStored(v)),
+    hist: ['1890-03-01T15:54:00Z', '1940-06-01T15:00:00Z', '1975-06-01T15:00:00.000Z', '1980-07-01T15:00:00.000Z', '2026-12-03T16:30:00.5Z'].map((v) => dayTWOfStored(v)),
+    archHist: arch('hist', new Date('1975-06-01T15:00:00.000Z')),
     archNow: arch('now'),
     archAt: arch('at', new Date('2026-12-03T15:59:59.999Z')),
     archBad: arch('bad', new Date(NaN)),
@@ -177,6 +219,8 @@ console.log('OUT ' + JSON.stringify(out))
                 assert.strictEqual(o.today, '2026-12-04', zone)
                 //無時區、只有日期、非時刻之已存值照原字串前 10 字(不依主機時區解析)
                 assert.deepEqual(o.stored, ['2026-12-03', '2026-12-03', ' 2026-12-0'], zone)
+                //歷史偏移之年代與一位小數秒之處置亦不隨主機時區而變
+                assert.deepEqual(o.hist, ['1890-03-02', '1940-06-02', '1975-06-02', '1980-07-01', '2026-12-03'], zone)
                 assert.deepEqual(o.md, [
                     '- 未作用之臂(主控補記;2026-12-04;以此為準): A04_act —— w',
                     '- 側別曝險之放行(主控;2026-12-04;綁定之指紋 —): w2',
@@ -192,6 +236,7 @@ console.log('OUT ' + JSON.stringify(out))
                 let o = results[zone]
                 assert.deepEqual(o.archNow, want('20261204'), zone)
                 assert.deepEqual(o.archAt, want('20261203'), zone)
+                assert.deepEqual(o.archHist, want('19750602'), zone)
                 assert.deepEqual(o.archBad, want('20261204'), zone)
                 assert.deepEqual(o.archFar, want('20261204'), zone)
             }

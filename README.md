@@ -173,7 +173,7 @@ node node_modules/w-trade-adaptivess/src/tools/initProject.mjs --root .
 - 主控之工具:`node tools/armDecide.mjs`(審臂目錄之提案)、`node tools/formSet.mjs`(成品之形式之補記與列出;R-REC-53)、`node g_rsi.mjs --mode frontier|board|annotate|reverify|extfill|fill`(`fill`:全樹之求解窗後段之附算與擴充診斷之補算(成員穩健性開啟者另含合格之成品之成員穩健性;`--no-member` 不算),可中斷續跑、已算者不重算;`--dry` 只列計畫並印解析後之選項;輪末只算本輪之節點與待重試者〔輪末摘要另列「來源為命令列之待重試」之個數;強制重算(`--force`)而失敗者留在待重試且下次仍為強制重算,直到成功〕;**以程式呼叫專案物件之 `fill` / `extFill` 者須自行持有與輪次同一把鎖**〔`acquireRunLock(<狀態根>/logs/round.lock)`,結束時 `release`;長時間者以 `fill({ onEach })` 更新心跳〕—— 兩者會改寫樹、節點文件與補算檔,不得與輪次或另一次重算並行;命令列之 `--mode fill` / `extfill` 已代為持鎖;**停止檔**〔1.0.48;R-RUN-12〕:狀態根之直下之空檔 `STOP`〔與輪次同一個檔〕——命令列之補算於開始前已有 ⇒ `未執行: 停止檔 … 存在;刪除後再補算`、離開碼 3;進行中建立者,工作者於取下一個成品之前檢查、已取者做完、正常結束,摘要寫「因停止檔提前結束」與已完成 / 未完成之成品數〔未完成者留為待補算,刪除停止檔後重跑即續〕;輪末之附算屬該輪、不檢〕)、`node tools/quota.mjs`、`node tools/replayCheck.mjs`、`node tools/fakeRound.mjs`(以假 agent 走完整一輪,不耗模型額度;改流程後之回歸).
 - 庫況體檢(主控用;唯讀、只印;規則 R-EV-48):`node tools/libCheck.mjs [--json] [--dir-hi <0 ~ 1>] [--dir-lo <0 ~ 1>]` 由評估帳本列出兩側之策略數與訂單之比例、止盈 / 止損之各候選值之占比、持倉天數之分佈、兩側於訓練期與評估期(另列評估期三等分)之勝率與獲利因子、進場頻率之分佈,並判「方向性之庫」(評估期一側之勝率 ≥ 0.75 而另一側 ≤ 0.30;門檻以參數覆寫);設定(`settings.json`)讀不到(不存在、不可讀、不是合法之 JSON、缺必要欄位)、評估期間 / 求解窗 / 訓練期下界之設定不合、帳本讀不到、參數不合者離開碼 2(訊息一句;設定讀不到者只帶 `settings.json` 之路徑,不帶原錯誤之內容);`initProject` 之後、首次起跑之前由主控執行,不擋起跑;其輸出含評估期內全庫之統計(事後資訊),節點與做夢之 agent 一律拒跑(理由另為一句).
 - 節點額度用盡時之行為:主模型(`opencode-go` 之條目)用量達門檻(預設 95)時派工改用 `fallback`.備援為 opencode 之免費池者,用量用盡時 CLI 不會自行結束;偵測與終止由派工套件 `w-dispatch-ai` 負責(其結果 `errorType` 為 `quota`,數秒內回),本套件依此欄判定 —— 派工結果帶 `quota: true`(鏈上每一家皆因額度而未完成,含主模型因用量達門檻而不派;任一家為其他原因之失敗者不標),節點記為失敗且**不重跑驗證、不以半成品入樹**,提案留在前緣待日後重試.額度造成之失敗為暫時性失敗:節點拋出之錯誤另帶 `transient: true`,引擎 `w-recursi`(1.0.12 起)據此於前緣結案時**不消耗重試次數 `retries`**、另記 `transients`,故連續多輪額度用盡不會把該提案封存(其他原因之失敗照舊計 `retries`).引擎之 `frontier.maxTransient`(暫時性失敗之累計上限;預設不設)目前未開放於專案設定,即不設上限.起跑前與連跑時之額度檢查會實際試一次備援,備援亦因額度而不可用即不啟動(離開碼 3;事件 `skipped`,`reason: quota`,帶 `retryAt` = 達門檻之視窗全部重置之時刻);`node tools/quota.mjs --probe` 可先行試算(未給 `--probe` 只看用量、不探測).門檻取 `settings.rsi.preflight.quotaMaxPercent`,各角色另可設 `agents.<role>.quotaMaxPercent`(優先;派工與起跑前之檢查同一個值;大於 100 = 不以用量守門,用到訂閱實際用盡為止,被限流者仍不派).每次 opencode 派工之錯誤輸出(stderr;已經 wsemi 之共用遮罩遮去本次讀到之金鑰)附寫於派工紀錄檔同夾之 `<主檔名>.stderr.log`.額度用盡即止需 `dispatch.skillsRoot` 之 `w-dispatch-ai` 為含此修正之版本(1.0.95 起;技能根經 AI 設定庫更新後取得);較舊之版本下備援用盡時仍會空等至逾時.
-- 文件之日期一律台北日期,不依執行主機之時區(R-PKG-14):節點文件之重跑與補算註記、主控補記、做夢文件之迴圈註記,以及指引文件抽出檔 `<名>_<年月日>.md` 之年月日;其餘紀錄之時刻仍為帶 `Z` 之 ISO 時刻.
+- 文件之日期一律台北日期(IANA `Asia/Taipei`),不依執行主機之時區(R-PKG-14):節點文件之重跑與補算註記、主控補記、做夢文件之迴圈註記,以及指引文件抽出檔 `<名>_<年月日>.md` 之年月日;其餘紀錄之時刻仍為帶 `Z` 之 ISO 時刻.已存之時刻僅帶時區(`Z` 或 `±hh:mm`)且無小數秒或恰三位小數秒者換算,其餘照原字串之前 10 字.
 - 專案自有之收尾(例如更新專案之指引文件)以輪末回調與事件提供,不寫死在通用層.
 
 ## 5. 依賴注入
@@ -295,7 +295,7 @@ npm test
 | `unit-evalUnit.test.mjs` | 46 | 下單之基礎單位(R-EV-43):設定之檢查與數字字串(通過即轉為數值、`'0.001'` 與 `0.001` 同鍵、每欄只讀一次、訊息不帶值)、每根棒之名義(獨立之整數算式)、帳本之建置與載入(帳本鍵、`unitStat`、單一策略之峰值只記錄、半庫共用)、評估器之實際名義口徑(獨立之定義;挑選與執行規則所見者不變;研究用本金之檢查)、未給設定時評估結果各物件之鍵之次序與 1.0.21 相同、命令列(`g_build.mjs` 與 `g_eval.mjs` 之比對、離開碼與結果檔)、相依之隔離(回測套件不含 `calcBaseUnitQuantity` 時未給設定之路徑照常)、領域接線(`envKey`、重跑失敗之 `code`、啟用後之全樹重算)、聚合入口之匯出 |
 | `unit-ledgerReal.test.mjs` | 3 | 真實帳本與官方回測逐張一致(本機無策略庫與帳本時略過) |
 | `unit-archiveDocs.test.mjs` | 2 | 指引文件之自動整理 |
-| `unit-dateTZ.test.mjs` | 9 | 文件之日期一律台北日期(R-PKG-14):換算與邊界(跨月跨年、閏年、年份 0000 / 9999、無效值)、節點文件之主控補記與做夢文件之迴圈註記、指引文件抽出檔之檔名;五個主機時區之子行程結果相同 |
+| `unit-dateTZ.test.mjs` | 11 | 文件之日期一律台北日期(R-PKG-14):換算與邊界(跨月跨年、閏年、年份 0000 / 9999、無效值、台北之歷史偏移、已存時刻之小數秒與時差寫法)、節點文件之主控補記與做夢文件之迴圈註記、指引文件抽出檔之檔名;五個主機時區之子行程結果相同 |
 | `unit-guides.test.mjs` | 2 | 寫法守則 |
 | `unit-pathInside.test.mjs` | 96 | 路徑內外之判定與結果物件之檢查(R-PKG-13):各判定站點之情形表(以 `..` 起首之子項、`..`、`../x`、基準夾本身、子項、絕對路徑在外、Windows 之大小寫與另一磁碟);`tools/fakeRound.mjs` 之假審定參數組成失敗之固定訊息與 `code`;測試工具之路徑判定 |
 
@@ -314,7 +314,9 @@ npm test
 
 ## Breaking changes
 
-- Dates written into documents are now the calendar date in Taipei (UTC+8), whatever the time zone of the host: the notes added by re-evaluation and back-fill, the manual-record lines and dream addenda rendered by `renderNodeMd` / `renderDreamMd` (these used the UTC date), and the file name and heading of `archiveExperience` / `archiveFeedback` (these used the host's local date; `opt.date` is read as an instant).
+- Dates written into documents are now the calendar date in Taipei (IANA `Asia/Taipei`), whatever the time zone of the host: the notes added by re-evaluation and back-fill, the manual-record lines and dream addenda rendered by `renderNodeMd` / `renderDreamMd` (these used the UTC date), and the file name and heading of `archiveExperience` / `archiveFeedback` (these used the host's local date; `opt.date` is read as an instant).
+- The Taipei date of an instant now follows the time-zone database instead of a fixed `+08:00`. Results differ only for instants before 1980 (local mean time before 1896, and the periods at `+09:00` between 1937 and 1979), for example an old `opt.date` passed to `archiveExperience` / `archiveFeedback`.
+- A stored time rendered by `renderNodeMd` / `renderDreamMd` is converted to the Taipei date only when it has a time zone and either no fractional seconds or exactly three digits (what `toISOString` writes). With one or two fractional digits the first 10 characters of the stored string are shown, as for other strings that are not converted. This requires `wsemi` 1.9.98 or later.
 - Folder containment checks now treat a child whose name starts with `..` (for example `..cache` or `...`) as inside the folder. Only `..` itself and paths below `..` are outside.
   - `guardExtraOf`: a strategy library under such a folder inside the project root no longer adds a forbidden folder name.
   - `scanTrace`: writes under such a child of a write root are no longer reported as outside the work folder.

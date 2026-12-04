@@ -1958,8 +1958,8 @@ let M = [
     ['PI27', 'test/tools/holdAtExit.mjs', [["isPathInside(rootN, n) && ", ""]], ['unit-pathInside']], //專案根之外之寫入亦記
     ['PI28', 'test/tools/assertTap.mjs', [["let under = isPathInside(`${root.toLowerCase()}/`, p.toLowerCase())", "let under = false"]], ['unit-pathInside']], //工作目錄之下者不縮
     ['PI29', 'test/tools/assertTap.mjs', [["let under = isPathInside(`${root.toLowerCase()}/`, p.toLowerCase())", "let under = true"]], ['unit-pathInside']], //工作目錄之外者亦縮
-    //── 文件日期取台北日期(DT 系列; 規則 R-PKG-14; 第 846 項): src/arsi/dayTW.mjs 與各使用處 ──
-    ['DT01', 'src/arsi/dayTW.mjs', [["const OFFSET_MS = 8 * 3600000", "const OFFSET_MS = 0"]], ['unit-dateTZ']], //指定時點取 UTC 日期
+    //── 文件日期取台北日期(DT 系列; 規則 R-PKG-14; 第 846 項; 指定時點與已存時刻之檢查改用 wsemi: 第 866 項): src/arsi/dayTW.mjs 與各使用處 ──
+    ['DT01', 'src/arsi/dayTW.mjs', [["date2dayTZ(ms, TZ_DOC)", "date2dayTZ(ms, 'UTC')"]], ['unit-dateTZ']], //指定時點取 UTC 日期
     ['DT02', 'src/arsi/dayTW.mjs', [["let todayTW = () => genClockTZ(TZ_DOC).date8()", "let todayTW = () => new Date().toISOString().slice(0, 10)"]], ['unit-dateTZ']], //現在取 UTC 日期
     ['DT03', 'src/domain/domain.mjs', [["`(${todayTW()} 以改版後之評估器重跑:", "`(${new Date().toISOString().slice(0, 10)} 以改版後之評估器重跑:"]], ['unit-reworkId']], //重跑註記回到 UTC 日期
     ['DT04', 'src/domain/domain.mjs', [["`(${todayTW()} 補算擴充診斷:", "`(${new Date().toISOString().slice(0, 10)} 補算擴充診斷:"]], ['unit-fillRevise']], //補算註記回到 UTC 日期
@@ -1970,12 +1970,15 @@ let M = [
     ['DT09', 'src/domain/archiveDocs.mjs', [["(v instanceof Date ? dayTWOfMs(v.getTime()) : '')", "(v instanceof Date && Number.isFinite(v.getTime()) ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}` : '')"]], ['unit-dateTZ']], //給定之時點取主機本機日期
     ['DT10', 'src/domain/archiveDocs.mjs', [["|| todayTW()).replaceAll", "|| new Date().toISOString().slice(0, 10)).replaceAll"]], ['unit-dateTZ']], //未給者取 UTC 日期
     ['DT11', 'src/arsi/dayTW.mjs', [["return day || s.slice(0, 10)", "return day"]], ['unit-dateTZ']], //非時刻之已存值不照原字串
-    ['DT12', 'src/arsi/dayTW.mjs', [["return y >= 0 && y <= 9999 ? d.toISOString().slice(0, 10) : ''", "return d.toISOString().slice(0, 10)"]], ['unit-dateTZ']], //年份範圍不檢
-    ['DT13', 'src/arsi/dayTW.mjs', [["(?:\\.\\d{1,3})?(?:Z|", "\\.\\d{3}(?:Z|"]], ['unit-dateTZ']], //無毫秒之帶時區時刻不換算
-    ['DT14', 'src/arsi/dayTW.mjs', [["&& istime(s.slice(0, 19)) ? ", "? "]], ['unit-dateTZ']], //不核對日曆(2 月 30 日滾動)
+    ['DT12', 'src/arsi/dayTW.mjs', [["Number.isFinite(ms) ? date2dayTZ(ms, TZ_DOC) : ''", "date2dayTZ(ms, TZ_DOC)"]], ['unit-dateTZ']], //不限毫秒數(數字字串與 Date 亦換算)
+    ['DT13', 'src/arsi/dayTW.mjs', [["istimeTZ(s) || istimemsTZ(s)", "istimeTZ(s)"]], ['unit-dateTZ']], //三位毫秒之帶時區時刻(toISOString)不換算
+    ['DT14', 'src/arsi/dayTW.mjs', [["istimeTZ(s) || istimemsTZ(s)", "/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(s)"]], ['unit-dateTZ']], //只比寫法而不核對日曆(2 月 30 日、24 時滾動)
     ['DT15', 'src/domain/archiveDocs.mjs', [["(v instanceof Date ? dayTWOfMs(v.getTime()) : '')", "(v instanceof Date ? dayTWOfMs(v.getTime()) && dayTWOfMs(v.getTime()) : '')"]], ['unit-dateTZ']], //抽出日期取兩次(檢測之值非使用之值)
-    ['DT16', 'src/arsi/dayTW.mjs', [["(?:\\.\\d{1,3})?(?:Z|", "(?:\\.\\d{3})?(?:Z|"]], ['unit-dateTZ']], //1 ~ 2 位之小數秒不換算
-    ['DT17', 'src/arsi/dayTW.mjs', [["(?:Z|[+-]\\d{2}:\\d{2})$/", "(?:Z|[+-]\\d{2}:\\d{2})?$/"]], ['unit-dateTZ']], //無時區之字串依主機時區換算
+    ['DT16', 'src/arsi/dayTW.mjs', [["istimeTZ(s) || istimemsTZ(s)", "istimemsTZ(s)"]], ['unit-dateTZ']], //無小數秒之帶時區時刻不換算
+    ['DT17', 'src/arsi/dayTW.mjs', [["istimeTZ(s) || istimemsTZ(s)", "istimeTZ(s) || istimemsTZ(s) || s.length === 19"]], ['unit-dateTZ']], //無時區之字串依主機時區換算
+    ['DT18', 'src/arsi/dayTW.mjs', [["date2dayTZ(ms, TZ_DOC)", "date2dayTZ(ms, '+08:00')"]], ['unit-dateTZ']], //指定時點回到固定 +08:00(只在歷史偏移之年代與正確者不同)
+    ['DT19', 'src/arsi/dayTW.mjs', [["istimeTZ(s) || istimemsTZ(s)", "istimeTZ(s) || /\\.\\d{1,3}(?:Z|[+-]\\d{2}:\\d{2})$/.test(s)"]], ['unit-dateTZ']], //一、二位之小數秒亦換算
+    ['DT20', 'src/arsi/dayTW.mjs', [["istimeTZ(s) || istimemsTZ(s)", "istimeTZ(s) || /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}(?:Z|[+-]\\d{2}:\\d{2})$/.test(s)"]], ['unit-dateTZ']], //三位毫秒者只比寫法而不核對日曆
 ]
 
 let args = process.argv.slice(2)
