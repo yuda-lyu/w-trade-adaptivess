@@ -38,6 +38,23 @@ module.exports = {
         return RESULTS.exec
     },
     getQuotaClaude: async () => ({ ok: true, windows: [{ label: 'week', usedPercent: 10, resetAt: '' }] }),
+    //節點之混用(codex、antigravity; 用量之視窗由 QSTUB 之 codexWin / agyWin 給定)
+    getQuotaCodex: async () => {
+        rec({ fn: 'getQuotaCodex' })
+        return { ok: true, windows: cfg.codexWin || [] }
+    },
+    getQuotaAntigravity: async () => {
+        rec({ fn: 'getQuotaAntigravity' })
+        return { ok: true, windows: cfg.agyWin || [] }
+    },
+    dispatchCodex: async (prompt, opts) => {
+        rec({ fn: 'dispatchCodex', model: opts.model })
+        return RESULTS.exec
+    },
+    dispatchAntigravity: async (prompt, opts) => {
+        rec({ fn: 'dispatchAntigravity', model: opts.model })
+        return RESULTS.exec
+    },
 }
 `
 
@@ -199,6 +216,29 @@ describe('額度用盡之處置:命令列之接線(替身派工套件、合成�
         assert(/【已達起跑門檻 50%】/.test(r2.out) && /此刻起跑: 會被擋下/.test(r2.out), r2.out)
         let r3 = runCli(b, ['tools', 'quota.mjs'], [], { usage: usageOf(60), results: ['ok'] })
         assert(/此刻起跑: 不會被額度擋下\(起跑門檻 95%\)/.test(r3.out) && !/【已達起跑門檻/.test(r3.out), r3.out)
+    })
+
+    //節點之混用(README〈節點之混用〉; unit-dispatchMix 之 Q2、M1、S1 之命令列接線): tools/quota.mjs 另列 mix 之各項且不擋; 輪首之日誌列出混用之各項;
+    //  第 1 個節點(計畫之位置 0)先試 mix[0](codex), 其用量達門檻 ⇒ 不派而改走主條目; 起跑不被 mix 之用量擋下
+    it('節點之混用:tools/quota.mjs 列出 node.mix[i] 之用量(達門檻只記「該節點改用主條目」、不擋);輪首之日誌列出混用;第 1 個節點之 codex 達門檻 ⇒ 改派主條目、起跑不擋', () => {
+        let a = mkProject('mixCli', (st) => {
+            st.agents.node.mix = [{ kind: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, { kind: 'antigravity', model: 'gemini-4-neon-high' }]
+        })
+        let stub = { usage: usageOf(10), results: ['ok'], codexWin: [{ label: '7天', usedPercent: 97, resetAt: '2026-01-09T00:00:00.000Z' }], agyWin: [{ label: '5小時(Gemini Models)', usedPercent: 12, scope: 'Gemini Models', resetAt: '2026-01-02T00:00:00.000Z' }] }
+        let q = runCli(a, ['tools', 'quota.mjs'], [], stub)
+        assert.equal(q.status, 0, q.out)
+        assert.ok(q.out.split('\n').includes('node.mix[0](gpt-6.2-sol): 7天 97%(重置 2026-01-09T00:00Z) (用量已達起跑門檻; 該節點改用主條目(不擋))'), q.out)
+        assert.ok(q.out.split('\n').includes('node.mix[1](gemini-4-neon-high): 5小時(Gemini Models) 12%(重置 2026-01-02T00:00Z)'), q.out)
+        assert.ok(/此刻起跑: 不會被額度擋下/.test(q.out), q.out)
+        let r = runCli(a, ['cli', 'rsi.mjs'], ['--mode', 'round'], stub)
+        assert.equal(r.status, 0, r.out)
+        assert.ok(!r.events.some((e) => e.event === 'skipped'), JSON.stringify(r.events))
+        assert.ok(/節點 agent ocgo:opencode-go\/m\(混用: 第 1 個 codex:gpt-6\.2-sol、第 2 個 antigravity:gemini-4-neon-high\)/.test(r.out), r.out)
+        let disp = r.calls.filter((c) => /^dispatch/.test(c.fn) && !(c.fn === 'dispatchOpencode' && c.promptLen <= 30))
+        assert.deepEqual(disp.map((c) => [c.fn, c.model]), [['dispatchOpencode', 'opencode-go/m']], '節點: codex 達門檻而未派, 改派主條目')
+        assert.ok(r.calls.some((c) => c.fn === 'getQuotaCodex'), '派出前查過 codex 之用量')
+        let docs = fs.readdirSync(path.join(a, 'rsi', 'records', 'nodes')).filter((f) => /\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(path.join(a, 'rsi', 'records', 'nodes', f), 'utf8')))
+        assert.deepEqual(docs.map((d) => [d.agent.kind, d.agent.model, d.agent.slot]), [['opencode', 'ocgo:opencode-go/m', 0]], '節點文件記主條目與序號 0')
     })
 
     it('tools/quota.mjs:印出重置時刻(resetsAt);未給 --probe 不探測;給 --probe 則探測備援並於不可用時回報會被擋下', () => {

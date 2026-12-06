@@ -145,18 +145,45 @@ let objAnyReq = (v, where) => {
 }
 
 /**
- * 各角色之設定(settings.agents)之檢測(getSettings、makeDispatch、checkQuota 共用; R-EV-54): agents 須為一般物件; 其各角色(有給者〔真值〕; 未設 = 未設定)須為一般物件, kind 給了須為 opencode 或 claude(未給 = opencode),
- * fallback 給了(undefined、null、false 以外)須為一般物件之陣列、其各項之 kind 同; 不合者拋 invalid <where>.<role>…: must be …(角色名只在其為 \w{1,20} 時寫出, 否則寫 <role>; 不帶輸入值)
+ * 派工條目之種類(agents.<role>.kind、fallback[].kind、mix[].kind 之值域;未給 = opencode)
+ *
+ * @type {Array<String>}
+ */
+let AGENT_KINDS = ['opencode', 'claude', 'codex', 'antigravity']
+
+/**
+ * codex 條目之 effort 之值域(併入命令列之 model_reasoning_effort 設定字串;值域取自 Codex 之 API 對無效值所回之清單,見全域技能 dispatch-codex〈必要預設值〉)
+ *
+ * @type {Array<String>}
+ */
+let CODEX_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+/**
+ * 各角色之設定(settings.agents)之檢測(getSettings、makeDispatch、checkQuota 共用; R-EV-54): agents 須為一般物件; 其各角色(有給者〔真值〕; 未設 = 未設定)須為一般物件, kind 給了須為 opencode、claude、codex 或 antigravity(未給 = opencode),
+ * fallback 給了(undefined、null、false 以外)須為一般物件之陣列、其各項之 kind 同; codex、antigravity 之條目(主條目、fallback、mix 之各項)之 model 須為非空字串(影響計費: 未給即由 CLI 自選模型), codex 之 effort 給了須為 CODEX_EFFORTS 之一;
+ * mix 給了(undefined、null、false 以外)只限 agents.node、須為一般物件之陣列、其各項之 kind 同、其中 codex 至多 1 個(同一專案根之 refs/codex 之清除不與他 codex 工作階段相撞; 見 dispatchers.mjs);
+ * 不合者拋 invalid <where>.<role>…: must be …(角色名只在其為 \w{1,20} 時寫出, 否則寫 <role>; 不帶輸入值)
  *
  * @param {*} agents 輸入 agents 物件
  * @param {String} [where='opt.agents'] 輸入名稱前綴,預設'opt.agents'(設定檔來者為 settings.agents)
  * @returns {Object} 回傳原物件
  * @example
  * agentsCheck({ node: { kind: 'claude', model: 'm' } }, 'settings.agents')
+ * agentsCheck({ node: { kind: 'opencode', id: 'ocgo:opencode-go/m', mix: [{ kind: 'codex', model: 'gpt-6.2-sol', effort: 'high' }] } }, 'settings.agents')
  */
 let agentsCheck = (agents, where = 'opt.agents') => {
     objReq(agents, where)
-    let kindOk = (k) => k === undefined || k === null || k === 'opencode' || k === 'claude'
+    let kindOk = (k) => k === undefined || k === null || AGENT_KINDS.includes(k)
+    let kindsTxt = `one of ${AGENT_KINDS.join(', ')}`
+    //entryCheck, 新 kind 之條目之必給件(model)與 codex 之 effort(併入命令列之設定字串, 給了而不在值域 ⇒ 拒絕)
+    let entryCheck = (x, w) => {
+        if ((x.kind === 'codex' || x.kind === 'antigravity') && (typeof x.model !== 'string' || x.model === '')) {
+            throw badInput(`${w}.model`, 'a non-empty string')
+        }
+        if (x.kind === 'codex' && x.effort !== undefined && x.effort !== null && !CODEX_EFFORTS.includes(x.effort)) {
+            throw badInput(`${w}.effort`, `one of ${CODEX_EFFORTS.join(', ')}`)
+        }
+    }
     for (let [role, cfg] of Object.entries(agents)) {
         if (!cfg) {
             continue
@@ -166,14 +193,36 @@ let agentsCheck = (agents, where = 'opt.agents') => {
             throw badInput(w, 'an object')
         }
         if (!kindOk(cfg.kind)) {
-            throw badInput(`${w}.kind`, 'one of opencode, claude')
+            throw badInput(`${w}.kind`, kindsTxt)
         }
+        entryCheck(cfg, w)
         if (cfg.fallback !== undefined && cfg.fallback !== null && cfg.fallback !== false) {
             if (!Array.isArray(cfg.fallback) || !cfg.fallback.every((x) => isPlain(x))) {
                 throw badInput(`${w}.fallback`, 'an array of objects')
             }
             if (!cfg.fallback.every((x) => kindOk(x.kind))) {
-                throw badInput(`${w}.fallback[].kind`, 'one of opencode, claude')
+                throw badInput(`${w}.fallback[].kind`, kindsTxt)
+            }
+            for (let x of cfg.fallback) {
+                entryCheck(x, `${w}.fallback[]`)
+            }
+        }
+        //mix(節點之混用; 派工器依該輪之序號取用, 見 dispatchers.mjs 之 makeDispatch): 只限 node 之角色(其他角色無序號, 給了非空者即無作用 ⇒ 拒絕而不靜默略過; 空陣列同未給)
+        if (cfg.mix !== undefined && cfg.mix !== null && cfg.mix !== false) {
+            if (role !== 'node' && !(Array.isArray(cfg.mix) && cfg.mix.length === 0)) {
+                throw badInput(`${w}.mix`, 'omitted (only agents.node takes mix)')
+            }
+            if (!Array.isArray(cfg.mix) || !cfg.mix.every((x) => isPlain(x))) {
+                throw badInput(`${w}.mix`, 'an array of objects')
+            }
+            if (!cfg.mix.every((x) => kindOk(x.kind))) {
+                throw badInput(`${w}.mix[].kind`, kindsTxt)
+            }
+            for (let x of cfg.mix) {
+                entryCheck(x, `${w}.mix[]`)
+            }
+            if (cfg.mix.filter((x) => x.kind === 'codex').length > 1) {
+                throw badInput(`${w}.mix`, 'an array with at most one codex entry')
             }
         }
     }
@@ -268,4 +317,4 @@ let numOrDef = (v, kind, def) => {
 }
 
 
-export { isPlain, isObj, badInput, optOf, objReq, objAnyReq, agentsCheck, boolOpt, fnOpt, fnReq, strReq, strOpt, numReq, numOrDef }
+export { isPlain, isObj, badInput, optOf, objReq, objAnyReq, agentsCheck, AGENT_KINDS, CODEX_EFFORTS, boolOpt, fnOpt, fnReq, strReq, strOpt, numReq, numOrDef }

@@ -240,13 +240,14 @@ describe('安全閘與會使操作與意圖相反者之輸入之檢測(R-EV-54 �
                 assert.strictEqual(typeof P.rsi.init, 'function', `agents ${String(v)}: 組裝成功`)
             }
             let st2 = withSkills(mkSt())
-            st2.agents = { node: { kind: 'codex' } }
+            //codex、antigravity 自節點之混用起為合法之 kind ⇒ 以不在值域之名(gpt)代之
+            st2.agents = { node: { kind: 'gpt' } }
             let r = exitOf(() => makeProjectOrExit(st2, { gate: null }))
             assert.strictEqual(r.code, 2)
-            assert.strictEqual(r.out, 'ERROR invalid settings.agents.node.kind: must be one of opencode, claude')
+            assert.strictEqual(r.out, 'ERROR invalid settings.agents.node.kind: must be one of opencode, claude, codex, antigravity')
             //注入派工函數者不檢查(不用 agents)
             let st3 = mkSt()
-            st3.agents = { node: { kind: 'codex' } }
+            st3.agents = { node: { kind: 'gpt' } }
             assert.doesNotThrow(() => makeProjectOrExit(st3, { dispatch: async () => ({ ok: false }), gate: null }))
         })
         it('rsi.rankBy 為 content、key、未給(undefined、null)⇒ 組裝成功(合法輸入之行為不變); P.rankBy 為 content 或 key', () => {
@@ -613,12 +614,12 @@ describe('安全閘與會使操作與意圖相反者之輸入之檢測(R-EV-54 �
             assert.strictEqual(msgOf((s) => ({ ...s, records: { ...s.records, nodeDir: '' } })), 'Error: invalid settings.records.nodeDir: must be a non-empty string')
             assert.strictEqual(msgOf((s) => ({ ...s, records: { ...s.records, workDir: null } })), 'Error: invalid settings.records.workDir: must be a non-empty string')
         })
-        it('派工之設定: agents 給了而不是一般物件、角色之 kind 非 opencode 或 claude、fallback 不合、dispatch.skillsRoot 給了而非字串 ⇒ 拋固定訊息(原: 其後於派工器內為原生 TypeError 或靜默走 opencode 分支); agents 未給、角色為 false、fallback 為 false 或 null ⇒ 合格', () => {
+        it('派工之設定: agents 給了而不是一般物件、角色之 kind 非 opencode / claude / codex / antigravity、fallback 不合、dispatch.skillsRoot 給了而非字串 ⇒ 拋固定訊息(原: 其後於派工器內為原生 TypeError 或靜默走 opencode 分支); agents 未給、角色為 false、fallback 為 false 或 null ⇒ 合格', () => {
             assert.strictEqual(msgOf((s) => ({ ...s, agents: 'x' })), 'Error: invalid settings.agents: must be an object')
-            assert.strictEqual(msgOf((s) => ({ ...s, agents: { node: { ...s.agents.node, kind: 'codex' } } })), 'Error: invalid settings.agents.node.kind: must be one of opencode, claude')
+            assert.strictEqual(msgOf((s) => ({ ...s, agents: { node: { ...s.agents.node, kind: 'gpt' } } })), 'Error: invalid settings.agents.node.kind: must be one of opencode, claude, codex, antigravity')
             assert.strictEqual(msgOf((s) => ({ ...s, agents: { node: 'x' } })), 'Error: invalid settings.agents.node: must be an object')
             assert.strictEqual(msgOf((s) => ({ ...s, agents: { node: { ...s.agents.node, fallback: 'x' } } })), 'Error: invalid settings.agents.node.fallback: must be an array of objects')
-            assert.strictEqual(msgOf((s) => ({ ...s, agents: { node: { ...s.agents.node, fallback: [{ kind: 'x' }] } } })), 'Error: invalid settings.agents.node.fallback[].kind: must be one of opencode, claude')
+            assert.strictEqual(msgOf((s) => ({ ...s, agents: { node: { ...s.agents.node, fallback: [{ kind: 'x' }] } } })), 'Error: invalid settings.agents.node.fallback[].kind: must be one of opencode, claude, codex, antigravity')
             assert.strictEqual(msgOf((s) => ({ ...s, dispatch: { ...s.dispatch, skillsRoot: 5 } })), 'Error: invalid settings.dispatch.skillsRoot: must be a non-empty string')
             assert.strictEqual(msgOf((s) => ({ ...s, dispatch: { ...s.dispatch, skillsRoot: { x: 1 } } })), 'Error: invalid settings.dispatch.skillsRoot: must be a non-empty string')
             assert.strictEqual(msgOf((s) => {

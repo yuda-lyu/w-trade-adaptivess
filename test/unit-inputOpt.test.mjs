@@ -379,18 +379,19 @@ describe('入口之 opt 與必給件之檢測(R-EV-54 ② ③ ④ ⑤)', functio
                 assert.strictEqual(typeof makeDispatch({ agents: AG(), skillsRoot: 'x', cwd: v, inject: { wda: mkWda([]) } }), 'function', `cwd ${String(v)}`)
             }
         })
-        it('agents.<role>: 非一般物件、kind 非 opencode 或 claude(原: 靜默走 opencode 分支)、fallback 非物件之陣列(原: 展開時 TypeError)、fallback 項之 kind 不合 ⇒ 同步拋(角色名只在為 \\w{1,20} 時寫出); 未設定之角色(undefined、null、false)略過', () => {
+        it('agents.<role>: 非一般物件、kind 非 opencode / claude / codex / antigravity(原: 靜默走 opencode 分支)、fallback 非物件之陣列(原: 展開時 TypeError)、fallback 項之 kind 不合 ⇒ 同步拋(角色名只在為 \\w{1,20} 時寫出); 未設定之角色(undefined、null、false)略過', () => {
             let mk = (cfg) => () => makeDispatch({ agents: { node: cfg }, skillsRoot: 'x', inject: { wda: mkWda([]) } })
             for (let v of ['x', 5, true, []]) {
                 throwsMsg(mk(v), 'invalid opt.agents.node: must be an object', `agent ${typeof v}`)
             }
-            for (let v of ['codex', 'Claude', 5, true, {}]) {
-                throwsMsg(mk({ kind: v }), 'invalid opt.agents.node.kind: must be one of opencode, claude', `kind ${JSON.stringify(v)}`)
+            //codex、antigravity 自節點之混用起為合法之 kind(其值域見 unit-dispatchMix); 大小寫不同、他家之名仍拒
+            for (let v of ['gpt', 'Claude', 'Codex', 'agy', 5, true, {}]) {
+                throwsMsg(mk({ kind: v }), 'invalid opt.agents.node.kind: must be one of opencode, claude, codex, antigravity', `kind ${JSON.stringify(v)}`)
             }
             for (let v of [{}, 'x', 5, true, [1], [null], ['x']]) {
                 throwsMsg(mk({ kind: 'claude', fallback: v }), 'invalid opt.agents.node.fallback: must be an array of objects', `fallback ${JSON.stringify(v)}`)
             }
-            throwsMsg(mk({ kind: 'claude', fallback: [{ kind: 'x' }] }), 'invalid opt.agents.node.fallback[].kind: must be one of opencode, claude', 'fallback kind')
+            throwsMsg(mk({ kind: 'claude', fallback: [{ kind: 'x' }] }), 'invalid opt.agents.node.fallback[].kind: must be one of opencode, claude, codex, antigravity', 'fallback kind')
             throwsMsg(() => makeDispatch({ agents: { 'bad role!': 5 }, skillsRoot: 'x', inject: { wda: mkWda([]) } }), 'invalid opt.agents.<role>: must be an object', '角色名不寫出')
             for (let v of [undefined, null, false, 0, '']) {
                 assert.doesNotThrow(() => makeDispatch({ agents: { node: v, dream: { kind: 'claude', model: 'm' } }, skillsRoot: 'x', inject: { wda: mkWda([]) } }), `未設定 ${JSON.stringify(v)}`)
@@ -429,7 +430,8 @@ describe('入口之 opt 與必給件之檢測(R-EV-54 ② ③ ④ ⑤)', functio
             for (let v of ['true', 'false', 1, 0, '', {}, [], SECRET]) {
                 await rejectsMsg(() => checkQuota({ ...base, probe: v }), 'invalid opt.probe: must be a boolean', `probe ${JSON.stringify(v)}`)
             }
-            await rejectsMsg(() => checkQuota({ ...base, agents: { node: { kind: 'codex' } } }), 'invalid opt.agents.node.kind: must be one of opencode, claude', 'kind')
+            await rejectsMsg(() => checkQuota({ ...base, agents: { node: { kind: 'agy' } } }), 'invalid opt.agents.node.kind: must be one of opencode, claude, codex, antigravity', 'kind')
+            await rejectsMsg(() => checkQuota({ ...base, agents: { node: { kind: 'codex' } } }), 'invalid opt.agents.node.model: must be a non-empty string', 'codex 缺 model')
             assert.deepEqual(log, [], '無任何探測')
         })
         it('checkQuota: probeTimeoutMs(計時值 §3.7)缺或無效 ⇒ 預設 60000(原: 不驗 ⇒ NaN、負數使探測之計時器立即觸發); 有效者(正數、數字字串)照用 —— 以實際傳給探測之 timeoutMs 觀察', async () => {

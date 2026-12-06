@@ -25,7 +25,7 @@ import { resolveRunConfig, stopFileOf, stopFileExists } from '../arsi/runner.mjs
 import { maxArmsOf, refCountsOf, reverifyParOf, docLimitsOf, preflightOf, resourceCfgOf } from '../arsi/rsiNums.mjs'
 import { makeTexts, GUIDE, guideText, OUT_SATURATED_NOTE } from './texts.mjs'
 import { nullDrawsOf, nullFloorText, phaseCountOf, phaseText, phaseCountOfMetrics, phaseCountOfAll } from './factsText.mjs'
-import { makeVerify, summaryOf, notesOf, isHalfOf, scanTrace, shortShareOf, sideFlowIssueOfSt, sideFlowCfgOf, extSurfaceOf, extFlagIssue, extBoardMeansOf, runNodeProc, setGuardExtra, guardExtraOf, EXT_FLAG_HEAD, dirWorkIdsOf, dirNodeIdsOf, allowWorkOf } from './verify.mjs'
+import { makeVerify, summaryOf, notesOf, isHalfOf, scanTrace, UNTRACED_HEAD, shortShareOf, sideFlowIssueOfSt, sideFlowCfgOf, extSurfaceOf, extFlagIssue, extBoardMeansOf, runNodeProc, setGuardExtra, guardExtraOf, EXT_FLAG_HEAD, dirWorkIdsOf, dirNodeIdsOf, allowWorkOf } from './verify.mjs'
 import { PEAK_HEAD, TWIN_HEAD, isEvalHint as isTwoHint, evalHintBody, evalHintsOfDocs } from './verifyEvalHints.mjs'
 import { exposureCfgOf, exposureOf, isExposureHint, exposureHintOf } from './verifyExposure.mjs'
 import { memberCfgOfSt, memberRecentCapableOf, memberSigOf, memberTagsOf, memberEligibleOf, memberRowOf, isMemberHint, memberHintOf, memberRowOfTree } from './verifyMember.mjs'
@@ -823,7 +823,9 @@ let makeProject = (st = getSettings(), inject = {}) => {
             evaluate: async (spec, ctx, protocol) => {
                 let nodeId = idOf(spec)
                 let round = protocol && protocol.round ? protocol.round : peekRound(rsi.paths) - 1
-                let { raw } = await arsi.runNode({ nodeId, spec, round, task: taskFor(spec, round, { prepare: true }) })
+                //混用之序號(agents.node.mix 設了才帶; 見 slotFor): 本節點於該輪之計畫內之位置
+                let slot = slotFor(nodeId, round)
+                let { raw } = await arsi.runNode({ nodeId, spec, round, task: taskFor(spec, round, { prepare: true }), ...(slot !== null ? { slot } : {}) })
                 return raw
             },
         },
@@ -884,6 +886,29 @@ let makeProject = (st = getSettings(), inject = {}) => {
         }
         catch (err) {}
         return { id: tr.id, variant: variant || variantFallback(tr.id, id) }
+    }
+
+    //slotFor, 節點之混用之序號(agents.node.mix 設了才取; 未設 ⇒ null = 不給 runNode, 派工與節點文件與既有相同; README〈節點之混用〉)
+    //  首次派工(rework 為 false): 本節點於該輪之計畫(rounds/rNNN/plan.json 之 items; 引擎於派工之前寫成, 其次序即派工之佇列之次序)內之位置 i(自 0 起)——
+    //    與並行之完成先後無關(同 trialFor 之取法); 讀不到計畫或計畫不含本節點 ⇒ null(改用主條目; 記一列日誌)
+    //  重做(rework 為 true): 沿用節點文件所記之 agent.slot(同一節點之重派用同一個序號); 未記者 ⇒ null
+    let mixOn = !!(st.agents && st.agents.node && Array.isArray(st.agents.node.mix) && st.agents.node.mix.length > 0)
+    let slotFor = (id, round, rework = false) => {
+        if (!mixOn) {
+            return null
+        }
+        if (rework) {
+            let old = records.getNodeDoc(id)
+            return old && old.agent && Number.isSafeInteger(old.agent.slot) && old.agent.slot >= 0 ? old.agent.slot : null
+        }
+        let plan = readJson(path.join(st.rsi.root, 'rounds', roundName(round), 'plan.json'), null)
+        let ids = (plan && Array.isArray(plan.items) ? plan.items : []).filter((x) => x && typeof x.id === 'string' && x.id).map((x) => x.id)
+        let i = ids.indexOf(id)
+        if (i < 0) {
+            log(`節點 ${String(id).slice(0, 8)} 之混用序號取不到(${roundName(round)} 之計畫讀不到或不含此節點);改用主條目`)
+            return null
+        }
+        return i
     }
 
     //taskFor(spec, round, { prepare, nodeId }): 節點任務之內容; prepare = true(派工 / 重做時)另把參考節點之成品複製進節點之工作夾
@@ -1746,7 +1771,9 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 let old = rsi.store.getNode(nodeId)
                 setStatus({ stage: 'rework', reworking: nodeId })
                 try {
-                    let { raw } = await arsi.runNode({ nodeId, spec: old.spec, round: old.round, task: taskFor(old.spec, null, { prepare: true, nodeId }), rework: audit.reworkBrief })
+                    //混用之序號: 重做沿用節點文件所記者(同一節點之重派用同一個序號; 見 slotFor)
+                    let slot = slotFor(nodeId, old.round, true)
+                    let { raw } = await arsi.runNode({ nodeId, spec: old.spec, round: old.round, task: taskFor(old.spec, null, { prepare: true, nodeId }), rework: audit.reworkBrief, ...(slot !== null ? { slot } : {}) })
                     //成品已換 ⇒ 舊之形式(evidence.form; 規則 R-REC-53)與可信度一併失效(形式須經審計; 下一輪之做夢重審時再定); 無此鍵者 evidence 與改前逐位相同
                     let ev0 = { ...(old.evidence || {}) }
                     delete ev0.form
@@ -1782,8 +1809,10 @@ let makeProject = (st = getSettings(), inject = {}) => {
             dd.harness = { ...(dd.harness || {}), trace: { issues: dtr.issues, note: dtr.note, fileNotes: dtr.fileNotes, ...(dtr.inlineNotes.length ? { inlineNotes: dtr.inlineNotes } : {}) } }
             records.putDreamDoc(dd)
         }
-        if (dtr.issues.length) {
-            log(`做夢 ${roundName(round)} 之操作觸及禁區 ${dtr.issues.length} 項: ${dtr.issues.join(';').slice(0, 400)}`)
+        //「操作稽核未涵蓋」(UNTRACED_HEAD)不計為觸及禁區(另列於輪次摘要; 見下): 此處之日誌只計其餘者
+        if (dtr.issues.some((s) => !String(s).startsWith(UNTRACED_HEAD))) {
+            let hit = dtr.issues.filter((s) => !String(s).startsWith(UNTRACED_HEAD))
+            log(`做夢 ${roundName(round)} 之操作觸及禁區 ${hit.length} 項: ${hit.join(';').slice(0, 400)}`)
         }
         //附算(規則 R-REC-34): 本輪審計之節點(含重做者)與前次附算失敗而待重試者之求解窗後段之值、所缺或已過時之擴充診斷(做夢於本輪新增或改寫 metrics/ 者亦在其內)、合格者之成員穩健性(規則 R-REC-51)
         //  本輪之節點之求解窗後段與成員穩健性已於派做夢之前執行(上方之 preFill; 此處不再執行同一項, 重做者除外)
@@ -1873,7 +1902,10 @@ let makeProject = (st = getSettings(), inject = {}) => {
             }
             lines.push(`寫法守則(做夢維護;原文附於下一輪之任務書):做夢 ${gb(GUIDE.dream)}、節點 ${gb(GUIDE.node)}`)
         }
-        lines.push(`做夢之操作稽核:${dtr.issues.length ? `**觸及禁區 ${dtr.issues.length} 項**(${dtr.issues.join(';').slice(0, 300)})` : `未觸及禁區${dtr.note ? `(${dtr.note})` : ''}`}${dtr.fileNotes && dtr.fileNotes.length ? `;所寫之程式檔內含禁區字樣 ${dtr.fileNotes.length} 處(待主代理核對是否只是搜尋目標):${dtr.fileNotes.join('、').slice(0, 200)}` : ''}${dtr.inlineNotes.length ? `;內嵌腳本之比對式、比對函數之引數或註解內含禁區字樣 ${dtr.inlineNotes.length} 處(待核對,不計為觸及禁區):${dtr.inlineNotes.join('、').slice(0, 300)}` : ''}`)
+        //操作稽核未涵蓋之段(做夢由 codex / antigravity 執行者; scanTrace 之 UNTRACED_HEAD)另列, 不計入觸及禁區; 無此類者本列與既有相同
+        let dtrHit = dtr.issues.filter((s) => !String(s).startsWith(UNTRACED_HEAD))
+        let dtrUn = dtr.issues.filter((s) => String(s).startsWith(UNTRACED_HEAD))
+        lines.push(`做夢之操作稽核:${dtrHit.length ? `**觸及禁區 ${dtrHit.length} 項**(${dtrHit.join(';').slice(0, 300)})` : `未觸及禁區${dtr.note ? `(${dtr.note})` : ''}`}${dtrUn.length ? `;**${UNTRACED_HEAD} ${dtrUn.length} 段**(${dtrUn.join(';').slice(0, 300)})` : ''}${dtr.fileNotes && dtr.fileNotes.length ? `;所寫之程式檔內含禁區字樣 ${dtr.fileNotes.length} 處(待主代理核對是否只是搜尋目標):${dtr.fileNotes.join('、').slice(0, 200)}` : ''}${dtr.inlineNotes.length ? `;內嵌腳本之比對式、比對函數之引數或註解內含禁區字樣 ${dtr.inlineNotes.length} 處(待核對,不計為觸及禁區):${dtr.inlineNotes.join('、').slice(0, 300)}` : ''}`)
         //改進項之分類筆數與前次方向之回顧(逐輪比較用: 各類筆數下降 = 該層趨於穩定; 方向之判定 = 做夢品質之量測)
         let tally = dr.tally || { improvements: { total: 0 }, prevDirections: { total: 0 } }
         {
@@ -3054,7 +3086,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
     //  迴圈檢查之兩條機械提示(規則 R-REC-43、R-REC-44)一併以現行之評估紀錄重產(同 refreshEvalHints; 置於末尾)
     //    其判定失敗(拋錯)只記錄: 操作掃描照常重掃, 各節點文件與樹內既有之兩條提示照留(仍置於末尾)
     let rescanTraces = () => {
-        let isScan = (s) => /^(觸及禁區|寫到工作夾外|存取其他節點之工作夾|規劃於評估後才寫)/.test(String(s))
+        let isScan = (s) => /^(觸及禁區|寫到工作夾外|存取其他節點之工作夾|規劃於評估後才寫|操作稽核未涵蓋)/.test(String(s))
         let k = 0
         //可讀之他節點工作夾: 與 tools/scanCheck.mjs 同一求法(allowWorkOf; 規則 R-BT-9); 已執行之節點之 id 於迴圈外取一次
         let workRel = workRelOf()

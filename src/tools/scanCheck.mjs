@@ -44,7 +44,8 @@ catch (err) {
 let root = st.FD_ROOT
 let workRoot = st.records.workDir
 let only = process.argv[2] ? process.argv[2].split(',') : null
-let isScan = (s) => /^(觸及禁區|寫到工作夾外|存取其他節點之工作夾|規劃於評估後才寫)/.test(String(s))
+//掃描之項(含節點之混用之「操作稽核未涵蓋」; 與 domain.mjs 之重掃同一組開頭)
+let isScan = (s) => /^(觸及禁區|寫到工作夾外|存取其他節點之工作夾|規劃於評估後才寫|操作稽核未涵蓋)/.test(String(s))
 let workRel = path.relative(root, workRoot).replace(/\\/g, '/')
 let nDiff = 0
 let docs = fs.readdirSync(st.records.nodeDir).filter((x) => x.endsWith('.json')).sort().map((f) => JSON.parse(fs.readFileSync(path.join(st.records.nodeDir, f), 'utf8')))

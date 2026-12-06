@@ -6,7 +6,7 @@ import { spawnSync } from 'child_process'
 import { createRequire } from 'module'
 import { pathToFileURL } from 'url'
 import { FD_ROOT, makeTmp, writeSynthLedger } from './tools/synthLedger.mjs'
-import { makeDispatch } from '../src/arsi/dispatchers.mjs'
+import { makeDispatch, CODEX_READ_HINT } from '../src/arsi/dispatchers.mjs'
 
 
 //派工器設 agent 之角色之環境變數(規則 R-RUN-11)
@@ -86,6 +86,64 @@ describe('派工器之接線:真 w-dispatch-ai 把角色之環境變數交給 ag
             assert.equal(ra.ok, true, JSON.stringify(ra))
             assert.deepStrictEqual(calls(), [{ cli: 'opencode', role: 'node', sentinel: 'seam-1' }, { cli: 'claude', role: 'dream', sentinel: 'seam-1' }, { cli: 'claude', role: null, sentinel: 'seam-1' }])
             assert.strictEqual(process.env.ARSI_AGENT_ROLE, undefined, '本行程之環境不帶角色(迴圈其後起之評估與驗證之子行程不繼承)')
+        }
+        finally {
+            for (let k of keys) {
+                if (saved[k] === undefined) {
+                    delete process.env[k]
+                }
+                else {
+                    process.env[k] = saved[k]
+                }
+            }
+        }
+    })
+
+    //節點之混用(README〈節點之混用〉; 規格句見 unit-dispatchMix 之 C1、A1、M1): 真之 w-dispatch-ai 之 dispatchCodex / dispatchAntigravity 接受本套件所給之選項(不回 params)並以預期之命令列起 CLI;
+    //  外部 CLI(codex、agy)以「記下所見之引數、工作目錄、角色、標準輸入」之程式代之; 門檻設 101 ⇒ 不呼叫額度之讀者(不連網);
+    //  codex 之收尾清除 refs/codex 以 git 列舉工作目錄之 repo: 本案以 GIT_CEILING_DIRECTORIES 使暫存夾之上層不被當成 repo(不碰本庫所在之 repo)
+    it('mix 之 codex / antigravity 條目經真 w-dispatch-ai:codex 之命令列(exec、workspace-write、模型、effort、--json)與 prompt 走標準輸入;antigravity 之命令列(skip-permissions、無 --settings、模型、--add-dir 專案根、--print);皆帶角色;結果之 agent', async () => {
+        let skills = path.join(t.dir, 'skills2')
+        fs.cpSync(wdaSrc, path.join(skills, 'node_modules', 'w-dispatch-ai'), { recursive: true, filter: (p) => !path.relative(wdaSrc, p).split(path.sep).includes('node_modules') })
+        let binDir = path.join(t.dir, 'bin2')
+        fs.mkdirSync(binDir, { recursive: true })
+        let rec2 = (name, out) => `const fs = require('fs')
+const path = require('path')
+let input = ''
+try { input = fs.readFileSync(0, 'utf8') } catch (err) {}
+fs.appendFileSync(path.join(__dirname, 'calls2.jsonl'), JSON.stringify({ cli: '${name}', argv: process.argv.slice(2), cwd: process.cwd(), role: process.env.ARSI_AGENT_ROLE === undefined ? null : process.env.ARSI_AGENT_ROLE, input }) + '\\n')
+process.stdout.write(${JSON.stringify(out)})
+`
+        let ev = (o) => JSON.stringify(o)
+        mkFakeCli(binDir, 'codex', rec2('codex', [ev({ type: 'thread.started', thread_id: 't1' }), ev({ type: 'turn.started' }), ev({ type: 'item.completed', item: { id: 'i0', type: 'agent_message', text: 'DONE' } }), ev({ type: 'turn.completed', usage: {} })].join('\n') + '\n'))
+        mkFakeCli(binDir, 'agy', rec2('agy', 'agy reply\n'))
+        let osTmp = path.join(t.dir, 'ostmp2')
+        fs.mkdirSync(osTmp, { recursive: true })
+        let keys = ['PATH', 'TEMP', 'TMP', 'TMPDIR', 'ARSI_AGENT_ROLE', 'GIT_CEILING_DIRECTORIES']
+        let saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]))
+        process.env.PATH = `${binDir}${path.delimiter}${saved.PATH || ''}`
+        for (let k of ['TEMP', 'TMP', 'TMPDIR']) {
+            process.env[k] = osTmp
+        }
+        process.env.GIT_CEILING_DIRECTORIES = t.dir
+        delete process.env.ARSI_AGENT_ROLE
+        try {
+            let mix = [{ kind: 'codex', model: 'gpt-6.2-sol', effort: 'xhigh' }, { kind: 'antigravity', model: 'gemini-4-neon-high' }]
+            let d = makeDispatch({ agents: { node: { kind: 'opencode', id: 'oc:none', timeoutMin: 3, quotaMaxPercent: 101, mix } }, skillsRoot: skills, envFile: null, cwd: binDir })
+            let rc = await d('node', { prompt: 'prompt-codex', tag: 't1', logFile: path.join(t.dir, 'logs2', 'c.log'), slot: 0 })
+            assert.equal(rc.ok, true, JSON.stringify(rc))
+            assert.deepStrictEqual(rc.agent, { kind: 'codex', model: 'gpt-6.2-sol', effort: 'xhigh' })
+            let ra = await d('node', { prompt: 'prompt-agy', tag: 't2', logFile: path.join(t.dir, 'logs2', 'a.log'), slot: 1 })
+            assert.equal(ra.ok, true, JSON.stringify(ra))
+            assert.deepStrictEqual(ra.agent, { kind: 'antigravity', model: 'gemini-4-neon-high', effort: null })
+            let calls = fs.readFileSync(path.join(binDir, 'node_modules', 'fake', 'calls2.jsonl'), 'utf8').split('\n').filter(Boolean).map((s) => JSON.parse(s))
+            assert.deepEqual(calls.map((x) => x.cli), ['codex', 'agy'])
+            assert.deepEqual(calls[0].argv, ['exec', '--sandbox', 'workspace-write', '--skip-git-repo-check', '-m', 'gpt-6.2-sol', '--config', 'model_reasoning_effort="xhigh"', '--json'])
+            assert.deepEqual([calls[0].input, calls[0].role, path.resolve(calls[0].cwd)], [`prompt-codex\n\n${CODEX_READ_HINT}`, 'node', path.resolve(binDir)], '提示詞(附讀法)走標準輸入、中文原樣')
+            assert.deepEqual(calls[1].argv, ['--dangerously-skip-permissions', '--print-timeout', `${3 * 60 + 30}s`, '--model', 'gemini-4-neon-high', '--add-dir', binDir, '--print', 'prompt-agy'])
+            assert.deepEqual([calls[1].role, path.resolve(calls[1].cwd)], ['node', path.resolve(binDir)])
+            assert.ok(fs.readFileSync(path.join(t.dir, 'logs2', 'c.log'), 'utf8').includes('"type":"agent_message"'), 'codex 之事件流落於派工紀錄檔')
+            assert.strictEqual(process.env.ARSI_AGENT_ROLE, undefined)
         }
         finally {
             for (let k of keys) {

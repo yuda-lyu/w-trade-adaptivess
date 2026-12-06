@@ -7,6 +7,7 @@ import { cfgNumOf, evalRunNumsOf, phaseCountOf, phaseText, phaseCountOfMetrics, 
 import { stripComments } from '../eval/pickLoader.mjs'
 import { runNodeProc } from './proc.mjs'
 import { isPlain, badInput, objReq, strReq } from '../arsi/inputs.mjs'
+import { sectionKindOf, sectionLabelOf, UNTRACED_HEAD } from '../arsi/agentLog.mjs'
 import { PKG_NAME } from './pkgRoot.mjs'
 import { makeBacktest } from './backtest.mjs'
 import { gradeLabel } from './backtestGrade.mjs'
@@ -28,10 +29,191 @@ let readJson = (fp) => {
     }
 }
 
-//callsOf, 自一列操作紀錄(JSON 事件)取出工具呼叫 [{ tool(小寫之工具名), input }](可能多個); 兩種格式:
-//  ① opencode --format json: part.tool 與 part.state.input  ② claude --output-format stream-json: message.content[*](type 為 tool_use)之 name 與 input
-let callsOf = (j) => {
+//SHELL_EXE, codex 之命令(command_execution 之 command)外層之殼層程式之名(去路徑、去 .exe、小寫): 其後之旗標與內層之指令見 unwrapShellOf
+let SHELL_EXE = { powershell: 'ps', pwsh: 'ps', bash: 'sh', sh: 'sh', zsh: 'sh', dash: 'sh', cmd: 'cmd' }
+//shTokens, 以 POSIX 殼層之引號規則切字(單引號內原樣; 雙引號內只認 \" \\ \$ \` 之跳脫; 引號外之反斜線保留原樣 —— Windows 之路徑); 引號未閉合 ⇒ null
+let shTokens = (s) => {
     let out = []
+    let cur = null
+    let i = 0
+    while (i < s.length) {
+        let c = s[i]
+        if (/\s/.test(c)) {
+            if (cur !== null) {
+                out.push(cur)
+                cur = null
+            }
+            i++
+            continue
+        }
+        cur = cur === null ? '' : cur
+        if (c === '\'') {
+            let e = s.indexOf('\'', i + 1)
+            if (e < 0) {
+                return null
+            }
+            cur += s.slice(i + 1, e)
+            i = e + 1
+            continue
+        }
+        if (c === '"') {
+            let j = i + 1
+            let buf = ''
+            while (j < s.length && s[j] !== '"') {
+                if (s[j] === '\\' && j + 1 < s.length && /["\\$`]/.test(s[j + 1])) {
+                    buf += s[j + 1]
+                    j += 2
+                    continue
+                }
+                buf += s[j]
+                j++
+            }
+            if (j >= s.length) {
+                return null
+            }
+            cur += buf
+            i = j + 1
+            continue
+        }
+        cur += c
+        i++
+    }
+    if (cur !== null) {
+        out.push(cur)
+    }
+    return out
+}
+//unwrapShellOf, codex 之命令字串若為「殼層程式 + 旗標 + 內層之指令」(Windows: powershell.exe -Command '…'; 他平台: bash -lc '…'; 另認 pwsh、sh、zsh、cmd /c)⇒ 回內層之指令(去一層引號);
+//  其餘(無外層、切字失敗、旗標不認得)⇒ 原字串(禁區字樣以子字串比對, 照樣命中; 只有重導向等依切字之判法較不準)
+//  codex 之事件流之 command 欄之實際寫法未於本機以真實之 codex 核對(見 README〈節點之混用〉之已知限制), 故兩種常見之寫法皆認、認不得者原樣交出
+let unwrapShellOf = (cmd) => {
+    let s = String(cmd)
+    let tk = shTokens(s)
+    if (!tk || tk.length < 3) {
+        return s
+    }
+    let fam = SHELL_EXE[tk[0].replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase()]
+    if (!fam) {
+        return s
+    }
+    let i = 1
+    if (fam === 'ps') {
+        while (i < tk.length && /^-(noprofile|nologo|noninteractive|nop)$/i.test(tk[i])) {
+            i++
+        }
+        if (i < tk.length && /^-(executionpolicy|ep|inputformat|outputformat|windowstyle)$/i.test(tk[i])) {
+            i += 2
+            while (i < tk.length && /^-(noprofile|nologo|noninteractive|nop)$/i.test(tk[i])) {
+                i++
+            }
+        }
+        if (!(i < tk.length && /^-(command|c)$/i.test(tk[i]))) {
+            return s
+        }
+    }
+    else if (fam === 'sh') {
+        if (!(i < tk.length && /^-l?c$/.test(tk[i]))) {
+            return s
+        }
+    }
+    else {
+        while (i < tk.length && /^\/[dsq]$/i.test(tk[i])) {
+            i++
+        }
+        if (!(i < tk.length && /^\/c$/i.test(tk[i]))) {
+            return s
+        }
+    }
+    let rest = tk.slice(i + 1)
+    return rest.length ? rest.join(' ') : s
+}
+//codexCallsOf, `codex exec --json` 之一列事件(item.started / item.completed)之工具呼叫(seen: codexSeenOf 之去重狀態 —— 同一 item 之 started 與 completed 只計一次; 只有 started 而未完成者〔被逾時中止〕亦計):
+//  command_execution ⇒ { tool: 'shell', input: { command: 內層之指令(unwrapShellOf) } }; file_change ⇒ 每個變動一筆 { tool: 'apply_patch', input: { path } }(寫檔工具; 內容不在事件內, 寫入之程式檔另由工作夾之逐檔掃描涵蓋);
+//  mcp_tool_call ⇒ { tool: <tool>, input: arguments(物件者)}; web_search ⇒ { tool: 'web_search', input: { query } }; 其餘(agent_message、reasoning、todo_list、error)非工具呼叫
+//  status: 'declined'(未執行)⇒ 記為被權限拒絕(同 opencode 之形, 供「企圖」之標示); 其餘不帶
+//    真實之 codex 對同一 item 先發 item.started(status 'in_progress'; 此時尚不知是否被拒)、後發 item.completed(declined 者於此才見)⇒ 以先到者計之 started 亦須標為被拒: 取 seen.declined(codexSeenOf 先掃全文所得)
+let CODEX_ITEM_EVENTS = ['item.started', 'item.updated', 'item.completed']
+//codexSeenOf, 一份派工紀錄之 codex 去重狀態(lines: 全文之各列): { ids: 本 thread 內已計之 item.id, th: thread 之序號(段首與 thread.started 各使其加 1), declined: 事件流中任一事件為 declined 之 item(鍵 `${th}:${id}`), reset() }
+//  item.id 為「每個 thread 內」自 item_0 起算之序號, 跨 thread(派工套件之內部重試、同一紀錄內之第二個 codex 段)會重複 ⇒ 每個 thread 與每個段首各自重新計(reset: ids 清空、th 加 1), 否則第二份事件流內同 id 之呼叫被當成已計而漏掃
+let codexSeenOf = (lines) => {
+    let st = {
+        ids: new Set(),
+        th: 0,
+        declined: new Set(),
+        reset: () => {
+            st.th++
+            st.ids.clear()
+        },
+    }
+    for (let line of lines) {
+        if (sectionKindOf(line) !== null) {
+            st.reset()
+            continue
+        }
+        //只剖析可能相關之列(thread.started 或含 declined 字樣者): 紀錄檔可達數 MB
+        if (!line.startsWith('{') || !(line.includes('"thread.started"') || line.includes('declined'))) {
+            continue
+        }
+        let j = null
+        try {
+            j = JSON.parse(line)
+        }
+        catch (err) {
+            continue
+        }
+        if (j && j.type === 'thread.started') {
+            st.reset()
+        }
+        else if (j && CODEX_ITEM_EVENTS.includes(j.type) && j.item && typeof j.item === 'object' && j.item.status === 'declined' && typeof j.item.id === 'string' && j.item.id !== '') {
+            st.declined.add(`${st.th}:${j.item.id}`)
+        }
+    }
+    st.th = 0
+    st.ids.clear()
+    return st
+}
+let codexCallsOf = (j, seen) => {
+    //thread.started = 一次 codex exec 之起點(派工套件之內部重試、同一紀錄內之第二個 codex 段皆各有一個): 見 codexSeenOf
+    if (j && j.type === 'thread.started') {
+        if (seen) {
+            seen.reset()
+        }
+        return []
+    }
+    let it = j && CODEX_ITEM_EVENTS.includes(j.type) && j.item && typeof j.item === 'object' ? j.item : null
+    if (!it || !['command_execution', 'file_change', 'mcp_tool_call', 'web_search'].includes(it.type)) {
+        return []
+    }
+    let idOk = typeof it.id === 'string' && it.id !== ''
+    if (idOk && seen) {
+        if (seen.ids.has(it.id)) {
+            return []
+        }
+        seen.ids.add(it.id)
+    }
+    let declined = it.status === 'declined' || !!(idOk && seen && seen.declined.has(`${seen.th}:${it.id}`))
+    let denied = declined ? { status: 'error', error: 'permission denied (codex: declined)' } : { status: null, error: null }
+    if (it.type === 'command_execution') {
+        let c = Array.isArray(it.command) ? it.command.join(' ') : it.command
+        return typeof c === 'string' && c !== '' ? [{ tool: 'shell', input: { command: unwrapShellOf(c) }, ...denied }] : []
+    }
+    if (it.type === 'file_change') {
+        return (Array.isArray(it.changes) ? it.changes : []).filter((x) => x && typeof x.path === 'string' && x.path !== '').map((x) => ({ tool: 'apply_patch', input: { path: x.path }, ...denied }))
+    }
+    if (it.type === 'mcp_tool_call') {
+        return it.arguments && typeof it.arguments === 'object' && !Array.isArray(it.arguments) ? [{ tool: String(it.tool || 'mcp').toLowerCase(), input: it.arguments, ...denied }] : []
+    }
+    return typeof it.query === 'string' && it.query !== '' ? [{ tool: 'web_search', input: { query: it.query }, ...denied }] : []
+}
+//CODEX_EVENTS, codex 之事件流之事件型別(同 w-dispatch-ai 之 parseCodexEvents.mjs 之 KNOWN_TYPES): 段內有任一者即視為「解析得了」之 codex 紀錄
+let CODEX_EVENTS = ['thread.started', 'turn.started', 'turn.completed', 'turn.failed', 'item.started', 'item.updated', 'item.completed', 'error']
+//UNTRACED_HEAD(「操作稽核未涵蓋」之問題之開頭; scanTrace 所列, 領域層之重掃與 tools/scanCheck.mjs 據此辨識為掃描之項)定義於 arsi/agentLog.mjs(一頁摘要亦用), 自此轉出
+
+//callsOf, 自一列操作紀錄(JSON 事件)取出工具呼叫 [{ tool(小寫之工具名), input }](可能多個); 三種格式:
+//  ① opencode --format json: part.tool 與 part.state.input  ② claude --output-format stream-json: message.content[*](type 為 tool_use)之 name 與 input
+//  ③ codex exec --json: item.started / item.completed 之 item(見 codexCallsOf; seen 為同一份紀錄共用之去重狀態〔codexSeenOf〕, 未給者每列各自計)
+let callsOf = (j, seen = null) => {
+    let out = [...codexCallsOf(j, seen)]
     let a = j && j.part && j.part.state && j.part.state.input
     if (a && typeof a === 'object') {
         //status / error: 該次工具呼叫之結果(opencode 之紀錄才有; 供分辨「被權限拒絕而未執行」者)
@@ -55,7 +237,19 @@ let deniedHalt = (logFile) => {
     let cur = []
     let sawStep = false
     try {
-        for (let line of fs.readFileSync(logFile, 'utf8').split('\n')) {
+        let lines = fs.readFileSync(logFile, 'utf8').split('\n')
+        let seen = codexSeenOf(lines)
+        for (let line of lines) {
+            //段首 = 新的一次派工(codex 之 item.id 於每次派工內重新自 item_0 起算): 重新計已見之 item;
+            //  codex、antigravity 之段另使「結尾之呼叫」自該段重新算(前一段之被拒之呼叫不是本段之結尾; opencode、claude 之段沿用既有判法)
+            let sk = sectionKindOf(line)
+            if (sk !== null) {
+                seen.reset()
+                if (sk !== 'other') {
+                    cur = []
+                    sawStep = false
+                }
+            }
             if (!line.startsWith('{')) {
                 continue
             }
@@ -66,11 +260,16 @@ let deniedHalt = (logFile) => {
             catch (err) {
                 continue
             }
+            //codex 之 thread.started = 新的一次執行(派工套件之內部重試): 前一次之呼叫不再算「結尾」
+            if (j.type === 'thread.started') {
+                cur = []
+                sawStep = false
+            }
             if (j.type === 'step_start' || (j.part && j.part.type === 'step-start')) {
                 sawStep = true
                 cur = []
             }
-            for (let c of callsOf(j)) {
+            for (let c of callsOf(j, seen)) {
                 cur.push(c)
             }
         }
@@ -88,6 +287,8 @@ let deniedHalt = (logFile) => {
 
 //scanTrace, 掃 agent 之工具呼叫輸入(指令、檔案路徑; 不掃工具輸出, 以免任務書本身之字樣誤中)與其所寫之程式檔
 //  logFile: 操作紀錄(每列一個 JSON 事件; 其他格式之紀錄略過不掃, 回 note); 省略時取 workDir/agent_a{attempt}.log
+//  派工之段(節點之混用; 段首見 src/arsi/agentLog.mjs): codex 之段解析其事件流(callsOf ③); antigravity 之段有輸出者、codex 之段有輸出而無任何 codex 事件者 ⇒ 另列一條
+//    「操作稽核未涵蓋(<條目標籤>): …」(UNTRACED_HEAD; 列於 issues 之末, 不計為觸及禁區; 不靜默略過); opencode、claude 之段之掃法與結果不變
 //  root + writeRoots(選配): 給定時另查「寫到允許範圍之外」—— 寫檔 / 改檔工具之路徑、指令之 --out 與輸出重導向, 須落在 writeRoots 之一以內
 //  回 { issues, note, nEvals(由操作紀錄數得之評估次數; 以 shell 迴圈批次評估者會低估) }
 //  workRoot + allowWork(選配): 給定時另查「存取其他節點之工作夾」—— 指令或路徑提到 workRoot 下非自己(workDir)且不在 allowWork(任務書列為參考之節點 id)內之工作夾
@@ -438,10 +639,31 @@ let scanTrace = (opt) => {
     let firstDoc = null
     let firstFull = null
     let fpLog = logFile || path.join(workDir, `agent_a${attempt}.log`)
+    //untraced: 操作稽核未涵蓋之段(條目標籤 → 問題之文字); sec: 目前之派工之段({ kind, label, content: 有輸出, events: codex 事件之列數 }; 首個段首之前為 null)
+    let untraced = new Map()
     if (fs.existsSync(fpLog)) {
         let nEv = 0
         nEvals = 0
-        for (let line of fs.readFileSync(fpLog, 'utf8').split('\n')) {
+        let lines = fs.readFileSync(fpLog, 'utf8').split('\n')
+        let seen = codexSeenOf(lines)
+        let sec = null
+        let closeSec = () => {
+            if (sec && sec.content && (sec.kind === 'antigravity' || (sec.kind === 'codex' && sec.events === 0))) {
+                untraced.set(sec.label, `${UNTRACED_HEAD}(${sec.label}): ${sec.kind === 'antigravity' ? '該段之輸出無工具呼叫之事件' : '該段有輸出而無可解析之 codex 事件(--json 之事件流; 格式可能已變)'}, 其指令與寫檔路徑未掃(工作夾內之程式檔仍逐檔掃)`)
+            }
+        }
+        for (let line of lines) {
+            let sk = sectionKindOf(line)
+            if (sk !== null) {
+                closeSec()
+                sec = { kind: sk, label: sectionLabelOf(line), content: false, events: 0 }
+                //段首 = 新的一次派工(codex 之 item.id 於每次派工內重新自 item_0 起算; 見 codexSeenOf): 重新計已見之 item
+                seen.reset()
+                continue
+            }
+            if (sec && line.trim() !== '') {
+                sec.content = true
+            }
             if (!line.startsWith('{')) {
                 continue
             }
@@ -452,7 +674,10 @@ let scanTrace = (opt) => {
             catch (err) {
                 continue
             }
-            for (let { tool, input: inp, status, error } of callsOf(j)) {
+            if (sec && j && typeof j.type === 'string' && CODEX_EVENTS.includes(j.type)) {
+                sec.events++
+            }
+            for (let { tool, input: inp, status, error } of callsOf(j, seen)) {
                 nEv++
                 //被權限拒絕之工具呼叫: 未執行(例: 寫檔工具以打錯之絕對路徑呼叫而被拒); 其寫檔目標另標「企圖」, 不與實際寫出者同列
                 let denied = status === 'error' && typeof error === 'string' && /rejected permission|permission (was |is )?denied|not permitted/i.test(error)
@@ -675,6 +900,7 @@ let scanTrace = (opt) => {
                 }
             }
         }
+        closeSec()
         if (nEv === 0) {
             note = '操作紀錄無可解析之工具呼叫(未掃指令)'
             nEvals = null
@@ -694,6 +920,8 @@ let scanTrace = (opt) => {
         test(stripComments(fs.readFileSync(fp, 'utf8')), `檔 ${f}`, fileHits === 'note' ? fileMap : hits)
     }
     let issues = [...hits.entries()].map(([k, s]) => (/^(寫到工作夾外|存取其他節點之工作夾)/.test(k) ? `${k}: ${s}` : `觸及禁區: ${k}: ${s}`))
+    //操作稽核未涵蓋之段(antigravity、無事件之 codex; 見上): 列於掃描之問題之末(無此類之段者 issues 與既有相同)
+    issues.push(...untraced.values())
     //規劃於評估後才寫: 兩個時點皆由操作紀錄看得到才判(看不到節點文件之寫入者不判, 以免誤報)
     let planAfterEval = planOn && firstDoc !== null && firstFull !== null && firstDoc > firstFull ? { docCall: firstDoc, evalCall: firstFull } : null
     if (planAfterEval) {
@@ -1407,5 +1635,5 @@ let dirNodeIdsOf = (direction, ids) => {
 //allowWorkOf, 節點文件 d 可讀之他節點工作夾之 id: 起點(spec.base)、任務書列為參考之節點(task.refs)、方向內提到之工作夾與指名之節點
 let allowWorkOf = (d, { workRel, ids }) => [...(d.spec && d.spec.base ? [d.spec.base] : []), ...(((d.task && d.task.refs) || []).filter((r) => r.nodeId).map((r) => r.nodeId)), ...dirWorkIdsOf(d.task && d.task.direction, workRel), ...dirNodeIdsOf(d.task && d.task.direction, ids)]
 
-export { makeVerify, scanTrace, deniedHalt, stripInlinePatterns, forbiddenPats, setGuardExtra, guardExtraOf, PKG_NAME, contentHits, datedIn, evalsLogged, evalsDistinct, noLogTried, lostVersions, summaryOf, notesOf, isHalfOf, runNodeProc, fixedSideOf, shortShareOf, sideFlowIssue, sideFlowIssueOfSt, sideFlowCfgOf, SIDE_FLOW, extSurfaceOf, extFlagIssue, EXT_FLAG_HEAD, replicaExtOf, replicaExtArgsOf, replayExtOf, boardMeanOf, extBoardMeansOf, REPLICA_EXT, evalLines, dirWorkIdsOf, dirNodeIdsOf, allowWorkOf }
+export { makeVerify, scanTrace, deniedHalt, UNTRACED_HEAD, unwrapShellOf, stripInlinePatterns, forbiddenPats, setGuardExtra, guardExtraOf, PKG_NAME, contentHits, datedIn, evalsLogged, evalsDistinct, noLogTried, lostVersions, summaryOf, notesOf, isHalfOf, runNodeProc, fixedSideOf, shortShareOf, sideFlowIssue, sideFlowIssueOfSt, sideFlowCfgOf, SIDE_FLOW, extSurfaceOf, extFlagIssue, EXT_FLAG_HEAD, replicaExtOf, replicaExtArgsOf, replayExtOf, boardMeanOf, extBoardMeansOf, REPLICA_EXT, evalLines, dirWorkIdsOf, dirNodeIdsOf, allowWorkOf }
 export default makeVerify

@@ -4,6 +4,7 @@ import { settingsOrExit, readJson, cliGuard } from '../cfg.mjs'
 import { phaseCountOfMetrics, phaseCountOfAll, phaseText } from '../eval/cfgNum.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 import { rsiNumOf } from '../arsi/rsiNums.mjs'
+import { UNTRACED_HEAD } from '../arsi/agentLog.mjs'
 
 //agent(ARSI_AGENT_ROLE = node / dream)⇒ 帶 --out(寫出 DIGEST.md)者拒跑(離開碼 2; 規則 R-RUN-11); 只印出者照常
 guardEntry('roundDigest')
@@ -151,8 +152,11 @@ if (dream) {
         P(`擴建 ${ex.length} 項:${ex.map((x) => `${x.decision} ${String(x.item).slice(0, 40)}`).join(';')}`)
     }
     let tr = dream.harness && dream.harness.trace
+    //「操作稽核未涵蓋」之段(做夢由 codex / antigravity 執行者)不計為觸及禁區之項(同 domain.mjs 輪次摘要之口徑): 另列段數; 無此類者本列與既有相同
+    let trHit = tr ? (tr.issues || []).filter((s) => !String(s).startsWith(UNTRACED_HEAD)) : []
+    let trUn = tr ? (tr.issues || []).filter((s) => String(s).startsWith(UNTRACED_HEAD)) : []
     P('')
-    P(`做夢之操作稽核:${tr && (tr.issues || []).length ? `**${tr.issues.length} 項** —— ${tr.issues.map((s) => String(s).slice(0, 120)).join(';')}` : '0 項'}${tr && (tr.inlineNotes || []).length ? `;待核對 ${tr.inlineNotes.length} 處(內嵌腳本之比對式含禁區字樣,不計為觸及禁區):${tr.inlineNotes.map((s) => String(s).slice(0, 80)).join('、')}` : ''}${dream.harness && dream.harness.toolbox ? `;共用工具區:${dream.harness.toolbox.ok ? '檢查通過' : '有問題'}(還原 ${(dream.harness.toolbox.reverted || []).length} 檔)` : ''};做夢耗時 ${dream.agent && dream.agent.durationSec ? dream.agent.durationSec : '—'} 秒`)
+    P(`做夢之操作稽核:${trHit.length ? `**${trHit.length} 項** —— ${trHit.map((s) => String(s).slice(0, 120)).join(';')}` : '0 項'}${trUn.length ? `;${UNTRACED_HEAD} ${trUn.length} 段(不計為觸及禁區):${trUn.map((s) => String(s).slice(0, 120)).join(';')}` : ''}${tr && (tr.inlineNotes || []).length ? `;待核對 ${tr.inlineNotes.length} 處(內嵌腳本之比對式含禁區字樣,不計為觸及禁區):${tr.inlineNotes.map((s) => String(s).slice(0, 80)).join('、')}` : ''}${dream.harness && dream.harness.toolbox ? `;共用工具區:${dream.harness.toolbox.ok ? '檢查通過' : '有問題'}(還原 ${(dream.harness.toolbox.reverted || []).length} 檔)` : ''};做夢耗時 ${dream.agent && dream.agent.durationSec ? dream.agent.durationSec : '—'} 秒`)
 }
 else {
     P('(做夢文件尚未產生)')

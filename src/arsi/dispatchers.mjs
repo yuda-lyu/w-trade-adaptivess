@@ -5,6 +5,7 @@ import { createRequire } from 'module'
 import genDiagStreamMasker from 'wsemi/src/genDiagStreamMasker.mjs'
 import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import { agentEnvOf } from './agentRole.mjs'
+import { entryLabelOf } from './agentLog.mjs'
 import { rsiNumOf } from './rsiNums.mjs'
 import { isPlain, objReq, strReq, strOpt, boolOpt, agentsCheck } from './inputs.mjs'
 
@@ -129,6 +130,148 @@ let retryOf = (ws, mx) => {
     return best ? best.at : null
 }
 
+//訂閱類之新 kind(codex、antigravity)之用量(節點之混用; README〈節點之混用〉): 以派工套件之讀者查(唯讀、不耗額度), 作法仿 w-dispatch-ai 之 src/subQuotaGate.mjs 與 src/quotaJudge.mjs
+//  SUB_READERS: kind → 派工套件之讀者(getQuotaCodex: codex app-server, 失敗時退回官方之用量端點; getQuotaAntigravity: agy -p /usage)
+//  SUB_CACHE_MS: 同一行程內之快取(同派工套件之預設: codex 60 秒、antigravity 300 秒; 查詢中者共用同一個 Promise; 失敗亦快取同長度 —— 讀者故障時不每派一次就再等一次)
+let SUB_READERS = { codex: 'getQuotaCodex', antigravity: 'getQuotaAntigravity' }
+let SUB_CACHE_MS = { codex: 60000, antigravity: 300000 }
+//SUB_TIMEOUT_MIN, codex、antigravity 之條目之逾時之預設(分; 未給 timeoutMin 且角色亦未給時; 同 opencode 之節點之預設)
+let SUB_TIMEOUT_MIN = 120
+//CODEX_READ_HINT, codex 之提示詞之附句(接於原提示詞之後): Codex 讀檔即執行殼層, Windows 上以 PowerShell 之 Get-Content 或其管線讀 UTF-8 之中文檔會失真(外表正常而內容為亂碼),
+//  原生工具直接輸出者(rg、cmd /c type)不失真 —— 全域技能 dispatch-codex〈Windows 讀非 ASCII 檔案〉: 派工之提示詞須寫明讀法; 任務書與參考文件皆為中文
+let CODEX_READ_HINT = `(讀檔一律用 \`rg -n '^' -- <檔>\`(限範圍用 rg 之 -m / -A / -B / -C)或 \`cmd /c type "<檔>"\`;不要用 Get-Content 或接 PowerShell 之管線讀檔 —— 其讀中文檔會失真。)`
+
+//agyGroupsOf, antigravity 之 model 對到 /usage 之群組候選(同 w-dispatch-ai 1.0.127 起之 agyGroupsOf: gemini-4-argon* → [Gemini 4 Argon, Gemini Models]、其餘 gemini-* → [Gemini Models]、
+//  claude-* / gpt-oss-* → [Claude and GPT models]; 對不到 ⇒ null = 全部視窗皆適用)
+let agyGroupsOf = (model) => {
+    let m = typeof model === 'string' ? model : ''
+    if (/^gemini-4-argon/i.test(m)) {
+        return ['Gemini 4 Argon', 'Gemini Models']
+    }
+    if (/^gemini-/i.test(m)) {
+        return ['Gemini Models']
+    }
+    if (/^(claude|gpt-oss)-/i.test(m)) {
+        return ['Claude and GPT models']
+    }
+    return null
+}
+
+//pctOf, 用量百分比之有效值(數字、或十進位之數字字串; 其餘 ⇒ null = 未知, 不擋)
+let pctOf = (v) => {
+    if (typeof v === 'number') {
+        return Number.isFinite(v) ? v : null
+    }
+    if (typeof v === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(v)) {
+        return Number(v.trim())
+    }
+    return null
+}
+
+//subWindowsOf, 讀者之視窗中適用於該條目者 [{ label, percent, resetAt }](同 subQuotaGate.mjs 之 windowApplies):
+//  antigravity: model 對得到群組 ⇒ 視窗之 scope(無 scope 時看 label)須含該群組名(群組取候選中於視窗出現之第一個; 皆不出現 ⇒ 首選, 即無適用之視窗、不擋); 對不到群組 ⇒ 全部
+//  codex: scope 為空者一律適用; scope 非空者(模型別之視窗)只在條目之 model 含該 scope(忽略大小寫與非英數)時適用
+let subWindowsOf = (kind, model, windows) => {
+    let ws = (Array.isArray(windows) ? windows : []).filter((w) => isPlain(w))
+    let textOf = (w) => String((typeof w.scope === 'string' && w.scope !== '' ? w.scope : w.label) || '').toLowerCase()
+    let norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+    let keep = () => true
+    if (kind === 'antigravity') {
+        let cands = agyGroupsOf(model)
+        if (cands !== null) {
+            let g = (cands.find((c) => ws.some((w) => textOf(w).includes(c.toLowerCase()))) || cands[0]).toLowerCase()
+            keep = (w) => textOf(w).includes(g)
+        }
+    }
+    else {
+        keep = (w) => !(typeof w.scope === 'string' && w.scope !== '') || (norm(model) !== '' && norm(model).includes(norm(w.scope)))
+    }
+    return ws.filter(keep).map((w) => ({ label: String(w.label || w.scope || ''), percent: pctOf(w.usedPercent), resetAt: typeof w.resetAt === 'string' && w.resetAt !== '' ? w.resetAt : null }))
+}
+
+//subRead, 呼叫讀者(永不拋; 讀者拋錯、回傳非一般物件、ok 非 true 或無視窗陣列 ⇒ { ok: false })
+let subRead = async (wda, kind) => {
+    try {
+        let q = await wda[SUB_READERS[kind]]()
+        return isPlain(q) && q.ok === true && Array.isArray(q.windows) ? { ok: true, windows: q.windows } : { ok: false, windows: [] }
+    }
+    catch (err) {
+        return { ok: false, windows: [] }
+    }
+}
+
+//codexFinalOf, codex 條目之 validate(派工套件之自訂驗證函數; 收 stdout): 帶 --json 時 stdout 為 JSONL 之事件流(不可用 'json'; 'nonempty' 對任何事件流皆過而驗不到成敗) ⇒
+//  取最後一次嘗試(最後一個 thread.started 之後; 派工套件之重試會把多份事件流累積於同一份 stdout, 同 w-dispatch-ai 之 parseCodexEvents.mjs), 須有 item.completed 之 agent_message
+//  且其 text 非空白(= 最終訊息), 且其後無 turn.failed 或 error 事件; 不合即拋(派工套件記為 errorType 'validation'、stderr 前綴 validate threw: <訊息>; 訊息固定、不帶輸出之內容)
+//  只驗「agent 正常結束並交回最終訊息」; 是否真的交付成品由迴圈之驗證(pick.mjs 之有無與重跑)判定 —— 沙箱擋讀而回「請貼上內容」之類之假成功亦在該處被擋
+let codexFinalOf = (stdout) => {
+    let msg = false
+    let failedAfter = false
+    for (let line of String(stdout || '').split('\n')) {
+        let s = line.replace(/\r$/, '').trim()
+        if (!s.startsWith('{')) {
+            continue
+        }
+        let ev = null
+        try {
+            ev = JSON.parse(s)
+        }
+        catch (err) {
+            continue
+        }
+        if (!isPlain(ev) || typeof ev.type !== 'string') {
+            continue
+        }
+        if (ev.type === 'thread.started') {
+            msg = false
+            failedAfter = false
+        }
+        else if (ev.type === 'item.completed' && isPlain(ev.item) && ev.item.type === 'agent_message' && typeof ev.item.text === 'string' && ev.item.text.trim() !== '') {
+            msg = true
+            failedAfter = false
+        }
+        else if (ev.type === 'turn.failed' || ev.type === 'error') {
+            failedAfter = true
+        }
+    }
+    if (!msg) {
+        throw new Error('codex --json: no non-empty agent_message (final message) in the last attempt')
+    }
+    if (failedAfter) {
+        throw new Error('codex --json: turn.failed or error event after the last agent_message')
+    }
+    return true
+}
+
+//infoOf, 派工條目之資訊(派工結果之 agent 欄; 節點文件之 agent 欄據以分辨是哪一家): claude、opencode 之形不變; codex = { kind, model, effort(未給 = 'high') }、antigravity = { kind, model, effort: null }(檔位含於 slug)
+let infoOf = (c) => {
+    if (c.kind === 'claude') {
+        return { kind: 'claude', model: c.model, effort: c.effort || 'xhigh' }
+    }
+    if (c.kind === 'codex') {
+        return { kind: 'codex', model: c.model, effort: c.effort || 'high' }
+    }
+    if (c.kind === 'antigravity') {
+        return { kind: 'antigravity', model: c.model, effort: null }
+    }
+    return { kind: 'opencode', model: c.id, variant: c.variant || null }
+}
+
+/**
+ * 節點之派工設定之描述(輪首之日誌用):主條目(opencode = 條目 id、claude = id 欄(既有之形)、codex / antigravity = kind:model)與 mix 之各項
+ *
+ * @param {Object} cfg 輸入 agents.node
+ * @returns {String} 回傳描述;未設 mix 者與既有之 `${cfg.id}` 相同
+ * @example
+ * nodeAgentDescOf({ kind: 'opencode', id: 'ocgo:opencode-go/m', mix: [{ kind: 'codex', model: 'gpt-6.2-sol' }] })
+ * // => 'ocgo:opencode-go/m(混用: 第 1 個 codex:gpt-6.2-sol)'
+ */
+let nodeAgentDescOf = (cfg) => {
+    let main = cfg.kind === 'codex' || cfg.kind === 'antigravity' ? entryLabelOf(infoOf(cfg)) : cfg.id
+    let mix = Array.isArray(cfg.mix) ? cfg.mix.filter((x) => isPlain(x)) : []
+    return mix.length ? `${main}(混用: ${mix.map((x, i) => `第 ${i + 1} 個 ${entryLabelOf(infoOf(x))}`).join('、')})` : `${main}`
+}
+
 //pickAt, 多個時刻字串取最晚(later 為 true)或最早; 任一為 null 或無法解析 ⇒ null(查不到者不假設)
 let pickAt = (list, later) => {
     let best = null
@@ -144,39 +287,65 @@ let pickAt = (list, later) => {
     return best ? best.at : null
 }
 
+//monthlyResetOf, 一把 OpenCode Go 金鑰之月額度(usage.monthly)之重置時刻(毫秒); monthly 或其重置時刻(欄名 resetsAt; 舊名 resetAt 亦收, 同 checkQuota)缺漏或無法解析 ⇒ null(排在有值者之後)
+//  本檔之改動(多金鑰時依月額度之重置時刻選用): 月額度重置較近者優先使用(將重置之額度先用完); 其他視窗(rolling、weekly)之重置時刻不計
+let monthlyResetOf = (u) => {
+    let m = u && u.ok && isPlain(u.usage) && isPlain(u.usage.monthly) ? u.usage.monthly : null
+    let s = m ? (m.resetsAt || m.resetAt) : null
+    let ms = typeof s === 'string' ? Date.parse(s) : NaN
+    return Number.isFinite(ms) ? ms : null
+}
+
+//betterKey, 可用之金鑰(未達門檻且未被限流者)之選用: best 為目前之選({ key, ms } 或 null)、ms 為候選之月額度之重置時刻(毫秒或 null); 回 true = 候選取代 best
+//  無 best ⇒ 取候選; 候選之 ms 有值而 best 缺漏、或候選嚴格較早 ⇒ 取代; 同時刻或皆缺漏者不取代(維持清單之順序, 先出現者留用)
+let betterKey = (best, ms) => best === null || (ms !== null && (best.ms === null || ms < best.ms))
+
 
 //派工器之預設實作: 以 w-dispatch-ai(裝在全域技能根, 不在專案安裝)呼叫各家 CLI; 模型由專案設定 agents.<role> 指定(可含 fallback 鏈)
 //  makeDispatch({ agents, skillsRoot, envFile, cwd, maxPercent, inject }) → async (role, { prompt, tag, logFile }) → { ok, error, stdout, agent: { kind, model, variant|effort }, quota? }
 //    quota: true = 鏈上每一家皆因額度而未能完成(主模型之用量達門檻而不派、或派工套件回 errorType 'quota'): 不是 agent 之過失, 呼叫端據以不把半成品當成交付(arsi.mjs 之 runNode)
 //  agents.<role> = { kind: 'opencode', id: 'ocgo:opencode-go/<模型>' 或 'oc:opencode/<模型>', variant, timeoutMin, quotaMaxPercent, fallback: [同形] }
 //                 或 { kind: 'claude', model, effort, timeoutMin }
+//                 或 { kind: 'codex', model, effort(未給 'high'), timeoutMin, quotaMaxPercent } 或 { kind: 'antigravity', model(slug 含檔位), timeoutMin, quotaMaxPercent }(主條目、fallback、mix 皆可用)
+//  agents.node.mix(選配; 節點之混用): [同 fallback 之形]; 呼叫時給 o.slot(該輪之序號 i, 自 0 起)且 i < mix.length 者, 其鏈 = [mix[i], 主條目, ...主條目之 fallback]; 其餘之鏈不變
+//    mix 之條目沿用該角色之 timeoutMin 與 quotaMaxPercent(條目自己有給者優先; 同 fallback); 未設 mix、或未給 slot ⇒ 與既有之行為逐位相同
 //  金鑰自 envFile 讀(readEnvFile, 不進 process.env), 只傳給該次子程序, 不落任何檔
 //  opencode: 權限放開(edit / write / bash 皆 allow; 節點須寫檔與跑評估), 不帶 --auto(專案夾外之存取維持被拒)
 //  claude  : 沿用本機之訂閱登入; 未另限工具(工作區為自有專案)
+//  codex   : 沿用本機之訂閱登入; sandbox workspace-write(工作根 = cwd 可寫, 其外不可寫; Windows 須已完成 elevated 沙箱之一次性設定, 見全域技能 dispatch-codex);
+//            提示詞之後附 CODEX_READ_HINT(讀中文檔之讀法; 只對 codex);
+//            extraArgs = --config model_reasoning_effort="<effort>" 與 --json(事件流逐塊附寫到 logFile, 供操作掃描; 見 agentLog.mjs); validate = codexFinalOf(最終訊息);
+//            cleanCodexRefs: 同一專案根不會同時有他 codex 工作階段者為 true(派工後刪本次新留下之 refs/codex/*, 免其壞 ref 使 git gc 失敗) —— 即 node 之角色之主條目與 fallback 皆非 codex
+//            (mix 內至多 1 個 codex, 見 inputs.mjs 之 agentsCheck); node 之主條目或 fallback 為 codex 者(並行之節點可能同時跑 codex)為 false(不刪他工作階段之 ref; 代價為 refs/codex/* 留在專案之 repo)
+//  antigravity: 沿用本機之 OAuth 登入; skipPermissions: true、readOnly: false(節點須寫檔與跑指令)、addDirs: [cwd]、validate 'nonempty'; 不另給 printTimeout(由 timeoutMs 推導, 晚 30 秒)與 effort(slug 已含檔位)
+//  codex、antigravity 之用量守門(各位置皆然): 派出前以派工套件之讀者查(subRead; 同一行程內快取 SUB_CACHE_MS), 任一適用之視窗(subWindowsOf)達門檻 ⇒ 不派(記為額度之失敗, 由鏈之下一家接手);
+//    門檻大於 100 ⇒ 不查(讀者不回限流, 不以用量守門); 讀者失敗 ⇒ 照派(fail-open)
 /**
- * 建立派工函數(以 w-dispatch-ai 呼叫各家 CLI;模型由 agents.<role> 指定,可含 fallback 鏈)
+ * 建立派工函數(以 w-dispatch-ai 呼叫各家 CLI;模型由 agents.<role> 指定,可含 fallback 鏈;節點另可設 mix 而使一輪內前幾個節點改用他家)
  *
- * 金鑰自 envFile 讀取,只傳給該次子程序。回傳之函數依序嘗試 agents[role] 與其 fallback,首個成功者即回傳。
- * 因額度而未完成(主模型之用量達門檻而不派、或派工套件回報 errorType 為 quota)者記為額度之失敗;鏈上每一家皆如此時結果帶 quota: true。
+ * 金鑰自 envFile 讀取,只傳給該次子程序。回傳之函數依序嘗試 agents[role] 與其 fallback,首個成功者即回傳;呼叫時給 slot(該輪之序號 i)且 agents[role].mix 有第 i 項者,先試 mix[i] 再試主條目與其 fallback。
+ * 因額度而未完成(主模型之用量達門檻而不派、或派工套件回報 errorType 為 quota)者記為額度之失敗;鏈上每一家皆如此時結果帶 quota: true。codex、antigravity 之條目於派出前查用量,任一適用之視窗達門檻即不派(記為額度之失敗;讀者失敗則照派)。
  * 全部 opencode 條目之錯誤輸出(stderr)經共用遮罩後附寫到派工紀錄檔同夾之「主檔名.stderr.log」。
- * 輸入之檢測(R-EV-54):opt、agents 非一般物件、skillsRoot 非非空字串(給 inject.wda 者除外)、agents.<role> 之 kind 非 opencode / claude、fallback 非物件之陣列 ⇒ 同步拋 invalid opt.…: must be …(固定訊息、不帶輸入值);
- * 回傳之派工函數於 o 非一般物件或 prompt、logFile 非字串時回 ok 為 false 之結果(不派工)。
+ * 輸入之檢測(R-EV-54):opt、agents 非一般物件、skillsRoot 非非空字串(給 inject.wda 者除外)、agents.<role> 之 kind 非 opencode / claude / codex / antigravity、fallback 或 mix 非物件之陣列、
+ * codex / antigravity 之條目缺 model、codex 之 effort 不在值域、mix 設於 node 以外之角色或含 2 個以上之 codex ⇒ 同步拋 invalid opt.…: must be …(固定訊息、不帶輸入值;見 inputs.mjs 之 agentsCheck);
+ * 回傳之派工函數於 o 非一般物件或 prompt、logFile 非字串時回 ok 為 false 之結果(不派工);slot 非非負整數者視為未給(不用 mix)。
  *
  * @param {Object} opt 輸入設定物件
- * @param {Object} opt.agents 輸入各角色設定,agents.<role> 為 { kind: 'opencode', id, variant, timeoutMin, quotaMaxPercent, fallback } 或 { kind: 'claude', model, effort, timeoutMin };quotaMaxPercent 為該角色之用量守門百分比(優先於 maxPercent;大於 100 表示不以用量守門,被限流者仍不派)
+ * @param {Object} opt.agents 輸入各角色設定,agents.<role> 為 { kind: 'opencode', id, variant, timeoutMin, quotaMaxPercent, fallback } 或 { kind: 'claude', model, effort, timeoutMin } 或 { kind: 'codex', model, effort, timeoutMin, quotaMaxPercent } 或 { kind: 'antigravity', model, timeoutMin, quotaMaxPercent };agents.node 另可帶 mix(同 fallback 之形之陣列);quotaMaxPercent 為該角色之用量守門百分比(優先於 maxPercent;大於 100 表示不以用量守門,被限流者仍不派)
  * @param {String} opt.skillsRoot 輸入 w-dispatch-ai 所在之技能根路徑(其 node_modules 內須有 w-dispatch-ai)
  * @param {String} [opt.envFile] 輸入金鑰環境檔路徑
- * @param {String} [opt.cwd] 輸入子程序工作路徑
+ * @param {String} [opt.cwd] 輸入子程序工作路徑(codex 之可寫之工作根、antigravity 之工作區)
  * @param {Number} [opt.maxPercent=95] 輸入訂閱之用量守門百分比,任一視窗達此值即不派該條目(由 fallback 接手),非有限數取預設,預設95
- * @param {Object} [opt.inject] 輸入測試用之替身:{ wda(派工套件之替身) }
- * @returns {Function} 回傳 async (role, { prompt, tag, logFile }) → { ok, error, agent, quota, ... } 之派工函數;該 role 未設定時回傳 ok 為 false;quota 為 true 表示鏈上每一家皆因額度而未能完成
+ * @param {Object} [opt.inject] 輸入測試用之替身:{ wda(派工套件之替身), now(時鐘函數,回毫秒;codex、antigravity 之用量快取之計時,未給用 Date.now) }
+ * @returns {Function} 回傳 async (role, { prompt, tag, logFile, slot }) → { ok, error, agent, quota, tried, ... } 之派工函數;該 role 未設定時回傳 ok 為 false;quota 為 true 表示鏈上每一家皆因額度而未能完成;agent 為 { kind, model, variant }(opencode)或 { kind, model, effort }(claude、codex;antigravity 之 effort 為 null)
  * @example
  * let dispatch = makeDispatch({ agents, skillsRoot: './skills', envFile: './.env', cwd: './work' })
  * let r = await dispatch('node', { prompt, tag: 'r001_node', logFile: './work/agent.log' })
+ * let r2 = await dispatch('node', { prompt, tag: 'r001_node2', logFile: './work/agent2.log', slot: 0 }) //agents.node.mix[0] 先試
  */
 let makeDispatch = (opt) => {
     //輸入之檢測(跨套件規格 V4、K3、§5.1; R-EV-54; 工廠 ⇒ 同步拋固定訊息, 先於任何副作用): opt、agents 須為一般物件; skillsRoot 須為非空字串(給 inject.wda 者除外);
-    //  agents.<role> 之 kind 給了須為 opencode 或 claude、fallback 給了須為物件之陣列(各項之 kind 同); maxPercent 無效者用預設(K3)
+    //  agents.<role> 之 kind 給了須為 opencode、claude、codex 或 antigravity、fallback 與 mix 給了須為物件之陣列(各項之 kind 同; 其餘見 agentsCheck); maxPercent 無效者用預設(K3)
     //  原: opt 為 null 或缺 skillsRoot ⇒ 原生 TypeError; kind 為其他值 ⇒ 靜默走 opencode 分支; fallback 非陣列 ⇒ 展開時拋原生 TypeError
     let ov = objReq(opt, 'opt')
     let agents = objReq(ov.agents, 'opt.agents')
@@ -228,16 +397,21 @@ let makeDispatch = (opt) => {
             //  門檻 = 該角色之 quotaMaxPercent(agents.<role>.quotaMaxPercent), 未設則取 makeDispatch 之 maxPercent(預設 95);
             //  設為大於 100 之值 = 不以用量守門(用到訂閱實際用盡為止; 被限流者仍不派)
             let mx = numOr(cfg.quotaMaxPercent, 'num', gateMax)
-            let key = null
+            //多把金鑰時依月額度之重置時刻選用(monthlyResetOf、betterKey): 全部金鑰皆查, 未達門檻且未被限流者之中取月額度較早重置者(原: 取清單中第一把未達門檻者)
+            let best = null
             for (let k of keys) {
                 let u = await wda.opencodeGoUsage({ key: k })
                 let ws = u && u.ok && u.usage ? Object.values(u.usage) : []
                 let hot = ws.some((w) => w && typeof w.percent === 'number' && w.percent >= mx) || (u && u.limited === true)
                 if (!hot) {
-                    key = k
-                    break
+                    let ms = monthlyResetOf(u)
+                    if (betterKey(best, ms)) {
+                        best = { key: k, ms }
+                    }
                 }
             }
+            //所選之金鑰 = 月額度之重置最近者(無可用之金鑰 ⇒ null)
+            let key = best ? best.key : null
             if (!key) {
                 return { ok: false, quota: true, error: `OpenCode Go 用量已達 ${mx}% 或被限流, 不派` }
             }
@@ -282,6 +456,91 @@ let makeDispatch = (opt) => {
         return { ok: r.ok === true, ...(isQuotaFail(r) ? { quota: true } : {}), error: r.ok ? null : `${r.errorType || ''} ${r.error || ''}`.trim(), stdout: r.stdout || '', durationMs: r.durationMs }
     }
 
+    //codex、antigravity 之用量查詢之快取(本派工器之內; kind → { t: 查詢之起點, p: 讀者之 Promise }; 時鐘可注入〔inject.now; 測試用〕, 非函數者視為未給)
+    let nowOf = typeof inject.now === 'function' ? inject.now : () => Date.now()
+    let subCache = new Map()
+    let subQuery = (kind) => {
+        let t = nowOf()
+        let hit = subCache.get(kind)
+        if (hit && t - hit.t >= 0 && t - hit.t < SUB_CACHE_MS[kind]) {
+            return hit.p
+        }
+        let p = subRead(wda, kind)
+        subCache.set(kind, { t, p })
+        return p
+    }
+    //subGate, codex、antigravity 之條目之用量守門: 門檻同 opencode-go(該條目 / 角色之 quotaMaxPercent, 未設取 maxPercent); 大於 100 ⇒ 不查; 讀者失敗 ⇒ 不擋(fail-open)
+    //  回 null(照派)或 { mx, over: [達門檻之視窗] }(不派)
+    let subGate = async (cfg) => {
+        let mx = numOr(cfg.quotaMaxPercent, 'num', gateMax)
+        if (mx > 100) {
+            return null
+        }
+        let q = await subQuery(cfg.kind)
+        if (!q.ok) {
+            return null
+        }
+        let over = subWindowsOf(cfg.kind, cfg.model, q.windows).filter((w) => w.percent !== null && w.percent >= mx)
+        return over.length ? { mx, over } : null
+    }
+    //codexSolo, codex 之條目之 cleanCodexRefs(見檔頭): node 之角色之主條目或 fallback 為 codex 者 false(並行之節點可能於同一專案根同時跑 codex), 其餘 true
+    let codexSolo = (role) => {
+        let rc = agents[role]
+        return !(role === 'node' && isPlain(rc) && [rc, ...(Array.isArray(rc.fallback) ? rc.fallback : [])].some((x) => isPlain(x) && x.kind === 'codex'))
+    }
+
+    //appendTo, 輸出逐塊附寫到派工紀錄檔(寫檔失敗不拋; 同 opencode、claude)
+    let appendTo = (logFile) => (chunk) => {
+        try {
+            fs.appendFileSync(logFile, chunk)
+        }
+        catch (err) {}
+    }
+    //gated, 用量守門擋下之結果(額度之失敗; gated: true 只供本函數之 failure agent 之判定, 不外傳)
+    let gated = (name, g) => ({ ok: false, quota: true, gated: true, error: `${name} 用量已達 ${g.mx}%(${g.over.map((w) => `${w.label} ${w.percent}%`).join('、')}), 不派` })
+
+    //runCodex, codex 之條目(見檔頭): 逾時之預設同 opencode(SUB_TIMEOUT_MIN = 120 分); role = 呼叫之角色(cleanCodexRefs 之判定, codexSolo)
+    let runCodex = async (cfg, { prompt, logFile, agentEnv = null }, role) => {
+        let g = await subGate(cfg)
+        if (g) {
+            return gated('Codex', g)
+        }
+        let r = await wda.dispatchCodex(`${prompt}\n\n${CODEX_READ_HINT}`, {
+            model: cfg.model,
+            ...(agentEnv ? { env: agentEnv } : {}),
+            sandbox: 'workspace-write',
+            extraArgs: ['--config', `model_reasoning_effort="${cfg.effort || 'high'}"`, '--json'],
+            cwd,
+            timeoutMs: numOr(cfg.timeoutMin, 'timerMin', SUB_TIMEOUT_MIN) * 60000,
+            validate: codexFinalOf,
+            cleanCodexRefs: codexSolo(role),
+            onStdout: appendTo(logFile),
+        })
+        return { ok: r.ok === true, ...(isQuotaFail(r) ? { quota: true } : {}), error: r.ok ? null : `${r.errorType || ''} ${r.error || ''}`.trim(), stdout: r.stdout || '', durationMs: r.durationMs }
+    }
+
+    //runAntigravity, antigravity 之條目(見檔頭): 逾時之預設同 opencode(SUB_TIMEOUT_MIN = 120 分); cwd 未給者不給 addDirs(派工套件自動加入其工作目錄)
+    let runAntigravity = async (cfg, { prompt, logFile, agentEnv = null }) => {
+        let g = await subGate(cfg)
+        if (g) {
+            return gated('Antigravity', g)
+        }
+        let r = await wda.dispatchAntigravity(prompt, {
+            model: cfg.model,
+            ...(agentEnv ? { env: agentEnv } : {}),
+            skipPermissions: true,
+            readOnly: false,
+            ...(cwd ? { addDirs: [cwd] } : {}),
+            cwd,
+            timeoutMs: numOr(cfg.timeoutMin, 'timerMin', SUB_TIMEOUT_MIN) * 60000,
+            validate: 'nonempty',
+            onStdout: appendTo(logFile),
+        })
+        return { ok: r.ok === true, ...(isQuotaFail(r) ? { quota: true } : {}), error: r.ok ? null : `${r.errorType || ''} ${r.error || ''}`.trim(), stdout: r.stdout || '', durationMs: r.durationMs }
+    }
+
+    let runOf = (kind) => (kind === 'claude' ? runClaude : kind === 'codex' ? runCodex : kind === 'antigravity' ? runAntigravity : runOpencode)
+
     return async (role, o) => {
         //呼叫之輸入(結果物件通道): o 須為一般物件且 prompt、logFile 為字串, 否則回 ok: false(不派工、不寫檔; 原: 取 o.logFile 之原生 TypeError 被當成「派工例外」)
         if (!isPlain(o) || typeof o.prompt !== 'string' || typeof o.logFile !== 'string' || o.logFile === '') {
@@ -291,18 +550,23 @@ let makeDispatch = (opt) => {
         if (!cfg) {
             return { ok: false, error: `settings.agents.${role} 未設定`, agent: {} }
         }
-        let chain = [cfg, ...(cfg.fallback || [])]
+        //混用(節點): o.slot 為非負整數 i 且 i < mix.length ⇒ mix[i] 排在鏈首; 未給、無效或超出者不用 mix(鏈與既有相同)
+        let mix = Array.isArray(cfg.mix) ? cfg.mix : []
+        let slot = Number.isSafeInteger(o.slot) && o.slot >= 0 ? o.slot : null
+        let head = slot !== null && slot < mix.length ? [mix[slot]] : []
+        let chain = [...head, cfg, ...(cfg.fallback || [])]
         let errs = []
-        for (let c of chain) {
-            //備援條目沿用該角色之逾時與用量門檻(條目自己有給者優先; 門檻非有限數者視同未給)
+        let headGated = false
+        for (let [k, c] of chain.entries()) {
+            //備援條目(與 mix 之條目)沿用該角色之逾時與用量門檻(條目自己有給者優先; 門檻非有限數者視同未給)
             let c2 = { ...c, timeoutMin: numOr(c.timeoutMin, 'timerMin', cfg.timeoutMin), quotaMaxPercent: numOr(c.quotaMaxPercent, 'num', cfg.quotaMaxPercent) }
-            let info = c2.kind === 'claude' ? { kind: 'claude', model: c2.model, effort: c2.effort || 'xhigh' } : { kind: 'opencode', model: c2.id, variant: c2.variant || null }
+            let info = infoOf(c2)
             let r
             try {
                 fs.mkdirSync(path.dirname(o.logFile), { recursive: true })
-                fs.appendFileSync(o.logFile, `\n===== ${new Date().toISOString()} dispatch ${role} ${info.model} tag ${o.tag} =====\n`)
+                fs.appendFileSync(o.logFile, `\n===== ${new Date().toISOString()} dispatch ${role} ${entryLabelOf(info)} tag ${o.tag} =====\n`)
                 let oe = { ...o, agentEnv: agentEnvOf(role) }
-                r = c2.kind === 'claude' ? await runClaude(c2, oe) : await runOpencode(c2, oe)
+                r = await runOf(c2.kind)(c2, oe, role)
             }
             catch (err) {
                 r = { ok: false, error: `派工例外: ${String((err && err.message) || err)}` }
@@ -310,11 +574,16 @@ let makeDispatch = (opt) => {
             if (r.ok) {
                 return { ...r, agent: info, tried: errs }
             }
+            if (k === 0 && head.length && r.gated === true) {
+                headGated = true
+            }
             errs.push({ model: info.model, error: errTextOf(r.error, secrets), ...(r.quota === true ? { quota: true } : {}) })
         }
         //quota: 鏈上每一家皆因額度而未完成(任一家為其他原因之失敗者不標: 該次失敗另有成因, 照既有流程處理)
         let quota = errs.length > 0 && errs.every((e) => e.quota === true)
-        return { ok: false, ...(quota ? { quota: true } : {}), error: errs.map((e) => `${e.model}: ${e.error}`).join(' | '), agent: chain[0].kind === 'claude' ? { kind: 'claude', model: chain[0].model, effort: chain[0].effort } : { kind: 'opencode', model: chain[0].id, variant: chain[0].variant }, tried: errs }
+        //失敗時之 agent: 鏈首(未用 mix 者 = 主條目, 與既有相同); mix 之條目因用量守門而未派者不算, 取主條目
+        let lead = head.length && !headGated ? head[0] : cfg
+        return { ok: false, ...(quota ? { quota: true } : {}), error: errs.map((e) => `${e.model}: ${e.error}`).join(' | '), agent: lead.kind === 'claude' ? { kind: 'claude', model: lead.model, effort: lead.effort } : lead.kind === 'codex' || lead.kind === 'antigravity' ? infoOf(lead) : { kind: 'opencode', model: lead.id, variant: lead.variant }, tried: errs }
     }
 }
 
@@ -322,22 +591,27 @@ let makeDispatch = (opt) => {
 //checkQuota, 起跑前之額度查詢(無人值守用; 規則 R-RUN-5、R-RUN-8): 各角色所用之訂閱其用量是否已達上限
 //  checkQuota({ agents, skillsRoot, envFile, maxPercent = 95, probe = false, probeTimeoutMs = 60000, inject }) → { ok, why, retryAt, rows: [{ role, kind, model, windows: [{ label, percent, resetAt }], blocked, note, maxPercent, retryAt, limited }] }
 //    claude  : 以 w-dispatch-ai 之 getQuotaClaude 讀本機登入態之用量(唯讀、不耗額度); 帶 scope 之視窗(某模型專屬)只在角色之 model 含該 scope 時計入
-//    opencode-go: 以 opencodeGoUsage 查各金鑰; 全部金鑰皆有任一視窗達上限或被限流才算擋下(有 fallback 者只記 note, 不擋 —— 派工時會自動改用 fallback; 但 probe 為 true 時見下)
+//    opencode-go: 以 opencodeGoUsage 查各金鑰(列出之視窗 = 派工所選那把: 未達門檻且未被限流者之中月額度較早重置者, 皆達門檻 ⇒ 第一把; 見 monthlyResetOf、betterKey); 全部金鑰皆有任一視窗達上限或被限流才算擋下(有 fallback 者只記 note, 不擋 —— 派工時會自動改用 fallback; 但 probe 為 true 時見下)
 //    門檻: 各角色之 quotaMaxPercent(agents.<role>.quotaMaxPercent)優先, 未設取 maxPercent(非有限數取 95); 與派工時之用量守門同一個值; 大於 100 = 不以用量守門
 //    probe: true(起跑前之守門與連跑時之每輪檢查才給): 主模型之全部金鑰皆達門檻而設有 fallback 時, 實際試一次備援 ——
 //      備援為免費池之條目(provider 非 opencode-go): 以極小之提示詞、probeTimeoutMs、系統暫存夾下新建之空夾試一次; 派工套件回 errorType 'quota' 即不可用; 其他失敗(逾時、斷線)不視為不可用(守門不是另一個會卡住起跑之故障點);
 //      備援為同為訂閱之條目: 與主模型共用金鑰(同一金鑰變數)且其門檻不高於主模型者(或全部金鑰皆被限流者)⇒ 不可用; 金鑰變數不同或門檻較高者無從得知用量 ⇒ 視為可用; 其他種類(如 claude)或不在條目表者: 不探測、視為可用; 備援皆不可用 ⇒ 擋下(blocked)
 //      未給 probe 者維持舊行為(有 fallback 即不擋; 輪末之用量快照與一般查詢不必耗一次探測)
 //    retryAt: 被擋之角色達門檻之視窗全部重置之時刻(各角色取最晚; 多把金鑰取最早可用者; 任一查不到重置時刻 ⇒ null); 重置時刻之欄名為 resetsAt(派工套件之用量查詢; 舊名 resetAt 亦收)
+//    codex / antigravity 之主條目: 以 getQuotaCodex / getQuotaAntigravity 查(唯讀、不耗額度; 適用之視窗同派工時之守門, 見 subWindowsOf); 達門檻 ⇒ 擋下(有 fallback 者只記 note、不擋、不探測)
+//    mix(節點之混用)之各項: 另列一行(role = '<角色>.mix[i]'; 視窗依其 kind 查, 門檻 = 該項之 quotaMaxPercent, 未設取角色之門檻); 達門檻**不擋起跑**(blocked 恆為 false、retryAt 恆為 null),
+//      只記 note「用量已達起跑門檻; 該節點改用主條目(不擋)」—— 派工時該項由用量守門略過而改走主條目;
+//      同一次查詢內 codex、antigravity 之讀者(與主條目之列共用)與 mix 之 claude 項之讀者各只查一次(主條目為 claude 之列另查, 同改前)
 //  查詢本身失敗(斷線、未登入)不擋(fail-open; 記 note): 守門是為了不白跑, 不是另一個會卡住排程之故障點
 //  回傳內容不含金鑰、帳號與電子郵件
 /**
  * 起跑前查詢各角色所用訂閱之額度(唯讀;查詢本身失敗不擋,僅記 note)
  *
  * 回傳內容不含金鑰、帳號與電子郵件。
- * 輸入之檢測(R-EV-54;回傳 Promise 者 ⇒ reject 固定訊息、先於任何查詢或探測):opt、agents 非一般物件、skillsRoot 非非空字串(給 inject.wda 者除外)、agents 之 kind 與 fallback 不合(同 makeDispatch)、probe 給了而不是 true / false;
+ * 輸入之檢測(R-EV-54;回傳 Promise 者 ⇒ reject 固定訊息、先於任何查詢或探測):opt、agents 非一般物件、skillsRoot 非非空字串(給 inject.wda 者除外)、agents 之 kind、fallback 與 mix 不合(同 makeDispatch)、probe 給了而不是 true / false;
  * probeTimeoutMs 為計時值(§3.7):正數且不超過 2147483647,缺或無效者用預設 60000。
  * probe 為 true 時,主模型之全部金鑰皆達門檻而設有 fallback 者,會實際試一次備援(免費池之備援用盡即擋下);未給 probe 者不探測。
+ * agents.node.mix 之各項另列一行(role 為 node.mix[i]),達門檻不擋起跑(只記 note)。
  *
  * @param {Object} opt 輸入設定物件
  * @param {Object} opt.agents 輸入各角色設定(同 makeDispatch;角色之 quotaMaxPercent 優先於 maxPercent)
@@ -389,6 +663,72 @@ let checkQuota = async (opt) => {
         catch (err) {}
         return isQuotaFail(r)
     }
+    //subOnce, codex / antigravity 之讀者(本次查詢內每個 kind 只查一次; 永不拋, 失敗回 { ok: false })
+    let subMemo = new Map()
+    let subOnce = (kind) => {
+        if (!subMemo.has(kind)) {
+            subMemo.set(kind, subRead(wda, kind))
+        }
+        return subMemo.get(kind)
+    }
+    //claudeWindowsOf, claude 之視窗(帶 scope 者只在 model 含該 scope 時計入; 同下方主條目之取法); 查詢失敗回 null
+    //  mix 之 claude 項之間共用同一次查詢(claudeMemo; 讀者拋錯者亦共用: 各項之列皆記查詢失敗); 主條目為 claude 之列另查(同改前)
+    let claudeMemo = null
+    let claudeWindowsOf = async (model) => {
+        if (claudeMemo === null) {
+            claudeMemo = Promise.resolve().then(() => wda.getQuotaClaude())
+        }
+        let q = await claudeMemo
+        if (!q || q.ok !== true || !Array.isArray(q.windows)) {
+            return null
+        }
+        return q.windows.filter((w) => !(w.scope && !norm(model).includes(norm(w.scope)))).map((w) => ({ label: w.label, percent: w.usedPercent, resetAt: w.resetAt || null }))
+    }
+    //mixUsageOf, mix 之一項之用量(只供列出; 不擋): { windows, hot, note }; 讀不到 ⇒ note 為查詢失敗(不擋)
+    //  opencode-go: 各金鑰之視窗取派工所選那把(未達門檻且未被限流者之中月額度較早重置者; monthlyResetOf、betterKey; 皆達門檻 ⇒ 最後一把), 全部金鑰皆達門檻或被限流才算 hot(同派工時之守門); 免費池與不在條目表者無視窗
+    let mixUsageOf = async (c, mxc) => {
+        let windows = []
+        if (c.kind === 'codex' || c.kind === 'antigravity') {
+            let q = await subOnce(c.kind)
+            if (!q.ok) {
+                return { windows, hot: false, note: '用量查詢失敗(不擋)' }
+            }
+            windows = subWindowsOf(c.kind, c.model, q.windows)
+        }
+        else if (c.kind === 'claude') {
+            let ws = await claudeWindowsOf(c.model)
+            if (ws === null) {
+                return { windows, hot: false, note: '用量查詢失敗(不擋)' }
+            }
+            windows = ws
+        }
+        else {
+            let entry = wda.providers.find((p) => p.id === c.id)
+            if (!(entry && entry.provider === 'opencode-go')) {
+                return { windows, hot: false, note: null }
+            }
+            let keys = keysOf(entry.envVar || 'OPENCODE_GO_KEYS')
+            if (keys.length === 0) {
+                return { windows, hot: false, note: '未提供金鑰' }
+            }
+            //列出之視窗 = 派工所選那把之視窗(未達門檻且未被限流者之中月額度較早重置者; monthlyResetOf、betterKey; 原: 第一把未達門檻者); 皆達門檻 ⇒ 最後一把之視窗(同原)
+            let best = null
+            for (let k of keys) {
+                let u = await wda.opencodeGoUsage({ key: k })
+                let ws = u && u.ok && u.usage ? Object.entries(u.usage).map(([label, w]) => ({ label, percent: w && typeof w.percent === 'number' ? w.percent : null, resetAt: (w && (w.resetsAt || w.resetAt)) || null })) : []
+                let hot = ws.some((w) => typeof w.percent === 'number' && w.percent >= mxc) || !!(u && u.limited === true)
+                windows = ws
+                if (!hot) {
+                    let ms = monthlyResetOf(u)
+                    if (betterKey(best, ms)) {
+                        best = { ms, ws }
+                    }
+                }
+            }
+            return { windows: best ? best.ws : windows, hot: best === null, note: null }
+        }
+        return { windows, hot: windows.some((w) => typeof w.percent === 'number' && w.percent >= mxc), note: null }
+    }
     let rows = []
     for (let role of Object.keys(agents || {})) {
         let cfg = agents[role]
@@ -397,9 +737,27 @@ let checkQuota = async (opt) => {
         }
         //mx: 該角色之門檻(agents.<role>.quotaMaxPercent; 未設則取 maxPercent)—— 與派工時之用量守門同一個值
         let mx = numOr(cfg.quotaMaxPercent, 'num', gateMax)
-        let row = { role, kind: cfg.kind, model: cfg.kind === 'claude' ? cfg.model : cfg.id, windows: [], blocked: false, note: null, maxPercent: mx, retryAt: null, limited: false }
+        let row = { role, kind: cfg.kind, model: cfg.kind === 'claude' || cfg.kind === 'codex' || cfg.kind === 'antigravity' ? cfg.model : cfg.id, windows: [], blocked: false, note: null, maxPercent: mx, retryAt: null, limited: false }
         try {
-            if (cfg.kind === 'claude') {
+            if (cfg.kind === 'codex' || cfg.kind === 'antigravity') {
+                //codex / antigravity 之主條目: 達門檻 ⇒ 擋下; 有 fallback 者只記 note(派工時由用量守門略過而改用 fallback; 不探測)
+                let q = await subOnce(cfg.kind)
+                if (!q.ok) {
+                    row.note = '用量查詢失敗(不擋)'
+                }
+                else {
+                    row.windows = subWindowsOf(cfg.kind, cfg.model, q.windows)
+                    let hot = row.windows.some((w) => typeof w.percent === 'number' && w.percent >= mx)
+                    if (hot && Array.isArray(cfg.fallback) && cfg.fallback.length) {
+                        row.note = '用量已達起跑門檻; 派工時改用 fallback(不擋)'
+                    }
+                    else if (hot) {
+                        row.blocked = true
+                        row.retryAt = retryOf(row.windows, mx)
+                    }
+                }
+            }
+            else if (cfg.kind === 'claude') {
                 let q = await wda.getQuotaClaude()
                 if (!q || q.ok !== true || !Array.isArray(q.windows)) {
                     row.note = '用量查詢失敗(不擋)'
@@ -424,6 +782,8 @@ let checkQuota = async (opt) => {
                     let hotAll = keys.length > 0
                     let keyRetries = []
                     let keyLimited = []
+                    //best: 派工所選之金鑰(未達門檻且未被限流者之中月額度較早重置者; monthlyResetOf、betterKey), 列出其視窗(原: 最後一把未達門檻者); 皆達門檻 ⇒ 第一把之視窗(同原)
+                    let best = null
                     for (let k of keys) {
                         let u = await wda.opencodeGoUsage({ key: k })
                         //重置時刻之欄名為 resetsAt(派工套件之用量查詢; 舊名 resetAt 亦收)
@@ -434,6 +794,10 @@ let checkQuota = async (opt) => {
                         keyLimited.push(lim)
                         if (!hot) {
                             hotAll = false
+                            let ms = monthlyResetOf(u)
+                            if (betterKey(best, ms)) {
+                                best = { ms, ws }
+                            }
                         }
                         else {
                             //此把金鑰可用之時刻: 達門檻之視窗全部重置, 且(被限流者)限流解除(派工套件之 nextResetAt); 任一查不到 ⇒ null
@@ -449,6 +813,10 @@ let checkQuota = async (opt) => {
                         if (row.windows.length === 0 || !hot) {
                             row.windows = ws
                         }
+                    }
+                    //列出所選那把(月額度之重置最近者)之視窗(有可用之金鑰時蓋過上列之取法; 皆達門檻者不經此, 仍為第一把)
+                    if (best) {
+                        row.windows = best.ws
                     }
                     if (keys.length === 0) {
                         row.note = '未提供金鑰'
@@ -508,6 +876,21 @@ let checkQuota = async (opt) => {
             row.note = `用量查詢失敗(不擋): ${errTextOf(String((err && err.message) || err), secrets, { max: 120 })}`
         }
         rows.push(row)
+        //mix 之各項(節點之混用): 另列一行, 不擋起跑(blocked 恆 false); 門檻 = 該項之 quotaMaxPercent, 未設取角色之門檻(同派工時)
+        for (let [i, c] of (Array.isArray(cfg.mix) ? cfg.mix : []).entries()) {
+            let mxc = numOr(c.quotaMaxPercent, 'num', mx)
+            let mrow = { role: `${role}.mix[${i}]`, kind: c.kind, model: c.kind === 'claude' || c.kind === 'codex' || c.kind === 'antigravity' ? c.model : c.id, windows: [], blocked: false, note: null, maxPercent: mxc, retryAt: null, limited: false }
+            try {
+                let u = await mixUsageOf(c, mxc)
+                mrow.windows = u.windows
+                mrow.note = u.note !== null ? u.note : (u.hot ? '用量已達起跑門檻; 該節點改用主條目(不擋)' : null)
+            }
+            catch (err) {
+                //讀者拋錯(含 claude、opencode-go 之查詢): 只記固定文字(不帶錯誤之原文; 不擋)
+                mrow.note = '用量查詢失敗(不擋)'
+            }
+            rows.push(mrow)
+        }
     }
     let bad = rows.filter((r) => r.blocked)
     //retryAt: 全部被擋之角色皆可用之時刻(各角色之最晚者); 任一角色查不到 ⇒ null —— 無人值守之排程與主控據以決定何時再試
@@ -518,5 +901,5 @@ let checkQuota = async (opt) => {
 }
 
 
-export { makeDispatch, checkQuota, errTextOf, makeErrText }
+export { makeDispatch, checkQuota, errTextOf, makeErrText, codexFinalOf, subWindowsOf, nodeAgentDescOf, CODEX_READ_HINT }
 export default makeDispatch

@@ -9,7 +9,8 @@ import { objReq, objAnyReq, strReq, fnReq, fnOpt, badInput } from './inputs.mjs'
 //  做夢 = 一個 agent 審計本輪節點(可信 / 部分可信 / 不可信 → 採納 / 重做 / 刪除)、彙整、給下一輪方向, 交付做夢文件
 //  注入:
 //    records   文件儲存(見 records.mjs; 可換儲存機制與路徑)
-//    dispatch  async (role, { prompt, tag, logFile }) → { ok, error, agent: { kind, model, variant|effort } }; role 為 'node' 或 'dream'(模型由專案設定指定)
+//    dispatch  async (role, { prompt, tag, logFile, slot? }) → { ok, error, agent: { kind, model, variant|effort } }; role 為 'node' 或 'dream'(模型由專案設定指定);
+//              slot 只在 runNode 給了 slot 時才帶(節點之混用之序號; 見 runNode)
 //    verify    async ({ nodeId, spec, workDir, round, attempt }) → { ok, error, raw, score, summary, notes, fingerprint, issues, checks, validation, evalJson }
 //              raw        專案之完整結果(任意物件; 原樣成為入樹之 raw 與節點文件之 harness.raw)
 //              score      { S, ladder, flags: { vetoed, why[] } }(引擎之分數形狀)
@@ -48,7 +49,7 @@ let readJson = (fp) => {
  *
  * @param {Object} opt 輸入設定物件
  * @param {Object} opt.records 輸入文件儲存物件(如 createFileRecords 之回傳;使用 getNodeDoc、putNodeDoc、getDreamDoc、putDreamDoc)
- * @param {Function} opt.dispatch 輸入派工函數,形式 async (role, { prompt, tag, logFile }) → { ok, error, agent },role 為 'node' 或 'dream'
+ * @param {Function} opt.dispatch 輸入派工函數,形式 async (role, { prompt, tag, logFile, slot }) → { ok, error, agent },role 為 'node' 或 'dream';slot 只在 runNode 給了 slot(節點之混用之序號,非負整數)時才帶,並記入節點文件之 agent.slot
  * @param {Function} opt.verify 輸入重跑驗證函數,形式 async ({ nodeId, spec, workDir, round, attempt }) → { ok, error, raw, score, summary, ... }
  * @param {Object} opt.texts 輸入任務書文字函數物件,含 nodeBrief、nodePrompt、nodeTemplate、dreamBrief、dreamPrompt、dreamTemplate(皆接收 ctx)
  * @param {Object} [opt.hooks={}] 輸入事件回調物件,可含 onNodeDone、onDreamDone、onRoundEnd,預設{}
@@ -114,7 +115,13 @@ let createArsi = (opt) => {
 
     //runNode, 執行一個節點任務(首次或重做); 回 { doc, raw }; 成品無法評估 ⇒ 拋錯(錯誤物件附 doc);
     //  派工結果 quota: true(額度用盡而未完成; 規則 R-RUN-8)⇒ 不重跑驗證、節點文件記 failed、拋錯(錯誤物件附 doc 並帶 quota: true 與 transient: true)
-    let runNode = async ({ nodeId, spec, round, task, rework = null }) => {
+    //  slot(選配; 節點之混用之序號 i, 自 0 起; 由呼叫端決定 —— 領域層取該輪之計畫之次序, 重做沿用節點文件所記者): 給了 ⇒ 原樣交給 dispatch('node', { …, slot })
+    //    並記入節點文件之 agent.slot; 未給(undefined、null)⇒ 派工之輸入與節點文件皆與既有相同; 給了而不是非負整數 ⇒ reject 固定訊息(決定所用之模型 = 影響計費; 先於任何寫入)
+    let runNode = async ({ nodeId, spec, round, task, rework = null, slot = null }) => {
+        if (slot !== null && slot !== undefined && !(Number.isSafeInteger(slot) && slot >= 0)) {
+            throw badInput('opt.slot', 'a non-negative integer')
+        }
+        let slotOn = slot !== null && slot !== undefined
         let wd = nodeWorkDir(nodeId)
         fs.mkdirSync(wd, { recursive: true })
         let prev = records.getNodeDoc(nodeId)
@@ -153,8 +160,8 @@ let createArsi = (opt) => {
         let startedAt = nowIso()
         let t0 = Date.now()
         log(`節點 ${nodeId.slice(0, 8)} 第 ${attempt} 次派工(${spec.arms ? spec.arms.join('+') : ''})`)
-        let r = await dispatch('node', { prompt: texts.nodePrompt(ctx), tag: `${roundName(round)}_${nodeId.slice(0, 8)}_a${attempt}`, logFile: path.join(wd, `agent_a${attempt}.log`) })
-        let agent = { role: 'node', ...(r.agent || {}), startedAt, endedAt: nowIso(), durationSec: Math.round((Date.now() - t0) / 1000), ok: r.ok === true, error: r.ok === true ? null : String(r.error || '').slice(0, 500) }
+        let r = await dispatch('node', { prompt: texts.nodePrompt(ctx), tag: `${roundName(round)}_${nodeId.slice(0, 8)}_a${attempt}`, logFile: path.join(wd, `agent_a${attempt}.log`), ...(slotOn ? { slot } : {}) })
+        let agent = { role: 'node', ...(r.agent || {}), ...(slotOn ? { slot } : {}), startedAt, endedAt: nowIso(), durationSec: Math.round((Date.now() - t0) / 1000), ok: r.ok === true, error: r.ok === true ? null : String(r.error || '').slice(0, 500) }
         //額度用盡而未完成(派工結果 quota: true; 規則 R-RUN-8): agent 未跑完, 工作夾內只有半成品(範本原樣之文件、草稿)⇒ 不重跑驗證、不當成交付,
         //  節點文件記 failed、呼叫 onNodeDone 後拋錯(錯誤物件帶 quota: true、transient: true 與 doc); 引擎把該提案留在前緣(不計 retries、另記 transients), 額度恢復後之輪次重試
         //  其他原因之派工失敗(逾時、離開碼非零…)維持既有行為: 照常讀 node.json 並重跑驗證

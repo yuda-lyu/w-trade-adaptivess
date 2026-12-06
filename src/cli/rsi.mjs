@@ -7,7 +7,7 @@ import { makeProjectOrExit } from '../domain/domain.mjs'
 import { roundName, armKeyOf } from '../arsi/records.mjs'
 import { runRounds, acquireRunLock, appendEvent, readEvents, trailingFailures, planGateOf, roundOkOf, stopFileOf, stopFileExists } from '../arsi/runner.mjs'
 import { takeRoundLockOrExit, roundLockPathOf } from '../arsi/roundLock.mjs'
-import { checkQuota, makeErrText } from '../arsi/dispatchers.mjs'
+import { checkQuota, makeErrText, nodeAgentDescOf } from '../arsi/dispatchers.mjs'
 import { armListMsgOf } from '../domain/armCatalog.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 import { preflightOf, resourceCfgOf } from '../arsi/rsiNums.mjs'
@@ -359,7 +359,8 @@ else if (mode === 'round') {
         P.monitor.start()
         //輪次層之欄位於每輪開始時重設(狀態檔以合併寫入; 不重設則做夢期間仍看到上一輪之資源、採納數與重做中之節點)
         P.setStatus({ round, stage: 'explore', startedAt: new Date().toISOString(), done: false, error: null, run: { index: index + 1, total: roundsPerRun, nodesPerRound, parallelNodes }, lastNode: null, dreamNodes: null, reworking: null, sgud: null, applied: null, wallMin: null, hookFailed: null, resources: null, dreamOnly: dreamOnly ? true : undefined })
-        P.log(`===== ${roundName(round)} 開始(本次執行第 ${index + 1} / ${roundsPerRun} 輪;節點 ${nodesPerRound} 個、同時 ${parallelNodes} 個;節點 agent ${st.agents.node.id};做夢 agent ${st.agents.dream.model}${dreamOnly ? ';只做夢輪次(主控要求)' : ''})=====`)
+        //節點 agent: 主條目(opencode 為條目 id; codex / antigravity 為 kind:model)與混用之各項(agents.node.mix; 未設者與既有之 `${st.agents.node.id}` 相同)
+        P.log(`===== ${roundName(round)} 開始(本次執行第 ${index + 1} / ${roundsPerRun} 輪;節點 ${nodesPerRound} 個、同時 ${parallelNodes} 個;節點 agent ${nodeAgentDescOf(st.agents.node)};做夢 agent ${st.agents.dream.model}${dreamOnly ? ';只做夢輪次(主控要求)' : ''})=====`)
         //只做夢輪次(規則 R-RUN-9): 登記主控之要求, 輪末鉤子於 0 個可審計之節點時仍派做夢(取用即清除)
         if (dreamOnly) {
             P.requestDreamOnly({ why: dreamOnly.why })
