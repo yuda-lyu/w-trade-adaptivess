@@ -4,6 +4,7 @@ import path from 'path'
 import crypto from 'crypto'
 import { spawnSync } from 'child_process'
 import { FD_ROOT, makeTmp, writeSynthLedger } from './tools/synthLedger.mjs'
+import { WDA_PURE_CJS } from './tools/wdaPure.mjs'
 import { AGENT_ROLE_ENV, AGENT_ROLES, agentRoleOf, agentEnvOf } from '../src/arsi/agentRole.mjs'
 import { ENTRY_RULES, entryWrites, guardEntry } from '../src/domain/agentEntries.mjs'
 
@@ -217,7 +218,7 @@ describe('進入檔之拒跑:合成專案實跑(命令列程式與工具)', func
         fs.writeFileSync(path.join(root, '.env'), 'X=1\n')
         //假派工套件(只供 tools/quota.mjs 讀用量; 本檔不派工)
         fs.writeFileSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai', 'package.json'), JSON.stringify({ name: 'w-dispatch-ai', main: 'index.cjs' }))
-        fs.writeFileSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai', 'index.cjs'), 'module.exports = { providers: [{ id: \'oc:opencode/m-free\', kind: \'opencode\', provider: \'opencode\', model: \'opencode/m-free\' }], readEnvFile: () => ({}), opencodeGoUsage: async () => ({ ok: true, usage: {} }), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }), getQuotaClaude: async () => ({ ok: true, windows: [] }) }\n')
+        fs.writeFileSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai', 'index.cjs'), 'module.exports = { ' + WDA_PURE_CJS + ' providers: [{ id: \'oc:opencode/m-free\', kind: \'opencode\', provider: \'opencode\', model: \'opencode/m-free\' }], readEnvFile: () => ({}), opencodeGoUsage: async () => ({ ok: true, usage: {} }), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }), getQuotaClaude: async () => ({ ok: true, windows: [] }) }\n')
         fs.writeFileSync(path.join(root, 'x.txt'), '註記\n')
         let r = run(['cli', 'rsi.mjs'], ['--mode', 'init'], null)
         assert.equal(r.status, 0, r.stdout + r.stderr)

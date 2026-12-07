@@ -9,6 +9,7 @@ import { createResourceMonitor } from '../src/arsi/resources.mjs'
 import { createFileRecords } from '../src/arsi/records.mjs'
 import { createArsi } from '../src/arsi/arsi.mjs'
 import { makeTmp } from './tools/synthLedger.mjs'
+import { wdaPure } from './tools/wdaPure.mjs'
 
 
 //聚合入口匯出之函數之 opt 與必給件之檢測(排程第 477 項 ④之餘項 4 ~ 6、11、12; R-EV-54 ②③④⑤): 跨套件規格〈輸入參數之檢測機制〉
@@ -339,6 +340,7 @@ describe('入口之 opt 與必給件之檢測(R-EV-54 ② ③ ④ ⑤)', functio
 
     describe('makeDispatch、checkQuota(派工與額度)', () => {
         let mkWda = (log) => ({
+            ...wdaPure(),
             providers: [
                 { id: 'ocgo:opencode-go/m', kind: 'opencode', provider: 'opencode-go', model: 'opencode-go/m', envVar: 'OPENCODE_GO_KEYS' },
                 { id: 'oc:opencode/m-free', kind: 'opencode', provider: 'opencode', model: 'opencode/m-free' },

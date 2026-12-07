@@ -1,7 +1,7 @@
 import path from 'path'
 import { createRequire } from 'module'
 import { settingsOrExit, cliGuard, argNumOf } from '../cfg.mjs'
-import { checkQuota, makeErrText } from '../arsi/dispatchers.mjs'
+import { checkQuota, makeErrText, wdaMsgOf } from '../arsi/dispatchers.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 import { preflightOf } from '../arsi/rsiNums.mjs'
 
@@ -20,7 +20,19 @@ let preNum = preflightOf(st.rsi)
 let max = argNumOf('max', 'num', preNum.quotaMaxPercent)
 //errText: 查詢失敗之訊息印出前之遮罩(排程第 655 項 ②; R-RUN-8 ⑨; 與 checkQuota 之 row.note 同一個 errTextOf 與同一組秘密清單; 先遮再截)
 let errText = makeErrText({ skillsRoot: st.dispatch.skillsRoot, envFile: st.dispatch.envFile })
-let q = await checkQuota({ agents: st.agents || {}, skillsRoot: st.dispatch.skillsRoot, envFile: st.dispatch.envFile, maxPercent: max, probe: process.argv.includes('--probe') })
+//派工套件舊於所需之版本(缺三個純函數; R-RUN-18)⇒ 印 ERROR <訊息>、離開碼 2(不印堆疊; 同 makeProjectOrExit); 其他錯誤照舊拋出
+let q
+try {
+    q = await checkQuota({ agents: st.agents || {}, skillsRoot: st.dispatch.skillsRoot, envFile: st.dispatch.envFile, maxPercent: max, probe: process.argv.includes('--probe') })
+}
+catch (err) {
+    let msg = wdaMsgOf(err)
+    if (msg === null) {
+        throw err
+    }
+    console.log(`ERROR ${msg}`)
+    process.exit(2)
+}
 for (let r of q.rows) {
     console.log(`${r.role}(${r.model}): ${r.windows.map((w) => `${w.label} ${w.percent === null ? '—' : `${w.percent}%`}${w.resetAt ? `(重置 ${String(w.resetAt).slice(0, 16)}Z)` : ''}`).join(' | ') || '—'}${r.blocked ? ` 【已達起跑門檻 ${r.maxPercent}%】` : ''}${r.note ? ` (${r.note})` : ''}`)
 }

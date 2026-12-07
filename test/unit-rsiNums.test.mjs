@@ -9,6 +9,7 @@ import { backtestCfg } from '../src/domain/backtestCfg.mjs'
 import { configMsgOf } from '../src/eval/barGrid.mjs'
 import * as RN from '../src/arsi/rsiNums.mjs'
 import { makeTmp, FD_ROOT } from './tools/synthLedger.mjs'
+import { wdaPure } from './tools/wdaPure.mjs'
 //具名匯出以命名空間取得(修前之複本無此模組時, 本檔仍可載入 —— 以下 RN 為空物件, 各案以斷言失敗呈現)
 let { RSI_NUMS, rsiNumOf, maxArmsOf, refCountsOf, reverifyParOf, docLimitsOf, preflightOf } = RN
 
@@ -183,6 +184,7 @@ describe('settings.rsi / agents 之數值鍵(排程第 595 項)', function () {
         let fakeWda = (weekly, failPrimary = false) => {
             let calls = []
             let wda = {
+                ...wdaPure(),
                 providers: [
                     { id: 'ocgo:opencode-go/m', kind: 'opencode', provider: 'opencode-go', model: 'opencode-go/m', envVar: 'OPENCODE_GO_KEYS' },
                     { id: 'ocgo:opencode-go/m2', kind: 'opencode', provider: 'opencode-go', model: 'opencode-go/m2', envVar: 'OPENCODE_GO_KEYS' },

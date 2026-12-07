@@ -252,4 +252,33 @@ describe('寫入型入口取輪次鎖(R-RUN-15;排程第 622 項 ②)', function
         assert.deepEqual(calls.filter((c) => !/^process\.execPath, \[FP_DIGEST, /.test(c)), [], 'g_rsi.mjs 以子行程起之腳本只有 FP_DIGEST(roundDigest.mjs)')
         assert.ok(/let FP_DIGEST = fileURLToPath\(new URL\('\.\.\/tools\/roundDigest\.mjs', import\.meta\.url\)\)/.test(rsiSrc))
     })
+
+    //本檔之同步工具自身(synthProject 之 holdEntry + holdAtExit.mjs): 信號檔須以「同夾暫存名再改名」寫出 ⇒ 父行程讀得到者即完整之內容
+    //  重現: 預載 halfWriteSignal.mjs 使子行程停在信號檔寫到一半, 父行程於該時點呼叫 waitSignal(); 修前(就地寫)讀到半份 ⇒ SyntaxError: Unexpected end of JSON input
+    it('測試工具之信號檔(signal.json): 寫到一半時讀不到半份, waitSignal() 等到完整之信號才回', async () => {
+        let { root } = mk({ args: () => [] })
+        let tag = `half${n}`
+        let h = holdEntry(root, ['src', 'tools', 'searchMap.mjs'], ['--quiet'], tag, { preImport: [path.join(FD_ROOT, 'test', 'tools', 'halfWriteSignal.mjs')] })
+        let dir = path.join(root, '..', `_hold_${tag}`)
+        let resume = () => fs.writeFileSync(path.join(dir, 'half.resume'), '', 'utf8')
+        try {
+            //等子行程停在寫到一半(事件: half.mark 出現; 上限 120 秒)
+            for (let i = 0; i < 6000 && !fs.existsSync(path.join(dir, 'half.mark')); i++) {
+                await new Promise((resolve) => setTimeout(resolve, 20))
+            }
+            assert.ok(fs.existsSync(path.join(dir, 'half.mark')), '前提: 子行程停在信號檔寫到一半')
+            //第一次檢查於此呼叫內同步執行 ⇒ 即在「寫到一半」之時點
+            let pr = h.waitSignal()
+            pr.catch(() => {})
+            resume()
+            let sig = await pr
+            assert.equal(sig.pid, h.child.pid)
+            assert.ok(sig.lockAtExit !== null && sig.firstWrite !== null, JSON.stringify(sig))
+        }
+        finally {
+            resume()
+            h.release()
+            await h.done
+        }
+    })
 })

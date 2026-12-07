@@ -10,6 +10,7 @@ import { createToolbox } from '../src/arsi/toolbox.mjs'
 import { initProject } from '../src/tools/initProject.mjs'
 import { makeProjectOrExit } from '../src/domain/domain.mjs'
 import { FD_ROOT, makeTmp } from './tools/synthLedger.mjs'
+import { WDA_PURE_CJS } from './tools/wdaPure.mjs'
 //具名匯出以命名空間取得(修前之複本無此匯出時, 本檔仍可載入, 各案以斷言失敗呈現而非整檔載入失敗)
 let { inputMsgOf } = CFG
 
@@ -233,7 +234,7 @@ describe('安全閘與會使操作與意圖相反者之輸入之檢測(R-EV-54 �
             let skills = path.join(t.dir, 'skills_stub')
             fs.mkdirSync(path.join(skills, 'node_modules', 'w-dispatch-ai'), { recursive: true })
             fs.writeFileSync(path.join(skills, 'node_modules', 'w-dispatch-ai', 'package.json'), JSON.stringify({ name: 'w-dispatch-ai', main: 'index.js' }), 'utf8')
-            fs.writeFileSync(path.join(skills, 'node_modules', 'w-dispatch-ai', 'index.js'), 'module.exports = { providers: [], readEnvFile: () => ({}) }\n', 'utf8')
+            fs.writeFileSync(path.join(skills, 'node_modules', 'w-dispatch-ai', 'index.js'), 'module.exports = { ' + WDA_PURE_CJS + ' providers: [], readEnvFile: () => ({}) }\n', 'utf8')
             let withSkills = (st) => ({ ...st, dispatch: { ...st.dispatch, skillsRoot: skills } })
             for (let v of [undefined, null]) {
                 let P = makeProjectOrExit({ ...withSkills(mkSt()), agents: v }, { gate: null })
@@ -266,6 +267,14 @@ describe('安全閘與會使操作與意圖相反者之輸入之檢測(R-EV-54 �
             let r2 = exitOf(() => makeProjectOrExit(mkSt({}, { source: { ...CFG.getSettings().source, libraryRoot: 7 } }), inject()))
             assert.strictEqual(r2.code, 2)
             assert.strictEqual(r2.out, 'ERROR invalid source.libraryRoot: must be a non-empty string')
+        })
+        it('評估之設定於組裝時才查得之不合(只有 configMsgOf 認得; 如 eval.seed 非整數): makeProjectOrExit 印 ERROR、離開碼 2', () => {
+            let st = mkSt()
+            //帳本之 meta 須有起點與棒長, 評估設定之預檢才會跑(缺者略過)
+            fs.writeFileSync(path.join(st.eval.ledgerDir, 'meta.json'), JSON.stringify({ key: 'synthIG', time0: '2018-01-01T00:00:00', barHours: 1 }), 'utf8')
+            let r = exitOf(() => makeProjectOrExit({ ...st, eval: { ...st.eval, seed: 'x' } }, inject()))
+            assert.strictEqual(r.code, 2)
+            assert.strictEqual(r.out, 'ERROR invalid eval.seed: must be an integer')
         })
         let ITEM_0 = () => 'invalid guard.forbidden[0]: must be an object { pattern, label } with a non-empty string label and a pattern that is a valid regular expression (non-empty string or RegExp)'
     })

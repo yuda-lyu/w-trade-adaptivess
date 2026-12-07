@@ -6,8 +6,9 @@ import { FD_ROOT, FD_TMP } from './synthLedger.mjs'
 import { dupIdsOf } from './mutateIds.mjs'
 
 
-//變異檢查(規則 R-EV-44、R-REC-36、R-REC-34 之守門之鑑別力; Gitea #184; Q 系列為 R-EV-46 之 api.fillRandom; M 系列為 R-REC-38、R 系列為 R-BT-6; G、H 系列為 R-RUN-11、N、O 系列為 R-BT-7、U 系列為 R-REC-39; Y 系列為搜尋樣式取自檔(verifyCmdScan.mjs 之 patFileOf)、J 系列為近期版之超額之取值(domain.mjs 之 recentDiagOf / recentExcessOf)、Z 系列為迴圈專用之環境變數(verify.mjs 之 forbiddenPats; 皆為 Gitea #198 之主控另加之三項); SK 系列為 R-REC-40(排序鍵)、BL 系列為 R-REC-41(輪末之附算一併處理待補算; BL17 起為不重試之失敗之紀錄)、RX 系列為 R-REC-42(迴圈之重放一併載入擴充診斷); DR 系列為 R-REC-38 ⑦(近期活躍度版之診斷之「有值」之唯一判準; diagRead.mjs 之 recentDiagOf 與驗證、共同儲存區之讀取點)、UQ 系列為 R-PKG-9(變異工具之 --check 另核編號唯一; 皆為 Gitea #199 之主控另加); EH 系列為 R-REC-43、R-REC-44(迴圈檢查之提示「單峰交付」「選集與他節點相同」; 判定在 verifyEvalHints.mjs, EH37 之錨點在 verify.mjs 之 dirNodeIdsOf); VZ 系列為 R-BT-10(節點之禁區涵蓋 verify* / backtest* 與任務書之檔名樣式一致)、AW 系列為 R-BT-9(可讀之他節點工作夾三處共用 verify.mjs 之 allowWorkOf; 皆為 Gitea #200 之主控另加); SD 系列為 R-REC-47(任務書之「可疑方向」、資訊來源之三級、量尺句、審組成之一句與合約之判讀名詞; 錨點在 texts.mjs 與 contract/pick-contract.md); SB 系列為 R-EV-47(子庫之規則與 --subset)與 R-EV-48(庫況體檢與其拒跑);EX 系列為 R-REC-48(側別曝險之判定、效果與放行)、SR 系列為 R-REC-50(全樹之側別讀數)、GD 系列為 R-REC-49(量尺之並列與選配之主鍵); MC 系列為 R-REC-51(成員穩健性之附算與「成員依賴」之提示)、PD 系列為 R-REC-51 ⑤(附算之時點: 求解窗後段與成員穩健性移到派做夢之前、同一項每輪至多一次、紀錄每輪記一次)、HC 系列為 R-REC-49 ⑤(「有內容」之單一定義: 並列、主鍵、補位之底、估法之候選)、VZ08 為 R-BT-10 ⑥(成員依賴之判定與門檻在禁區內之檔); FM 系列為 R-REC-53(成品之形式之紀錄)、FG 系列為 R-REC-54(只計〔機制〕)、BK 系列為 R-RUN-9 ④ 與 R-RUN-13(補位之開關)、NE 系列為 R-REC-55(任務書之舊預設與側別曝險之句)、MX 系列為 R-RUN-16 與 R-BT-13(節點之混用與新 kind、codex 之事件流之稽核)、MK 系列為 R-RUN-17(OpenCode Go 之多把金鑰依月額度之重置時刻選用); 指令解析已自 verify.mjs 搬入 verifyCmdScan.mjs[原 cmdScan.mjs], 錨點之檔隨之): 於 test/_tmp/ 之複本逐一植入一處變異(把新檢測或新接線改回舊行為, 或改成錯的寫法), 跑守門之測試, 須轉紅(被殺)
-//  用法(測試以 quiet-run --lock 執行): node test/tools/mutateBar.mjs [--list] [--check] [--control-only] [--only <id,id…>] [--from <序> --to <序>] [--out <結果.json>]
+//變異檢查(規則 R-EV-44、R-REC-36、R-REC-34 之守門之鑑別力; Gitea #184; Q 系列為 R-EV-46 之 api.fillRandom; M 系列為 R-REC-38、R 系列為 R-BT-6; G、H 系列為 R-RUN-11、N、O 系列為 R-BT-7、U 系列為 R-REC-39; Y 系列為搜尋樣式取自檔(verifyCmdScan.mjs 之 patFileOf)、J 系列為近期版之超額之取值(domain.mjs 之 recentDiagOf / recentExcessOf)、Z 系列為迴圈專用之環境變數(verify.mjs 之 forbiddenPats; 皆為 Gitea #198 之主控另加之三項); SK 系列為 R-REC-40(排序鍵)、BL 系列為 R-REC-41(輪末之附算一併處理待補算; BL17 起為不重試之失敗之紀錄)、RX 系列為 R-REC-42(迴圈之重放一併載入擴充診斷); DR 系列為 R-REC-38 ⑦(近期活躍度版之診斷之「有值」之唯一判準; diagRead.mjs 之 recentDiagOf 與驗證、共同儲存區之讀取點)、UQ 系列為 R-PKG-9(變異工具之 --check 另核編號唯一; 皆為 Gitea #199 之主控另加); EH 系列為 R-REC-43、R-REC-44(迴圈檢查之提示「單峰交付」「選集與他節點相同」; 判定在 verifyEvalHints.mjs, EH37 之錨點在 verify.mjs 之 dirNodeIdsOf); VZ 系列為 R-BT-10(節點之禁區涵蓋 verify* / backtest* 與任務書之檔名樣式一致)、AW 系列為 R-BT-9(可讀之他節點工作夾三處共用 verify.mjs 之 allowWorkOf; 皆為 Gitea #200 之主控另加); SD 系列為 R-REC-47(任務書之「可疑方向」、資訊來源之三級、量尺句、審組成之一句與合約之判讀名詞; 錨點在 texts.mjs 與 contract/pick-contract.md); SB 系列為 R-EV-47(子庫之規則與 --subset)與 R-EV-48(庫況體檢與其拒跑);EX 系列為 R-REC-48(側別曝險之判定、效果與放行)、SR 系列為 R-REC-50(全樹之側別讀數)、GD 系列為 R-REC-49(量尺之並列與選配之主鍵); MC 系列為 R-REC-51(成員穩健性之附算與「成員依賴」之提示)、PD 系列為 R-REC-51 ⑤(附算之時點: 求解窗後段與成員穩健性移到派做夢之前、同一項每輪至多一次、紀錄每輪記一次)、HC 系列為 R-REC-49 ⑤(「有內容」之單一定義: 並列、主鍵、補位之底、估法之候選)、VZ08 為 R-BT-10 ⑥(成員依賴之判定與門檻在禁區內之檔); FM 系列為 R-REC-53(成品之形式之紀錄)、FG 系列為 R-REC-54(只計〔機制〕)、BK 系列為 R-RUN-9 ④ 與 R-RUN-13(補位之開關)、NE 系列為 R-REC-55(任務書之舊預設與側別曝險之句)、MX 系列為 R-RUN-16 與 R-BT-13(節點之混用與新 kind、codex 之事件流之稽核)、MK 系列為 R-RUN-17(OpenCode Go 之多把金鑰依月額度之重置時刻選用; 1.0.84 起排序經 w-dispatch-ai 之 orderGoKeys)、WP、KS、AG 系列為 R-RUN-18(w-dispatch-ai 之純函數: 起首之核對、金鑰清單之拆分、antigravity 之群組候選); 指令解析已自 verify.mjs 搬入 verifyCmdScan.mjs[原 cmdScan.mjs], 錨點之檔隨之): 於 test/_tmp/ 之複本逐一植入一處變異(把新檢測或新接線改回舊行為, 或改成錯的寫法), 跑守門之測試, 須轉紅(被殺)
+//  用法(測試以 quiet-run --lock 執行): node test/tools/mutateBar.mjs [--list] [--check] [--control-only] [--only <id,id…>] [--from <序> --to <序>] [--files <檔,…>] [--out <結果.json>]
+//    --files 只跑錨點在所列檔(相對套件根, 逗號分隔)之變異, 供只跑本輪改動檔; 與 --only / --from / --to 取交集; 缺值、檔不存在、篩後 0 項 ⇒ 離開碼 2
 //    --check 只核對各變異之錨點(須恰出現一次; all 者至少一次), 不跑測試; 另核全部變異之編號唯一(重複者列出並以非 0 離開; R-PKG-9);未被殺者(survived)為測試之缺口 —— 補測試,不是補斷言(見 sgud/exp 之變異作法)
 //    --control-only 只跑對照(守門之測試與所選變異之優先測試, 不植入變異)並列出所選變異中「無法判定」者, 供不重跑全部變異而盤點分類
 //  對照 = 無變異之複本跑守門之測試(GUARDS; 須全綠, 否則中止)與所選變異之優先測試(不在 GUARDS 內者, 各單獨跑一次):
@@ -607,6 +608,13 @@ let M = [
     ['UQ09', 'test/tools/mutateStart.mjs', [["${dup.join('、')}`)\n        process.exit(1)", '`)\n        process.exit(1)']], ['unit-mutateIds']],
     ['UQ10', 'test/tools/mutateStart.mjs', [['    console.log(`編號唯一: ${M.length} 項`)\n}', '}']], ['unit-mutateIds']],
     ['UQ11', 'test/tools/mutateBar.mjs', [['if (check) {\n    let dup', 'if (false) {\n    let dup']], ['unit-mutateIds']], //只在 --check 之外才核(此處改為從不核)
+    //── --files(只跑錨點在所列檔之變異; R-PKG-9)──
+    ['FL01', 'test/tools/mutateBar.mjs', [['.filter((x) => inFiles(x.m))\nemptyExit(sel)', '\nemptyExit(sel)']], ['unit-mutateIds']], //執行之選取不依 --files
+    ['FL02', 'test/tools/mutateBar.mjs', [['let rows = M.filter(inFiles)\n    emptyExit(rows)', 'let rows = M\n    emptyExit(rows)']], ['unit-mutateIds']], //--list 不依 --files
+    ['FL03', 'test/tools/mutateBar.mjs', [['if (onlyFiles !== null && rows.length === 0) {\n', 'if (false) {\n']], ['unit-mutateIds']], //篩後 0 項不拒(跑 0 項而離開碼 0)
+    ['FL04', 'test/tools/mutateBar.mjs', [['if (none.length) {\n', 'if (false) {\n']], ['unit-mutateIds']], //所列之檔不存在不拒
+    ['FL05', 'test/tools/mutateBar.mjs', [['if (n !== 1 || eq || !fl.length) {\n', 'if (!fl.length) {\n']], ['unit-mutateIds']], //重複給與等號寫法不拒
+    ['FL06', 'test/tools/mutateBar.mjs', [["}\nprocess.exit(st('SURVIVED') + st('ANCHOR-ERROR') + st('UNDECIDABLE') > 0 ? 1 : 0)", '}\nprocess.exit(1)']], ['unit-mutateIds']], //跑完之離開碼不依結果(全合仍非 0)
     //── 本次取用之待補算中有失敗者不寫「已補齊」(BF 系列; R-REC-41 ⑧; Gitea #199 主控之裁定 2)──
     ['BF01', 'src/domain/fillPlan.mjs', [["(nSk || nFail ? '' : ';已補齊')", "(nSk ? '' : ';已補齊')"]], ['unit-fillBacklog']], //有失敗者仍寫「已補齊」
     ['BF02', 'src/domain/fillPlan.mjs', [["${nFail ? `;本次取用者中 **${nFail} 個失敗**(失敗者見「附算」與「附算之失敗而不重試」之列)` : ''}", '']], ['unit-fillBacklog']], //不註失敗之個數
@@ -2034,16 +2042,38 @@ let M = [
     ['MX52', 'src/tools/roundDigest.mjs', [["let trHit = tr ? (tr.issues || []).filter((s) => !String(s).startsWith(UNTRACED_HEAD)) : []", "let trHit = tr ? (tr.issues || []) : []"]], ['unit-dispatchMix']], //一頁摘要把未涵蓋之段計入觸及禁區之項數
     ['MX53', 'src/tools/roundDigest.mjs', [["let trUn = tr ? (tr.issues || []).filter((s) => String(s).startsWith(UNTRACED_HEAD)) : []", "let trUn = tr ? (tr.issues || []).filter((s) => false) : []"]], ['unit-dispatchMix']], //一頁摘要不列未涵蓋之段
     //── OpenCode Go 之多把金鑰依月額度之重置時刻選用(README〈OpenCode Go 之多把金鑰〉; 規則 R-RUN-17; 測試 unit-dispatchKeys)──
-    ['MK01', 'src/arsi/dispatchers.mjs', [["(best.ms === null || ms < best.ms))", "(best.ms === null || ms <= best.ms))"]], ['unit-dispatchKeys']], //同一時刻取後者(不依清單之順序)
-    ['MK02', 'src/arsi/dispatchers.mjs', [["best === null || (ms !== null && (best.ms === null || ms < best.ms))", "best === null || (best.ms === null || ms < best.ms)"]], ['unit-dispatchKeys']], //缺漏者不排後(null 當 0 比較)
-    ['MK03', 'src/arsi/dispatchers.mjs', [["best === null || (ms !== null && (best.ms === null || ms < best.ms))", "best === null || (ms !== null && ms < best.ms)"]], ['unit-dispatchKeys']], //先遇缺漏者即不被有值者取代
-    ['MK04', 'src/arsi/dispatchers.mjs', [["                    if (betterKey(best, ms)) {\n                        best = { key: k, ms }", "                    if (best === null) {\n                        best = { key: k, ms }"]], ['unit-dispatchKeys']], //派工改回取第一把可用者
-    ['MK05', 'src/arsi/dispatchers.mjs', [["let s = m ? (m.resetsAt || m.resetAt) : null", "let s = m ? m.resetsAt : null"]], ['unit-dispatchKeys']], //不收舊欄名 resetAt
-    ['MK06', 'src/arsi/dispatchers.mjs', [["    return Number.isFinite(ms) ? ms : null\n}", "    return Number.isFinite(ms) ? s : null\n}"]], ['unit-dispatchKeys']], //以字串比較(寫法不同之同一時刻判為不同)
-    ['MK07', 'src/arsi/dispatchers.mjs', [["                    if (betterKey(best, ms)) {\n                        best = { ms, ws }", "                    if (best === null) {\n                        best = { ms, ws }"]], ['unit-dispatchKeys']], //起跑前 mix 之項之列取第一把可用者
-    ['MK08', 'src/arsi/dispatchers.mjs', [["return { windows: best ? best.ws : windows, hot: best === null, note: null }", "return { windows, hot: best === null, note: null }"]], ['unit-dispatchKeys']], //起跑前 mix 之項之列取最後一把
-    ['MK09', 'src/arsi/dispatchers.mjs', [["                            if (betterKey(best, ms)) {\n                                best = { ms, ws }", "                            if (best === null) {\n                                best = { ms, ws }"]], ['unit-dispatchKeys']], //起跑前主條目之列取第一把可用者
-    ['MK10', 'src/arsi/dispatchers.mjs', [["                    if (best) {\n                        row.windows = best.ws\n                    }", "                    if (false) {\n                        row.windows = best.ws\n                    }"]], ['unit-dispatchKeys']], //起跑前主條目之列取最後一把可用者(改前之取法)
+    //  1.0.84 起排序改用 w-dispatch-ai 之 orderGoKeys(Gitea #319; 刪自寫之 monthlyResetOf、betterKey): 原 MK01(同一時刻取後者)、MK02(缺漏者不排後)、MK03(先遇缺漏者即不被取代)、
+    //  MK06(以字串比較)所變之規則已不在本庫(屬派工套件, 由其測試守); 該四號改植於本庫之接線(goPickOf、goDecisionOf), 原義見各列之註
+    ['MK01', 'src/arsi/dispatchers.mjs', [["let i = wda.orderGoKeys(decs).find((j) => !hots[j])", "let i = wda.orderGoKeys(decs)[0]"]], ['unit-dispatchKeys']], //goPickOf 不排除達門檻或被限流者(取排序之首; 皆達門檻者仍派)
+    ['MK02', 'src/arsi/dispatchers.mjs', [["let i = wda.orderGoKeys(decs).find((j) => !hots[j])", "let i = decs.map((d, j) => j).find((j) => !hots[j])"]], ['unit-dispatchKeys']], //goPickOf 不經 orderGoKeys(三處皆改回取清單中第一把可用者)
+    ['MK03', 'src/arsi/dispatchers.mjs', [["let i = wda.orderGoKeys(decs).find((j) => !hots[j])", "let i = wda.orderGoKeys(decs).reverse().find((j) => !hots[j])"]], ['unit-dispatchKeys']], //排序反向(取月額度最晚重置者; 同一時刻取後者)
+    ['MK04', 'src/arsi/dispatchers.mjs', [["            let pick = goPickOf(wda, decs, hots)\n            let key = pick >= 0 ? keys[pick] : null", "            let pick = hots.indexOf(false)\n            let key = pick >= 0 ? keys[pick] : null"]], ['unit-dispatchKeys']], //派工改回取第一把可用者(只此一處)
+    ['MK05', 'src/arsi/dispatchers.mjs', [["return { monthlyResetsAt: m ? (m.resetsAt || m.resetAt) : null }", "return { monthlyResetsAt: m ? m.resetsAt : null }"]], ['unit-dispatchKeys']], //不收舊欄名 resetAt
+    ['MK06', 'src/arsi/dispatchers.mjs', [["isPlain(u.usage.monthly) ? u.usage.monthly : null", "isPlain(u.usage.weekly) ? u.usage.weekly : null"]], ['unit-dispatchKeys']], //以 weekly 之重置時刻選用(其他視窗不得影響選用)
+    ['MK07', 'src/arsi/dispatchers.mjs', [["            let pick = goPickOf(wda, decs, hots)\n            return { windows: pick >= 0 ? wss[pick] : windows,", "            let pick = hots.indexOf(false)\n            return { windows: pick >= 0 ? wss[pick] : windows,"]], ['unit-dispatchKeys']], //起跑前 mix 之項之列取第一把可用者(只此一處)
+    ['MK08', 'src/arsi/dispatchers.mjs', [["return { windows: pick >= 0 ? wss[pick] : windows, hot: pick < 0, note: null }", "return { windows, hot: pick < 0, note: null }"]], ['unit-dispatchKeys']], //起跑前 mix 之項之列取最後一把
+    ['MK09', 'src/arsi/dispatchers.mjs', [["                    let pick = goPickOf(wda, decs, hots)\n                    if (pick >= 0) {", "                    let pick = hots.indexOf(false)\n                    if (pick >= 0) {"]], ['unit-dispatchKeys']], //起跑前主條目之列取第一把可用者(只此一處)
+    ['MK10', 'src/arsi/dispatchers.mjs', [["                    if (pick >= 0) {\n                        row.windows = wss[pick]\n                    }", "                    if (false) {\n                        row.windows = wss[pick]\n                    }"]], ['unit-dispatchKeys']], //起跑前主條目之列取最後一把可用者(改前之取法)
+    ['MK11', 'src/arsi/dispatchers.mjs', [["                decs.push(hot ? null : goDecisionOf(u))\n            }\n            //所選之金鑰", "                decs.push(goDecisionOf(u))\n            }\n            //所選之金鑰"]], ['unit-dispatchKeys'], 'equiv'], //達門檻者亦給判定物件(等價: goPickOf 以 hots 排除之, 穩定排序下可用者之相對次序不變)
+    //── w-dispatch-ai 之純函數(Gitea #319、#320; 規則 R-RUN-18; 測試 unit-dispatchWdaPure)── WP 起首之核對; KS 金鑰清單之拆分(各呼叫端各一); AG antigravity 之群組候選(各呼叫點各一) ──
+    ['WP01', 'src/arsi/dispatchers.mjs', [["先於讀金鑰檔; 見 wdaPureCheck)\n    wdaPureCheck(wda)\n    let env", "先於讀金鑰檔; 見 wdaPureCheck)\n    let env"]], ['unit-dispatchWdaPure']], //makeDispatch 不核對(缺函數者建立時不拋, 派工時才失敗)
+    ['WP02', 'src/arsi/dispatchers.mjs', [["不經下方每列之 fail-open; 見 wdaPureCheck)\n    wdaPureCheck(wda)\n", "不經下方每列之 fail-open; 見 wdaPureCheck)\n"]], ['unit-dispatchWdaPure']], //checkQuota 不核對(缺函數者被每列之 fail-open 吞為 note、resolve)
+    ['WP03', 'src/arsi/dispatchers.mjs', [["先於讀金鑰檔; 見 wdaPureCheck)\n    wdaPureCheck(wda)\n    let env = envFile && fs.existsSync(envFile) ? wda.readEnvFile(envFile) : {}\n", "先於讀金鑰檔; 見 wdaPureCheck)\n    let env = envFile && fs.existsSync(envFile) ? wda.readEnvFile(envFile) : {}\n    wdaPureCheck(wda)\n"]], ['unit-dispatchWdaPure']], //makeDispatch 先讀金鑰檔再核對(核對前已有副作用)
+    ['WP04', 'src/arsi/dispatchers.mjs', [["let WDA_PURE = ['orderGoKeys', 'agyGroupsOf', 'splitKeys']", "let WDA_PURE = ['orderGoKeys', 'splitKeys']"]], ['unit-dispatchWdaPure']], //核對漏 agyGroupsOf
+    ['WP05', 'src/arsi/dispatchers.mjs', [["    try {\n        ok = WDA_PURE.every((k) => typeof wda[k] === 'function')\n    }\n    catch (err) {}\n", "    ok = WDA_PURE.every((k) => typeof wda[k] === 'function')\n"]], ['unit-dispatchWdaPure']], //讀取即拋之派工套件(已撤銷之 Proxy)拋原生錯誤而非固定訊息
+    ['KS01', 'src/arsi/dispatchers.mjs', [["let keysOf = (name) => wda.splitKeys(env[name]).keys\n    let secrets", "let keysOf = (name) => String(env[name] || '').split(',').map((s) => s.trim()).filter(Boolean)\n    let secrets"]], ['unit-dispatchWdaPure']], //makeDispatch 之金鑰清單只以逗號拆(分號不分)
+    ['KS02', 'src/arsi/dispatchers.mjs', [["let keysOf = (name) => wda.splitKeys(env[name]).keys\n    //row.note", "let keysOf = (name) => String(env[name] || '').split(',').map((s) => s.trim()).filter(Boolean)\n    //row.note"]], ['unit-dispatchWdaPure']], //checkQuota 之金鑰清單只以逗號拆(分號不分)
+    ['AG01', 'src/arsi/dispatchers.mjs', [["subWindowsOf(cfg.kind, cfg.model, q.windows, wda.agyGroupsOf).filter(", "subWindowsOf(cfg.kind, cfg.model, q.windows, () => null).filter("]], ['unit-dispatchMix', 'unit-dispatchWdaPure']], //派工時之守門不經 agyGroupsOf(全部視窗皆適用)
+    ['AG02', 'src/arsi/dispatchers.mjs', [["windows = subWindowsOf(c.kind, c.model, q.windows, wda.agyGroupsOf)", "windows = subWindowsOf(c.kind, c.model, q.windows, () => null)"]], ['unit-dispatchMix', 'unit-dispatchWdaPure']], //起跑前 mix 之項之列不經 agyGroupsOf
+    ['AG03', 'src/arsi/dispatchers.mjs', [["row.windows = subWindowsOf(cfg.kind, cfg.model, q.windows, wda.agyGroupsOf)", "row.windows = subWindowsOf(cfg.kind, cfg.model, q.windows, () => null)"]], ['unit-dispatchMix', 'unit-dispatchWdaPure']], //起跑前主條目之列不經 agyGroupsOf
+    ['AG04', 'src/arsi/dispatchers.mjs', [["        if (typeof groupsOf !== 'function') {\n", "        if (false) {\n"]], ['unit-dispatchWdaPure']], //subWindowsOf 不驗 groupsOf(缺者拋原生 TypeError 而非固定訊息)
+    //── 版本不足時各入口之固定訊息(WX 系列; R-RUN-18)──
+    ['WX01', 'src/arsi/dispatchers.mjs', [['let wdaMsgOf = (err) => (err && err.message === WDA_PURE_MSG ? WDA_PURE_MSG : null)', 'let wdaMsgOf = (err) => null']], ['unit-dispatchWdaPure']], //入口認不出版本不足
+    ['WX02', 'src/arsi/dispatchers.mjs', [['let wdaMsgOf = (err) => (err && err.message === WDA_PURE_MSG ? WDA_PURE_MSG : null)', 'let wdaMsgOf = (err) => (err ? WDA_PURE_MSG : null)']], ['unit-dispatchWdaPure']], //任何錯誤皆當版本不足(吞掉他錯)
+    ['WX03', 'src/domain/domain.mjs', [['|| wdaMsgOf(err) || (err', '|| (err']], ['unit-dispatchWdaPure']], //makeProjectOrExit 不認版本不足
+    ['WX04', 'src/tools/quota.mjs', [['    if (msg === null) {\n        throw err\n    }\n    console.log(`ERROR ${msg}`)\n    process.exit(2)', '    throw err']], ['unit-dispatchWdaPure']], //quota 工具不接版本不足
+    ['WX05', 'src/tools/quota.mjs', [['    process.exit(2)\n}\nfor (let r of q.rows)', '    process.exit(1)\n}\nfor (let r of q.rows)']], ['unit-dispatchWdaPure']], //quota 工具之離開碼不為 2
+    ['WX06', 'src/tools/smokeDispatch.mjs', [['    console.log(`ERROR ${msg}`)\n    process.exit(2)\n}\nlet dir', '    console.log(`ERROR ${msg}`)\n    process.exit(1)\n}\nlet dir']], ['unit-dispatchWdaPure']], //smokeDispatch 之離開碼不為 2
 ]
 
 let args = process.argv.slice(2)
@@ -2051,14 +2081,50 @@ let argv = (k, d = null) => {
     let i = args.indexOf(`--${k}`)
     return i < 0 ? d : (args[i + 1] === undefined || args[i + 1].startsWith('--') ? true : args[i + 1])
 }
+//--files <檔,…>: 只留錨點在所列檔之變異(相對套件根; 反斜線與開頭之 ./ 容許), 與 --only / --from / --to 取交集, --list 亦依之; 未給者不變
+//  不合即離開碼 2(不靜默跑全部、亦不靜默跑 0 項): 缺值、等號寫法、重複給; 所列之檔不存在; 篩後無任何變異
+let filesOf = () => {
+    let n = args.filter((a) => a === '--files').length
+    let eq = args.some((a) => a.startsWith('--files='))
+    if (n === 0 && !eq) {
+        return null
+    }
+    let v = argv('files')
+    let fl = typeof v === 'string' ? v.split(',').map((s) => s.trim().replace(/\\/g, '/').replace(/^(\.\/)+/, '')).filter(Boolean) : []
+    if (n !== 1 || eq || !fl.length) {
+        console.log('--files 之用法: --files <檔,…>(相對套件根、逗號分隔; 只給一次、不用等號寫法)')
+        process.exit(2)
+    }
+    let none = fl.filter((f) => !fs.existsSync(path.join(FD_ROOT, f)))
+    if (none.length) {
+        console.log(`--files 所列之檔不存在: ${none.join('、')}`)
+        process.exit(2)
+    }
+    let bare = fl.filter((f) => !M.some((m) => m[1] === f))
+    if (bare.length) {
+        console.error(`所列之檔中無變異者: ${bare.join('、')}`)
+    }
+    return new Set(fl)
+}
+let onlyFiles = filesOf()
+let inFiles = (m) => onlyFiles === null || onlyFiles.has(m[1])
+let emptyExit = (rows) => {
+    if (onlyFiles !== null && rows.length === 0) {
+        console.log(`--files: 篩選後無任何變異(所列之檔: ${[...onlyFiles].join('、')})`)
+        process.exit(2)
+    }
+}
 if (args.includes('--list')) {
-    console.log(M.map((m) => `${m[0]} ${m[1]}`).join('\n'))
+    let rows = M.filter(inFiles)
+    emptyExit(rows)
+    console.log(rows.map((m) => `${m[0]} ${m[1]}`).join('\n'))
     process.exit(0)
 }
 let only = argv('only') ? String(argv('only')).split(',') : null
 let from = Number(argv('from', 1))
 let to = Number(argv('to', M.length))
-let sel = M.map((m, i) => ({ m, i: i + 1 })).filter((x) => (only ? only.includes(x.m[0]) : x.i >= from && x.i <= to))
+let sel = M.map((m, i) => ({ m, i: i + 1 })).filter((x) => (only ? only.includes(x.m[0]) : x.i >= from && x.i <= to)).filter((x) => inFiles(x.m))
+emptyExit(sel)
 let check = args.includes('--check')
 //--check 另核全部變異之編號唯一(不受 --only / --from / --to 限制; 重複者列出並以非 0 離開; 規則 R-PKG-9): 編號重複時 --only 會同時植入兩項, 錨點之核對偵不出
 if (check) {

@@ -7,6 +7,7 @@ import { FD_ROOT, makeTmp } from './tools/synthLedger.mjs'
 import { makeSynthProject, runEntry } from './tools/synthProject.mjs'
 import { K1, K2, OTHER, leaksOf } from './tools/errMaskKit.mjs'
 import { messageSitesOf, unmaskedOf, staleAllowOf } from './tools/auditErrMask.mjs'
+import { wdaPure, WDA_PURE_CJS } from './tools/wdaPure.mjs'
 
 
 //與派工結果 error 欄同源之未遮路徑(R-RUN-8 ⑨; 排程第 655 項 ②; 承 unit-errMask 之 ⑧): 起跑前額度查詢失敗之 row.note(印於 g_rsi.mjs 與 tools/quota.mjs)、
@@ -23,6 +24,7 @@ let LOW = { rolling: { percent: 0, resetsAt: '2026-01-01T05:00:00.000Z' }, weekl
 let ENTRY = { id: 'ocgo:opencode-go/m', kind: 'opencode', provider: 'opencode-go', model: 'opencode-go/m', envVar: 'OPENCODE_GO_KEYS' }
 //額度查詢之替身: 金鑰檔列兩把金鑰與一個用途不明之長值; 兩條查詢路徑(opencodeGoUsage、getQuotaClaude)之失敗文字由呼叫端給
 let fakeWda = ({ usageMsg = null, claudeMsg = null } = {}) => ({
+    ...wdaPure(),
     providers: [ENTRY],
     readEnvFile: () => ({ OPENCODE_GO_KEYS: `${K1},${K2}`, OTHER, FLAG: '1' }),
     opencodeGoUsage: async ({ key }) => {
@@ -212,6 +214,7 @@ let stubSrc = ({ claudeThrows, envThrowsInQuota }) => `
 let ENV = { OPENCODE_GO_KEYS: ${JSON.stringify(`${K1},${K2}`)}, OTHER: ${JSON.stringify(OTHER)}, FLAG: '1' }
 let LOW = { rolling: { percent: 0, resetsAt: '2026-01-01T05:00:00.000Z' }, weekly: { percent: 10, resetsAt: '2026-01-05T00:00:00.000Z' } }
 module.exports = {
+    ${WDA_PURE_CJS}
     providers: [
         { id: 'ocgo:opencode-go/deepseek-v4.1-flash', kind: 'opencode', provider: 'opencode-go', model: 'opencode-go/deepseek-v4.1-flash', envVar: 'OPENCODE_GO_KEYS' },
         { id: 'oc:opencode/deepseek-v4.1-flash-free', kind: 'opencode', provider: 'opencode', model: 'opencode/deepseek-v4.1-flash-free' },
@@ -302,6 +305,7 @@ describe('遮罩函數只一處定義、新增未遮之 .message 輸出即紅(�
     let FILES = {
         'src/arsi/dispatchers.mjs': [
             { has: "error: `派工例外: ${String((err && err.message) || err)}`", why: '併入 r.error 後於記入 errs 之處經 errTextOf(unit-errMask 之派工例外案)' },
+            { has: 'let wdaMsgOf = (err) => (err && err.message === WDA_PURE_MSG ? WDA_PURE_MSG : null)', why: '只與版本不足之固定訊息比對, 回該常數或 null(R-RUN-18); 不輸出 err 之內容' },
         ],
         'src/cli/rsi.mjs': [
             { has: "console.log(`未執行: ${String((err && err.message) || err).split('\\n')[0]}`)", why: 'P.extFill / P.fillPlanOf / P.fill 之錯誤(領域對自有資料之計算; 不經派工器與額度查詢)' },
@@ -309,7 +313,7 @@ describe('遮罩函數只一處定義、新增未遮之 .message 輸出即紅(�
         ],
         'src/tools/quota.mjs': [],
     }
-    let COUNT = { 'src/arsi/dispatchers.mjs': { masked: 1, allowed: 1 }, 'src/cli/rsi.mjs': { masked: 5, allowed: 5 }, 'src/tools/quota.mjs': { masked: 1, allowed: 0 } }
+    let COUNT = { 'src/arsi/dispatchers.mjs': { masked: 1, allowed: 2 },'src/cli/rsi.mjs': { masked: 5, allowed: 5 }, 'src/tools/quota.mjs': { masked: 1, allowed: 0 } }
 
     for (let [rel, allow] of Object.entries(FILES)) {
         it(`${rel}: 每一處錯誤文字之取得(.message、.stack、String(err)、\${err})皆經 errText / errTextOf 或列於允許表(附理由); 允許表無失效之項; 已遮 ${COUNT[rel].masked} 處、允許 ${COUNT[rel].allowed} 處`, () => {

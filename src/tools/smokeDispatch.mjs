@@ -2,7 +2,7 @@
 import fs from 'fs'
 import path from 'path'
 import { settingsOrExit, FD_ROOT, P, cliGuard } from '../cfg.mjs'
-import { makeDispatch } from '../arsi/dispatchers.mjs'
+import { makeDispatch, wdaMsgOf } from '../arsi/dispatchers.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 import { preflightOf } from '../arsi/rsiNums.mjs'
 
@@ -18,7 +18,19 @@ agents.node.timeoutMin = 4
 agents.node.fallback = []
 agents.dream.timeoutMin = 4
 agents.dream.effort = 'low'
-let dispatch = makeDispatch({ agents, skillsRoot: st.dispatch.skillsRoot, envFile: st.dispatch.envFile, cwd: FD_ROOT, maxPercent: preflightOf(st.rsi).quotaMaxPercent })
+//派工套件舊於所需之版本(缺三個純函數; R-RUN-18)⇒ 印 ERROR <訊息>、離開碼 2(不印堆疊; 同 makeProjectOrExit); 其他錯誤照舊拋出
+let dispatch
+try {
+    dispatch = makeDispatch({ agents, skillsRoot: st.dispatch.skillsRoot, envFile: st.dispatch.envFile, cwd: FD_ROOT, maxPercent: preflightOf(st.rsi).quotaMaxPercent })
+}
+catch (err) {
+    let msg = wdaMsgOf(err)
+    if (msg === null) {
+        throw err
+    }
+    console.log(`ERROR ${msg}`)
+    process.exit(2)
+}
 let dir = P('tmp', 'smoke')
 fs.rmSync(dir, { recursive: true, force: true })
 fs.mkdirSync(dir, { recursive: true })

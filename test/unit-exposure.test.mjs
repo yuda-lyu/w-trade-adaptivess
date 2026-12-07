@@ -8,6 +8,7 @@ import { EXPOSURE_DEFAULT, exposureCfgOf, exposureOf, EXPOSURE_HEAD, isExposureH
 import { rankCompareOf } from '../src/domain/rankCompare.mjs'
 import { specHash } from '../src/engineApi.mjs'
 import { makeTmp, writeSynthLedger } from './tools/synthLedger.mjs'
+import { WDA_PURE_CJS } from './tools/wdaPure.mjs'
 
 
 //側別曝險不作為底(規則 R-REC-48)
@@ -454,7 +455,7 @@ describe('放行之工具 tools/exposure.mjs(規則 R-REC-48)', function () {
         fs.mkdirSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai'), { recursive: true })
         fs.writeFileSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai', 'package.json'), JSON.stringify({ name: 'w-dispatch-ai', main: 'index.cjs' }))
         //假派工套件(同 unit-agentGuard; 本檔不派工)
-        fs.writeFileSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai', 'index.cjs'), 'module.exports = { providers: [{ id: \'oc:opencode/m-free\', kind: \'opencode\', provider: \'opencode\', model: \'opencode/m-free\' }], readEnvFile: () => ({}), opencodeGoUsage: async () => ({ ok: true, usage: {} }), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }), getQuotaClaude: async () => ({ ok: true, windows: [] }) }\n')
+        fs.writeFileSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai', 'index.cjs'), 'module.exports = { ' + WDA_PURE_CJS + ' providers: [{ id: \'oc:opencode/m-free\', kind: \'opencode\', provider: \'opencode\', model: \'opencode/m-free\' }], readEnvFile: () => ({}), opencodeGoUsage: async () => ({ ok: true, usage: {} }), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }), getQuotaClaude: async () => ({ ok: true, windows: [] }) }\n')
         fs.mkdirSync(path.join(root, 'arms'), { recursive: true })
         fs.copyFileSync(path.join(FD_ROOT, 'arms', 'base.json'), path.join(root, 'arms', 'base.json'))
         writeSynthLedger(path.join(root, 'ledger'), { n: 40, nBars: 2400, seed: 11 })

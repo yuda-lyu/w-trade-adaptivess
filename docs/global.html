@@ -3572,7 +3572,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line1529">line 1529</a>
+        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line1531">line 1531</a>
     </li></ul></dd>
     
 
@@ -11671,6 +11671,7 @@ if (es.length > 0) {
 <p>回傳內容不含金鑰、帳號與電子郵件。
 輸入之檢測(R-EV-54;回傳 Promise 者 ⇒ reject 固定訊息、先於任何查詢或探測):opt、agents 非一般物件、skillsRoot 非非空字串(給 inject.wda 者除外)、agents 之 kind、fallback 與 mix 不合(同 makeDispatch)、probe 給了而不是 true / false;
 probeTimeoutMs 為計時值(§3.7):正數且不超過 2147483647,缺或無效者用預設 60000。
+載入之派工套件(含 inject.wda)缺 orderGoKeys、agyGroupsOf、splitKeys 任一函數(技能根之 w-dispatch-ai 舊於 1.0.145)⇒ reject w-dispatch-ai &gt;= 1.0.145 is required (…)(固定訊息;先於讀金鑰檔與任何查詢,不轉為各列之 note)。
 probe 為 true 時,主模型之全部金鑰皆達門檻而設有 fallback 者,會實際試一次備援(免費池之備援用盡即擋下);未給 probe 者不探測。
 agents.node.mix 之各項另列一行(role 為 node.mix[i]),達門檻不擋起跑(只記 note)。</p></li></ul></dd>
     
@@ -11678,7 +11679,7 @@ agents.node.mix 之各項另列一行(role 為 node.mix[i]),達門檻不擋起�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="arsi_dispatchers.mjs.html">arsi/dispatchers.mjs</a>, <a href="arsi_dispatchers.mjs.html#line629">line 629</a>
+        <a href="arsi_dispatchers.mjs.html">arsi/dispatchers.mjs</a>, <a href="arsi_dispatchers.mjs.html#line646">line 646</a>
     </li></ul></dd>
     
 
@@ -12064,7 +12065,7 @@ console.log(q.ok)</code></pre>
                 </td>
             
 
-            <td class="description last"><p>輸入測試用之替身:{ wda(派工套件之替身) }</p></td>
+            <td class="description last"><p>輸入測試用之替身:{ wda(派工套件之替身;須含 orderGoKeys、agyGroupsOf、splitKeys 三函數) }</p></td>
         </tr>
 
     
@@ -22068,7 +22069,7 @@ freqBands 之順序顛倒(b1 &gt; b2;以轉換後之數值比較)者拋 invalid 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line1490">line 1490</a>
+        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line1492">line 1492</a>
     </li></ul></dd>
     
 
@@ -24358,7 +24359,7 @@ keyIdx 須為長度至少 keyOff 之末值之陣列或定型陣列(<code>invalid
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line416">line 416</a>
+        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line418">line 418</a>
     </li></ul></dd>
     
 
@@ -25642,7 +25643,7 @@ dispatch.skillsRoot 未給時取使用者家目錄下之 .claude/skills; 回傳�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line370">line 370</a>
+        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line372">line 372</a>
     </li></ul></dd>
     
 
@@ -31133,13 +31134,14 @@ meta 為快照(JSON 往返之複本; 與寫入結果檔之內容相同; 無法�
 全部 opencode 條目之錯誤輸出(stderr)經共用遮罩後附寫到派工紀錄檔同夾之「主檔名.stderr.log」。
 輸入之檢測(R-EV-54):opt、agents 非一般物件、skillsRoot 非非空字串(給 inject.wda 者除外)、agents.<role> 之 kind 非 opencode / claude / codex / antigravity、fallback 或 mix 非物件之陣列、
 codex / antigravity 之條目缺 model、codex 之 effort 不在值域、mix 設於 node 以外之角色或含 2 個以上之 codex ⇒ 同步拋 invalid opt.…: must be …(固定訊息、不帶輸入值;見 inputs.mjs 之 agentsCheck);
-回傳之派工函數於 o 非一般物件或 prompt、logFile 非字串時回 ok 為 false 之結果(不派工);slot 非非負整數者視為未給(不用 mix)。</p></li></ul></dd>
+回傳之派工函數於 o 非一般物件或 prompt、logFile 非字串時回 ok 為 false 之結果(不派工);slot 非非負整數者視為未給(不用 mix)。
+載入之派工套件(含 inject.wda)缺 orderGoKeys、agyGroupsOf、splitKeys 任一函數(技能根之 w-dispatch-ai 舊於 1.0.145)⇒ 同步拋 w-dispatch-ai &gt;= 1.0.145 is required (…)(固定訊息;先於讀金鑰檔;不退回自寫之規則)。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="arsi_dispatchers.mjs.html">arsi/dispatchers.mjs</a>, <a href="arsi_dispatchers.mjs.html#line346">line 346</a>
+        <a href="arsi_dispatchers.mjs.html">arsi/dispatchers.mjs</a>, <a href="arsi_dispatchers.mjs.html#line360">line 360</a>
     </li></ul></dd>
     
 
@@ -31484,7 +31486,7 @@ let r2 = await dispatch('node', { prompt, tag: 'r001_node2', logFile: './work/ag
                 </td>
             
 
-            <td class="description last"><p>輸入測試用之替身:{ wda(派工套件之替身), now(時鐘函數,回毫秒;codex、antigravity 之用量快取之計時,未給用 Date.now) }</p></td>
+            <td class="description last"><p>輸入測試用之替身:{ wda(派工套件之替身;須含 orderGoKeys、agyGroupsOf、splitKeys 三函數), now(時鐘函數,回毫秒;codex、antigravity 之用量快取之計時,未給用 Date.now) }</p></td>
         </tr>
 
     
@@ -33287,7 +33289,7 @@ let m = ev.evalPolicy(pick, { accept, phases: [0, 3], horizons: [3, 7], nullDraw
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line1256">line 1256</a>
+        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line1258">line 1258</a>
     </li></ul></dd>
     
 
@@ -37302,7 +37304,7 @@ let r = rand()</code></pre>
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="arsi_dispatchers.mjs.html">arsi/dispatchers.mjs</a>, <a href="arsi_dispatchers.mjs.html#line269">line 269</a>
+        <a href="arsi_dispatchers.mjs.html">arsi/dispatchers.mjs</a>, <a href="arsi_dispatchers.mjs.html#line279">line 279</a>
     </li></ul></dd>
     
 
@@ -38100,7 +38102,7 @@ let r = rand()</code></pre>
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line1147">line 1147</a>
+        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line1149">line 1149</a>
     </li></ul></dd>
     
 
@@ -51154,7 +51156,7 @@ console.log(r)
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line580">line 580</a>
+        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line582">line 582</a>
     </li></ul></dd>
     
 
@@ -52578,7 +52580,7 @@ raw 無評估結果時回傳 S 0、ladder 0 且 flags.vetoed 為 true</p></li></
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line353">line 353</a>
+        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line355">line 355</a>
     </li></ul></dd>
     
 
@@ -55601,7 +55603,7 @@ console.log(S.n, S.subset.nFull)</code></pre>
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line1057">line 1057</a>
+        <a href="domain_verify.mjs.html">domain/verify.mjs</a>, <a href="domain_verify.mjs.html#line1059">line 1059</a>
     </li></ul></dd>
     
 
@@ -58443,7 +58445,7 @@ console.log(n)
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 07 2026 22:39:42 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 08 2026 03:10:25 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

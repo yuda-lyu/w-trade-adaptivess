@@ -3,6 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import { spawnSync } from 'child_process'
 import { FD_ROOT, makeTmp, writeSynthLedger } from './tools/synthLedger.mjs'
+import { WDA_PURE_CJS } from './tools/wdaPure.mjs'
 
 
 //額度用盡之處置之接線(Gitea #156; 規則 R-RUN-8): 以套件之命令列程式(src/cli/rsi.mjs、src/tools/quota.mjs)於合成之專案根實跑
@@ -20,6 +21,7 @@ const RESULTS = {
 let n = 0
 const rec = (x) => fs.appendFileSync(process.env.QSTUB_LOG, JSON.stringify(x) + '\\n')
 module.exports = {
+    ${WDA_PURE_CJS}
     providers: [
         { id: 'ocgo:opencode-go/m', kind: 'opencode', provider: 'opencode-go', model: 'opencode-go/m', envVar: 'OPENCODE_GO_KEYS' },
         { id: 'oc:opencode/m-free', kind: 'opencode', provider: 'opencode', model: 'opencode/m-free' },
@@ -251,5 +253,15 @@ describe('額度用盡之處置:命令列之接線(替身派工套件、合成�
         assert.deepEqual(r2.calls.filter((c) => c.fn === 'dispatchOpencode').map((c) => c.model), ['opencode/m-free'])
         let r3 = runCli(root, ['tools', 'quota.mjs'], ['--probe'], { usage: usageOf(97), results: ['ok'] })
         assert(/此刻起跑: 不會被額度擋下/.test(r3.out), r3.out)
+    })
+
+    it('tools/quota.mjs:設定無 agents 節 ⇒ 照常(視同無角色)、離開碼 0、不查不派', () => {
+        root = mkProject('quotaNoAgents', (st) => {
+            delete st.agents
+        })
+        let r = runCli(root, ['tools', 'quota.mjs'], [], { usage: usageOf(97), results: [] })
+        assert.equal(r.status, 0, r.out)
+        assert(/此刻起跑: 不會被額度擋下/.test(r.out), r.out)
+        assert.deepEqual(r.calls.filter((c) => /^(dispatch|getQuota)/.test(c.fn)), [])
     })
 })

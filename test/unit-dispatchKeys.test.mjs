@@ -2,10 +2,12 @@ import assert from 'assert/strict'
 import path from 'path'
 import { makeDispatch, checkQuota } from '../src/arsi/dispatchers.mjs'
 import { makeTmp, FD_ROOT } from './tools/synthLedger.mjs'
+import { wdaPure } from './tools/wdaPure.mjs'
 
 
-//OpenCode Go 之多把金鑰之選用(README〈OpenCode Go 之多把金鑰〉; 規則 R-RUN-17; dispatchers.mjs 之 monthlyResetOf、betterKey):
+//OpenCode Go 之多把金鑰之選用(README〈OpenCode Go 之多把金鑰〉; 規則 R-RUN-17; 1.0.84 起排序經 w-dispatch-ai 之 orderGoKeys, dispatchers.mjs 之 goDecisionOf、goPickOf; 原自寫之 monthlyResetOf、betterKey 已刪):
 //  派工套件一律以替身注入(inject.wda), 不起任何子行程、不查真實之額度; 替身記下每一次之用量查詢(金鑰)與派工之選項(金鑰)
+//  替身之三個純函數(orderGoKeys、agyGroupsOf、splitKeys)取開發相依之真實 w-dispatch-ai(test/tools/wdaPure.mjs) ⇒ 下列各案對真實之排序規則跑(本檔不另寫排序)
 //  規格句(以【】標於各案):
 //    【G1】opencode-go 之條目派出前查全部金鑰之用量(清單之順序); 未達門檻且未被限流之金鑰之中, 取月額度(usage.monthly)之重置時刻(resetsAt; 舊名 resetAt 亦收)最早者
 //    【G2】monthly 或其重置時刻缺漏、無法解析 ⇒ 排在有值者之後; 同一時刻(以時刻比較, 不以字串)或皆缺漏 ⇒ 依清單之順序(先者)
@@ -37,6 +39,7 @@ let MON = (resetsAt, percent = 30) => ({ status: 'ok', percent, resetsAt })
 let fakeWda = (spec, keys) => {
     let calls = []
     let wda = {
+        ...wdaPure(),
         providers: [
             { id: 'ocgo:opencode-go/main', kind: 'opencode', provider: 'opencode-go', model: 'opencode-go/main', envVar: 'OPENCODE_GO_KEYS' },
             { id: 'oc:opencode/free', kind: 'opencode', provider: 'opencode', model: 'opencode/free' },
@@ -215,5 +218,8 @@ describe('起跑前之額度列與派工同一選法(G5)', function () {
         //重置時刻無法解析(第 1 把)⇒ 排在有值者(第 2 把)之後
         let bad = await run({ [K1]: { monthly: MON('not-a-time') }, [K2]: { monthly: MON('2026-12-10T00:00:00.000Z') } }, [K1, K2], AG)
         assert.deepEqual([rollingOf(bad.rows.node), rollingOf(bad.rows['node.mix[0]'])], [12, 12])
+        //第 1 把達門檻、第 2 把可用而兩把皆無 monthly(排序上同為查不到、依清單之順序)⇒ 仍列可用之第 2 把
+        let hotFirst = await run({ [K1]: { rolling: 96 }, [K2]: {} }, [K1, K2], AG)
+        assert.deepEqual([rollingOf(hotFirst.rows.node), rollingOf(hotFirst.rows['node.mix[0]'])], [12, 12])
     })
 })

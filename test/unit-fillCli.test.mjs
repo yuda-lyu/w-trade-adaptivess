@@ -9,6 +9,7 @@ import { specHash } from '../src/engineApi.mjs'
 import * as FP from '../src/domain/fillPlan.mjs'
 import * as FK from '../src/domain/fillKeys.mjs'
 import { makeTmp, writeSynthLedger, FD_ROOT } from './tools/synthLedger.mjs'
+import { WDA_PURE_CJS } from './tools/wdaPure.mjs'
 
 
 //附算與補算之命令列(規則 R-REC-34): g_rsi.mjs --mode fill —— 子行程, 不用替身(合成帳本 + 真之評估入口 g_eval.mjs + 真之樹與共同儲存區)
@@ -43,11 +44,11 @@ describe('附算與補算之命令列:g_rsi.mjs --mode fill(規則 R-REC-34)', f
             resources: {},
         }
         fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify(st, null, 1), 'utf8')
-        //派工套件之最小替身(本命令列不派工; makeProject 組裝派工器時須載入得到)
+        //派工套件之最小替身(本命令列不派工; makeProject 組裝派工器時須載入得到; 真實之三個純函數供派工器之起首核對, 見 tools/wdaPure.mjs)
         let sk = path.join(root, 'skills', 'node_modules', 'w-dispatch-ai')
         fs.mkdirSync(sk, { recursive: true })
         fs.writeFileSync(path.join(sk, 'package.json'), JSON.stringify({ name: 'w-dispatch-ai', main: 'index.cjs' }), 'utf8')
-        fs.writeFileSync(path.join(sk, 'index.cjs'), 'module.exports = { providers: [], readEnvFile: () => ({}), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }) }\n', 'utf8')
+        fs.writeFileSync(path.join(sk, 'index.cjs'), 'module.exports = { ' + WDA_PURE_CJS + ' providers: [], readEnvFile: () => ({}), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }) }\n', 'utf8')
         fs.writeFileSync(path.join(root, '.env'), '', 'utf8')
         //評估入口(同 initProject 所產生者之作用: 設專案根後載入本套件之評估器)
         fs.writeFileSync(path.join(root, 'g_eval.mjs'), `process.env.ARSI_ROOT = ${JSON.stringify(root)}\nawait import(${JSON.stringify(pathToFileURL(path.join(FD_ROOT, 'src', 'cli', 'eval.mjs')).href)})\n`, 'utf8')

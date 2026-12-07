@@ -1,22 +1,23 @@
 import assert from 'assert/strict'
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
 import { spawnSync } from 'child_process'
 import { createRequire } from 'module'
 import { pathToFileURL } from 'url'
 import { FD_ROOT, makeTmp, writeSynthLedger } from './tools/synthLedger.mjs'
 import { makeDispatch, CODEX_READ_HINT } from '../src/arsi/dispatchers.mjs'
+import { WDA_DIR, WDA_PURE_CJS } from './tools/wdaPure.mjs'
 
 
 //派工器設 agent 之角色之環境變數(規則 R-RUN-11)
 //  ①接線(不用替身): 以真之 w-dispatch-ai 經 makeDispatch 派 node(opencode)、dream(claude)與其他角色; 外部 CLI(opencode、claude)以「記下所見環境」之程式代之
 //    (置於 PATH 之首; 不連網、不讀帳號)—— 驗子行程看得到角色(且本行程之其他環境變數照常帶入)、其他角色不帶、本行程之環境不被改動
-//    真之 w-dispatch-ai 不是本套件之相依: 取環境變數 WTA_TEST_WDA_DIR 所指之套件夾, 未給則取 dispatch.skillsRoot 之預設位置(家目錄下之 .claude/skills); 皆無則略過
+//    真之 w-dispatch-ai 為本套件之開發相依(devDependencies; 1.0.84 起, Gitea #319): 取環境變數 WTA_TEST_WDA_DIR 所指之套件夾, 未給則取開發相依之套件夾; 所指之夾不存在則略過
+//    (原: 未給則取 dispatch.skillsRoot 之預設位置〔家目錄下之 .claude/skills〕—— 技能根之版本若舊於 1.0.145, makeDispatch 拋固定訊息而本組無從驗接線; 改取開發相依, 版本由 package.json 固定)
 //    (w-dispatch-ai 之 CLI 守門於系統暫存夾寫預約票: 本組把暫存夾之環境變數暫指到本測試之暫存夾)
 //  ②整輪(假 agent): 合成專案以 g_rsi.mjs --mode round 起一輪; 派工套件為替身, 其 dispatchClaude 依 w-dispatch-ai 之語義(opt.env 併入子行程之環境; ①實證)
 //    起「假 agent」子行程 —— 假節點執行 g_rsi.mjs --mode validate(被拒)後照常交付, 假做夢執行 --mode board(被拒); 驗節點文件之迴圈檢查列出該指令
-let wdaSrc = process.env.WTA_TEST_WDA_DIR || path.join(os.homedir(), '.claude', 'skills', 'node_modules', 'w-dispatch-ai')
+let wdaSrc = process.env.WTA_TEST_WDA_DIR || WDA_DIR
 
 //mkFakeCli, 於 binDir 建名為 name 之假 CLI(Windows: npm 之 cmd-shim 之形, 由 wsemi 之 execCli 解析入口後以 node 執行; 其他平台: 可執行之 sh)
 let mkFakeCli = (binDir, name, body) => {
@@ -170,6 +171,7 @@ describe('進入檔之拒跑:假 agent 之整輪(節點執行寫入模式被擋,
     })
     let STUB = `const { spawnSync } = require('child_process')
 module.exports = {
+    ${WDA_PURE_CJS}
     providers: [],
     readEnvFile: () => ({}),
     opencodeGoUsage: async () => ({ ok: true, usage: {} }),

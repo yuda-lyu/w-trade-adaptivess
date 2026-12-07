@@ -10,6 +10,7 @@ import { renderDreamMd } from '../src/arsi/records.mjs'
 import { planGateOf, roundOkOf, trailingFailures } from '../src/arsi/runner.mjs'
 import { peekRound, specHash } from '../src/engineApi.mjs'
 import { FD_ROOT, makeTmp, writeSynthLedger } from './tools/synthLedger.mjs'
+import { WDA_PURE_CJS } from './tools/wdaPure.mjs'
 
 
 //主控要求之「只做夢」輪次與「前緣為空時不起空輪」(Gitea #163; 規則 R-RUN-9)
@@ -506,6 +507,7 @@ const fs = require('fs')
 const path = require('path')
 const rec = (x) => fs.appendFileSync(process.env.QSTUB_LOG, JSON.stringify(x) + '\\n')
 module.exports = {
+    ${WDA_PURE_CJS}
     providers: [{ id: 'ocgo:opencode-go/m', kind: 'opencode', provider: 'opencode-go', model: 'opencode-go/m', envVar: 'OPENCODE_GO_KEYS' }],
     readEnvFile: () => ({ OPENCODE_GO_KEYS: 'oc_sk_TESTKEY00000001' }),
     opencodeGoUsage: async () => ({ ok: true, limited: false, usage: { rolling: { percent: 0, resetsAt: '2026-01-01T05:00:00.000Z' }, weekly: { percent: 10, resetsAt: '2026-01-05T00:00:00.000Z' } } }),

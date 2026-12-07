@@ -5,6 +5,7 @@ import path from 'path'
 import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import { makeDispatch, checkQuota } from '../src/arsi/dispatchers.mjs'
 import { makeTmp } from './tools/synthLedger.mjs'
+import { wdaPure } from './tools/wdaPure.mjs'
 
 
 //額度用盡之處置(Gitea #156; 規則 R-RUN-8): 派工套件以替身注入(inject.wda), 不起真實之子行程
@@ -33,6 +34,8 @@ let FULL = usageOf(0, 100, 100)
 let fakeWda = (o = {}) => {
     let calls = []
     let wda = {
+        //三個純函數取開發相依之真實 w-dispatch-ai(test/tools/wdaPure.mjs)
+        ...wdaPure(),
         providers: [
             { id: 'ocgo:opencode-go/m', kind: 'opencode', provider: 'opencode-go', model: 'opencode-go/m', envVar: 'OPENCODE_GO_KEYS' },
             { id: 'ocgo:opencode-go/m2', kind: 'opencode', provider: 'opencode-go', model: 'opencode-go/m2', envVar: 'OPENCODE_GO_KEYS' },

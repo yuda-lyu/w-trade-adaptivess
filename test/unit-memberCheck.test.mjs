@@ -11,6 +11,7 @@ import * as FP from '../src/domain/fillPlan.mjs'
 import * as FK from '../src/domain/fillKeys.mjs'
 import * as VM from '../src/domain/verifyMember.mjs'
 import { makeTmp, writeSynthLedger, FD_ROOT } from './tools/synthLedger.mjs'
+import { WDA_PURE_CJS } from './tools/wdaPure.mjs'
 
 
 //成員穩健性之附算與「成員依賴」之提示(規則 R-REC-51)
@@ -1001,7 +1002,7 @@ describe('成員穩健性之附算與「成員依賴」之提示(規則 R-REC-51
             let sk = path.join(root, 'skills', 'node_modules', 'w-dispatch-ai')
             fs.mkdirSync(sk, { recursive: true })
             fs.writeFileSync(path.join(sk, 'package.json'), JSON.stringify({ name: 'w-dispatch-ai', main: 'index.cjs' }), 'utf8')
-            fs.writeFileSync(path.join(sk, 'index.cjs'), 'module.exports = { providers: [], readEnvFile: () => ({}), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }) }\n', 'utf8')
+            fs.writeFileSync(path.join(sk, 'index.cjs'), 'module.exports = { ' + WDA_PURE_CJS + ' providers: [], readEnvFile: () => ({}), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }) }\n', 'utf8')
             fs.writeFileSync(path.join(root, '.env'), '', 'utf8')
             fs.writeFileSync(path.join(root, 'g_eval.mjs'), `process.env.ARSI_ROOT = ${JSON.stringify(root)}\nawait import(${JSON.stringify(pathToFileURL(path.join(FD_ROOT, 'src', 'cli', 'eval.mjs')).href)})\n`, 'utf8')
             let s = getSettings()

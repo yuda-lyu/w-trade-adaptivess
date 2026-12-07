@@ -5,6 +5,7 @@ import { pathToFileURL } from 'url'
 import { getSettings } from '../../src/cfg.mjs'
 import { makeProject } from '../../src/domain/domain.mjs'
 import { writeSynthLedger, FD_ROOT } from './synthLedger.mjs'
+import { WDA_PURE_CJS } from './wdaPure.mjs'
 
 
 //測試用: 合成專案(合成帳本 + 專案設定 + 行程內之專案物件, 同一組檔)與命令列入口之執行(同步與「持有」兩種); 暫存夾由呼叫端(makeTmp)給定、自刪
@@ -32,7 +33,8 @@ export let makeSynthProject = (dir, name, { init = true } = {}) => {
     let sk = path.join(root, 'skills', 'node_modules', 'w-dispatch-ai')
     fs.mkdirSync(sk, { recursive: true })
     fs.writeFileSync(path.join(sk, 'package.json'), JSON.stringify({ name: 'w-dispatch-ai', main: 'index.cjs' }), 'utf8')
-    fs.writeFileSync(path.join(sk, 'index.cjs'), 'module.exports = { providers: [], readEnvFile: () => ({}), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }) }\n', 'utf8')
+    //派工套件之替身: 真實之三個純函數(wdaPure.mjs; 派工器起首核對之)+ 不派工之 I/O
+    fs.writeFileSync(path.join(sk, 'index.cjs'), 'module.exports = { ' + WDA_PURE_CJS + ' providers: [], readEnvFile: () => ({}), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }) }\n', 'utf8')
     fs.writeFileSync(path.join(root, '.env'), '', 'utf8')
     let s = getSettings()
     s.rsi.root = path.join(root, 'rsi')
@@ -66,13 +68,14 @@ let nap = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 //holdEntry, 非同步起一個「持有」之命令列入口: 預載 holdAtExit.mjs ⇒ 該入口於結束(含 process.exit)時、於釋放鎖之前, 先寫信號檔(含當下鎖檔之內容與其於首次寫狀態根之檔時之鎖檔內容)後暫停, 至 go 檔出現才續行
 //  回 { child, waitSignal(): Promise<信號 | null(入口已結束而無信號)>, release(): 建 go 檔, done: Promise<{ status, out, err }> }
-export let holdEntry = (root, rel, args, tag) => {
+//  preImport: 列在 holdAtExit.mjs 之前之其他預載(檔之路徑; 供注入寫檔時序之測試)
+export let holdEntry = (root, rel, args, tag, { preImport = [] } = {}) => {
     let dir = path.join(root, '..', `_hold_${tag}`)
     fs.mkdirSync(dir, { recursive: true })
     let sig = path.join(dir, 'signal.json')
     let go = path.join(dir, 'go')
     let lockFp = path.join(root, 'rsi', 'logs', 'round.lock')
-    let child = spawn(process.execPath, ['--import', pathToFileURL(HOLD_AT_EXIT).href, path.join(FD_ROOT, ...rel), ...args], {
+    let child = spawn(process.execPath, [...[...preImport, HOLD_AT_EXIT].flatMap((f) => ['--import', pathToFileURL(f).href]), path.join(FD_ROOT, ...rel), ...args], {
         cwd: root,
         env: cleanEnv(root, { HOLD_SIGNAL: sig, HOLD_GO: go, HOLD_LOCK: lockFp, HOLD_ROOT: root }),
         windowsHide: true,

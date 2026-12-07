@@ -6,6 +6,7 @@ import { getSettings } from '../src/cfg.mjs'
 import { makeProject } from '../src/domain/domain.mjs'
 import { specHash } from '../src/engineApi.mjs'
 import { makeTmp, writeSynthLedger, FD_ROOT } from './tools/synthLedger.mjs'
+import { WDA_PURE_CJS } from './tools/wdaPure.mjs'
 import * as REC from '../src/arsi/records.mjs'
 import { acquireRunLock } from '../src/arsi/runner.mjs'
 import { makeTexts } from '../src/domain/texts.mjs'
@@ -52,7 +53,7 @@ describe('前緣之操作與來源方向(重複臂、改掛至已結案之同規
         let sk = path.join(root, 'skills', 'node_modules', 'w-dispatch-ai')
         fs.mkdirSync(sk, { recursive: true })
         fs.writeFileSync(path.join(sk, 'package.json'), JSON.stringify({ name: 'w-dispatch-ai', main: 'index.cjs' }), 'utf8')
-        fs.writeFileSync(path.join(sk, 'index.cjs'), 'module.exports = { providers: [], readEnvFile: () => ({}), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }) }\n', 'utf8')
+        fs.writeFileSync(path.join(sk, 'index.cjs'), 'module.exports = { ' + WDA_PURE_CJS + ' providers: [], readEnvFile: () => ({}), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }) }\n', 'utf8')
         fs.writeFileSync(path.join(root, '.env'), '', 'utf8')
         let s = getSettings()
         s.rsi.root = path.join(root, 'rsi')

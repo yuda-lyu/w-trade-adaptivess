@@ -4,6 +4,7 @@ import path from 'path'
 import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import { makeDispatch } from '../src/arsi/dispatchers.mjs'
 import { FD_ROOT, makeTmp } from './tools/synthLedger.mjs'
+import { wdaPure } from './tools/wdaPure.mjs'
 
 
 //派工之 opencode 條目之錯誤輸出之留存改用 wsemi 之串流遮罩器(genDiagStreamMasker; 排程第 486 項之使用端; 診斷輸出與遮罩規格 §2; R-RUN-8 ⑥)
@@ -22,6 +23,7 @@ let HOT = {
 }
 //派工套件之替身(只供 opencode 之備援條目): 逐塊送給 onStderr; 主模型(訂閱)之用量達門檻 ⇒ 走備援(免費)條目
 let fakeWda = (chunks, opt = {}) => ({
+    ...wdaPure(),
     providers: [
         { id: 'ocgo:opencode-go/m', kind: 'opencode', provider: 'opencode-go', model: 'opencode-go/m', envVar: 'OPENCODE_GO_KEYS' },
         { id: 'oc:opencode/m-free', kind: 'opencode', provider: 'opencode', model: 'opencode/m-free' },

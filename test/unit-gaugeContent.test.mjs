@@ -6,6 +6,7 @@ import { getSettings } from '../src/cfg.mjs'
 import { makeProject, rankKeyOf, contentOf } from '../src/domain/domain.mjs'
 import { specHash } from '../src/engineApi.mjs'
 import { makeTmp, writeSynthLedger, FD_ROOT } from './tools/synthLedger.mjs'
+import { WDA_PURE_CJS } from './tools/wdaPure.mjs'
 
 
 //量尺之並列與選配之主鍵之候選對齊「有內容」(規則 R-REC-49 ⑤)
@@ -132,7 +133,7 @@ describe('量尺之並列與選配之主鍵之候選對齊「有內容」(規則
         let root = path.join(t.dir, 'proj')
         fs.mkdirSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai'), { recursive: true })
         fs.writeFileSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai', 'package.json'), JSON.stringify({ name: 'w-dispatch-ai', main: 'index.cjs' }))
-        fs.writeFileSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai', 'index.cjs'), 'module.exports = { providers: [], readEnvFile: () => ({}), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }) }\n')
+        fs.writeFileSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai', 'index.cjs'), 'module.exports = { ' + WDA_PURE_CJS + ' providers: [], readEnvFile: () => ({}), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }) }\n')
         fs.mkdirSync(path.join(root, 'arms'), { recursive: true })
         fs.copyFileSync(path.join(FD_ROOT, 'arms', 'base.json'), path.join(root, 'arms', 'base.json'))
         writeSynthLedger(path.join(root, 'ledger'), { n: 40, nBars: 2400, seed: 13 })

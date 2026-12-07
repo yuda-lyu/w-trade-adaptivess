@@ -141,21 +141,26 @@ let SUB_TIMEOUT_MIN = 120
 //  原生工具直接輸出者(rg、cmd /c type)不失真 —— 全域技能 dispatch-codex〈Windows 讀非 ASCII 檔案〉: 派工之提示詞須寫明讀法; 任務書與參考文件皆為中文
 let CODEX_READ_HINT = `(讀檔一律用 \`rg -n '^' -- <檔>\`(限範圍用 rg 之 -m / -A / -B / -C)或 \`cmd /c type "<檔>"\`;不要用 Get-Content 或接 PowerShell 之管線讀檔 —— 其讀中文檔會失真。)`
 
-//agyGroupsOf, antigravity 之 model 對到 /usage 之群組候選(同 w-dispatch-ai 1.0.127 起之 agyGroupsOf: gemini-4-argon* → [Gemini 4 Argon, Gemini Models]、其餘 gemini-* → [Gemini Models]、
-//  claude-* / gpt-oss-* → [Claude and GPT models]; 對不到 ⇒ null = 全部視窗皆適用)
-let agyGroupsOf = (model) => {
-    let m = typeof model === 'string' ? model : ''
-    if (/^gemini-4-argon/i.test(m)) {
-        return ['Gemini 4 Argon', 'Gemini Models']
+//WDA_PURE, 本套件改用之 w-dispatch-ai 之純函數(主入口匯出; w-dispatch-ai 1.0.145 起; Gitea #319、#320 之盤點第 1 ~ 3 列; 規則 R-RUN-18):
+//  orderGoKeys(多把 OpenCode Go 金鑰之次序; 原自寫之 monthlyResetOf、betterKey)、agyGroupsOf(antigravity 之 model → /usage 之群組候選; 原自寫之同名函數)、splitKeys(金鑰清單之拆分; 原自寫之 keysOf 之拆法)
+//  缺任一(技能根之 w-dispatch-ai 舊於 1.0.145)⇒ makeDispatch 同步拋、checkQuota reject 固定訊息(wdaPureCheck; 不退回自寫之規則)
+let WDA_PURE = ['orderGoKeys', 'agyGroupsOf', 'splitKeys']
+let WDA_PURE_MSG = `w-dispatch-ai >= 1.0.145 is required (${WDA_PURE.join(', ')}); update w-dispatch-ai in the skills root`
+//wdaPureCheck, 載入派工套件之後、任何副作用(讀金鑰檔、查用量、派工)之前呼叫: WDA_PURE 皆須為函數, 否則拋 WDA_PURE_MSG(訊息固定、不帶輸入值; 讀取拋錯者〔如已撤銷之 Proxy〕亦同)
+//  為何在起首檢查(不在使用處): checkQuota 每列之例外一律轉為「用量查詢失敗(不擋)」之 note(fail-open), 若在使用處才報錯, 起跑前之檢查會放行而派工時才失敗
+let wdaPureCheck = (wda) => {
+    let ok = false
+    try {
+        ok = WDA_PURE.every((k) => typeof wda[k] === 'function')
     }
-    if (/^gemini-/i.test(m)) {
-        return ['Gemini Models']
+    catch (err) {}
+    if (!ok) {
+        throw new Error(WDA_PURE_MSG)
     }
-    if (/^(claude|gpt-oss)-/i.test(m)) {
-        return ['Claude and GPT models']
-    }
-    return null
 }
+//wdaMsgOf, 命令列與工具之入口用(形同 configMsgOf、inputMsgOf): err 為 wdaPureCheck 之版本不足 ⇒ 回該固定訊息, 否則 null
+//  入口據以印 `ERROR <訊息>`、離開碼 2(不印堆疊): 組裝專案者於 makeProjectOrExit(domain.mjs); 不經專案組裝而呼叫派工器者(tools/quota、tools/smokeDispatch)自行接
+let wdaMsgOf = (err) => (err && err.message === WDA_PURE_MSG ? WDA_PURE_MSG : null)
 
 //pctOf, 用量百分比之有效值(數字、或十進位之數字字串; 其餘 ⇒ null = 未知, 不擋)
 let pctOf = (v) => {
@@ -170,14 +175,19 @@ let pctOf = (v) => {
 
 //subWindowsOf, 讀者之視窗中適用於該條目者 [{ label, percent, resetAt }](同 subQuotaGate.mjs 之 windowApplies):
 //  antigravity: model 對得到群組 ⇒ 視窗之 scope(無 scope 時看 label)須含該群組名(群組取候選中於視窗出現之第一個; 皆不出現 ⇒ 首選, 即無適用之視窗、不擋); 對不到群組 ⇒ 全部
-//  codex: scope 為空者一律適用; scope 非空者(模型別之視窗)只在條目之 model 含該 scope(忽略大小寫與非英數)時適用
-let subWindowsOf = (kind, model, windows) => {
+//    群組候選 = groupsOf(model); groupsOf 為 w-dispatch-ai 之 agyGroupsOf(呼叫端傳 wda.agyGroupsOf; 已經 wdaPureCheck 核對; 原: 本檔自寫之同名對照表);
+//    kind 為 antigravity 而 groupsOf 非函數 ⇒ 拋固定訊息(不退回自寫之對照表; 第四引數為 1.0.84 新增, 只有三個引數之呼叫於 codex 不受影響)
+//  codex: scope 為空者一律適用; scope 非空者(模型別之視窗)只在條目之 model 含該 scope(忽略大小寫與非英數)時適用(不用 groupsOf)
+let subWindowsOf = (kind, model, windows, groupsOf) => {
     let ws = (Array.isArray(windows) ? windows : []).filter((w) => isPlain(w))
     let textOf = (w) => String((typeof w.scope === 'string' && w.scope !== '' ? w.scope : w.label) || '').toLowerCase()
     let norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '')
     let keep = () => true
     if (kind === 'antigravity') {
-        let cands = agyGroupsOf(model)
+        if (typeof groupsOf !== 'function') {
+            throw new Error('invalid groupsOf: must be a function (agyGroupsOf of w-dispatch-ai >= 1.0.145)')
+        }
+        let cands = groupsOf(model)
         if (cands !== null) {
             let g = (cands.find((c) => ws.some((w) => textOf(w).includes(c.toLowerCase()))) || cands[0]).toLowerCase()
             keep = (w) => textOf(w).includes(g)
@@ -287,18 +297,21 @@ let pickAt = (list, later) => {
     return best ? best.at : null
 }
 
-//monthlyResetOf, 一把 OpenCode Go 金鑰之月額度(usage.monthly)之重置時刻(毫秒); monthly 或其重置時刻(欄名 resetsAt; 舊名 resetAt 亦收, 同 checkQuota)缺漏或無法解析 ⇒ null(排在有值者之後)
-//  本檔之改動(多金鑰時依月額度之重置時刻選用): 月額度重置較近者優先使用(將重置之額度先用完); 其他視窗(rolling、weekly)之重置時刻不計
-let monthlyResetOf = (u) => {
+//多把 OpenCode Go 金鑰之選用(規則 R-RUN-17; 1.0.84 起排序改用 w-dispatch-ai 之 orderGoKeys, 刪自寫之 monthlyResetOf、betterKey; R-RUN-18): 月額度重置較近者優先使用(將重置之額度先用完); 其他視窗(rolling、weekly)之重置時刻不計
+//goDecisionOf, 一把金鑰之用量查詢之結果 → orderGoKeys 之判定物件 { monthlyResetsAt }: 月額度(usage.monthly)之重置時刻(欄名 resetsAt; 舊名 resetAt 亦收, 同 checkQuota; 原 monthlyResetOf 之取法);
+//  monthly 缺漏 ⇒ 該欄 null(回傳仍為物件); 時刻之判讀(非字串、空字串、無法解析 ⇒ 查不到 ⇒ 排在有值者之後)由 orderGoKeys 負責
+let goDecisionOf = (u) => {
     let m = u && u.ok && isPlain(u.usage) && isPlain(u.usage.monthly) ? u.usage.monthly : null
-    let s = m ? (m.resetsAt || m.resetAt) : null
-    let ms = typeof s === 'string' ? Date.parse(s) : NaN
-    return Number.isFinite(ms) ? ms : null
+    return { monthlyResetsAt: m ? (m.resetsAt || m.resetAt) : null }
 }
 
-//betterKey, 可用之金鑰(未達門檻且未被限流者)之選用: best 為目前之選({ key, ms } 或 null)、ms 為候選之月額度之重置時刻(毫秒或 null); 回 true = 候選取代 best
-//  無 best ⇒ 取候選; 候選之 ms 有值而 best 缺漏、或候選嚴格較早 ⇒ 取代; 同時刻或皆缺漏者不取代(維持清單之順序, 先出現者留用)
-let betterKey = (best, ms) => best === null || (ms !== null && (best.ms === null || ms < best.ms))
+//goPickOf, 所選之金鑰之索引: orderGoKeys(decs)(月額度重置較早者在前、查不到者排後、同時刻維持清單之順序)之中第一把可用者(hots[i] 為假 = 未達門檻且未被限流); 皆不可用 ⇒ -1
+//  decs: 各把之判定物件, 達門檻或被限流者給 null(不參與選用, 亦不讀其月額度; 同原: 只對可用者取月額度)
+//  與原 betterKey 之選法(可用者之中取最早、缺漏者排後、同時刻取先者)相同: 改版時之對拍 20 萬組 0 處不同(#319)
+let goPickOf = (wda, decs, hots) => {
+    let i = wda.orderGoKeys(decs).find((j) => !hots[j])
+    return i === undefined ? -1 : i
+}
 
 
 //派工器之預設實作: 以 w-dispatch-ai(裝在全域技能根, 不在專案安裝)呼叫各家 CLI; 模型由專案設定 agents.<role> 指定(可含 fallback 鏈)
@@ -329,6 +342,7 @@ let betterKey = (best, ms) => best === null || (ms !== null && (best.ms === null
  * 輸入之檢測(R-EV-54):opt、agents 非一般物件、skillsRoot 非非空字串(給 inject.wda 者除外)、agents.<role> 之 kind 非 opencode / claude / codex / antigravity、fallback 或 mix 非物件之陣列、
  * codex / antigravity 之條目缺 model、codex 之 effort 不在值域、mix 設於 node 以外之角色或含 2 個以上之 codex ⇒ 同步拋 invalid opt.…: must be …(固定訊息、不帶輸入值;見 inputs.mjs 之 agentsCheck);
  * 回傳之派工函數於 o 非一般物件或 prompt、logFile 非字串時回 ok 為 false 之結果(不派工);slot 非非負整數者視為未給(不用 mix)。
+ * 載入之派工套件(含 inject.wda)缺 orderGoKeys、agyGroupsOf、splitKeys 任一函數(技能根之 w-dispatch-ai 舊於 1.0.145)⇒ 同步拋 w-dispatch-ai >= 1.0.145 is required (…)(固定訊息;先於讀金鑰檔;不退回自寫之規則)。
  *
  * @param {Object} opt 輸入設定物件
  * @param {Object} opt.agents 輸入各角色設定,agents.<role> 為 { kind: 'opencode', id, variant, timeoutMin, quotaMaxPercent, fallback } 或 { kind: 'claude', model, effort, timeoutMin } 或 { kind: 'codex', model, effort, timeoutMin, quotaMaxPercent } 或 { kind: 'antigravity', model, timeoutMin, quotaMaxPercent };agents.node 另可帶 mix(同 fallback 之形之陣列);quotaMaxPercent 為該角色之用量守門百分比(優先於 maxPercent;大於 100 表示不以用量守門,被限流者仍不派)
@@ -336,7 +350,7 @@ let betterKey = (best, ms) => best === null || (ms !== null && (best.ms === null
  * @param {String} [opt.envFile] 輸入金鑰環境檔路徑
  * @param {String} [opt.cwd] 輸入子程序工作路徑(codex 之可寫之工作根、antigravity 之工作區)
  * @param {Number} [opt.maxPercent=95] 輸入訂閱之用量守門百分比,任一視窗達此值即不派該條目(由 fallback 接手),非有限數取預設,預設95
- * @param {Object} [opt.inject] 輸入測試用之替身:{ wda(派工套件之替身), now(時鐘函數,回毫秒;codex、antigravity 之用量快取之計時,未給用 Date.now) }
+ * @param {Object} [opt.inject] 輸入測試用之替身:{ wda(派工套件之替身;須含 orderGoKeys、agyGroupsOf、splitKeys 三函數), now(時鐘函數,回毫秒;codex、antigravity 之用量快取之計時,未給用 Date.now) }
  * @returns {Function} 回傳 async (role, { prompt, tag, logFile, slot }) → { ok, error, agent, quota, tried, ... } 之派工函數;該 role 未設定時回傳 ok 為 false;quota 為 true 表示鏈上每一家皆因額度而未能完成;agent 為 { kind, model, variant }(opencode)或 { kind, model, effort }(claude、codex;antigravity 之 effort 為 null)
  * @example
  * let dispatch = makeDispatch({ agents, skillsRoot: './skills', envFile: './.env', cwd: './work' })
@@ -356,8 +370,12 @@ let makeDispatch = (opt) => {
     let cwd = strOpt(ov.cwd, undefined, 'opt.cwd')
     let { envFile, maxPercent = 95 } = ov
     let wda = inject.wda || createRequire(import.meta.url)(path.join(skillsRoot, 'node_modules', 'w-dispatch-ai'))
+    //派工套件之純函數(orderGoKeys、agyGroupsOf、splitKeys; inject.wda 亦同)須在, 否則同步拋固定訊息(先於讀金鑰檔; 見 wdaPureCheck)
+    wdaPureCheck(wda)
     let env = envFile && fs.existsSync(envFile) ? wda.readEnvFile(envFile) : {}
-    let keysOf = (name) => String(env[name] || '').split(/[,;]/).map((s) => s.trim()).filter(Boolean)
+    //keysOf, 金鑰變數之值 → 金鑰陣列(w-dispatch-ai 之 splitKeys: 逗號與分號皆為分隔、修剪空白、去空項; 值非字串〔含 undefined = 檔內無此變數〕⇒ [];
+    //  原: String(env[name] || '').split(/[,;]/) 之自寫拆法 —— env 之值來自 readEnvFile(只有字串), 字串與 undefined 之結果相同)
+    let keysOf = (name) => wda.splitKeys(env[name]).keys
     let secrets = secretsOfWda(wda, env)
     //訂閱之用量守門之預設門檻(與起跑前之額度檢查同一設定: 專案設定 rsi.preflight.quotaMaxPercent); 非有限數取 95
     let gateMax = numOr(maxPercent, 'num', 95)
@@ -397,21 +415,19 @@ let makeDispatch = (opt) => {
             //  門檻 = 該角色之 quotaMaxPercent(agents.<role>.quotaMaxPercent), 未設則取 makeDispatch 之 maxPercent(預設 95);
             //  設為大於 100 之值 = 不以用量守門(用到訂閱實際用盡為止; 被限流者仍不派)
             let mx = numOr(cfg.quotaMaxPercent, 'num', gateMax)
-            //多把金鑰時依月額度之重置時刻選用(monthlyResetOf、betterKey): 全部金鑰皆查, 未達門檻且未被限流者之中取月額度較早重置者(原: 取清單中第一把未達門檻者)
-            let best = null
+            //多把金鑰時依月額度之重置時刻選用(goDecisionOf、goPickOf; 排序為 w-dispatch-ai 之 orderGoKeys): 全部金鑰皆查(清單之順序), 未達門檻且未被限流者之中取月額度較早重置者(原: 取清單中第一把未達門檻者)
+            let decs = []
+            let hots = []
             for (let k of keys) {
                 let u = await wda.opencodeGoUsage({ key: k })
                 let ws = u && u.ok && u.usage ? Object.values(u.usage) : []
                 let hot = ws.some((w) => w && typeof w.percent === 'number' && w.percent >= mx) || (u && u.limited === true)
-                if (!hot) {
-                    let ms = monthlyResetOf(u)
-                    if (betterKey(best, ms)) {
-                        best = { key: k, ms }
-                    }
-                }
+                hots.push(hot)
+                decs.push(hot ? null : goDecisionOf(u))
             }
-            //所選之金鑰 = 月額度之重置最近者(無可用之金鑰 ⇒ null)
-            let key = best ? best.key : null
+            //所選之金鑰 = 可用者之中月額度之重置最近者(無可用之金鑰 ⇒ null)
+            let pick = goPickOf(wda, decs, hots)
+            let key = pick >= 0 ? keys[pick] : null
             if (!key) {
                 return { ok: false, quota: true, error: `OpenCode Go 用量已達 ${mx}% 或被限流, 不派` }
             }
@@ -480,7 +496,7 @@ let makeDispatch = (opt) => {
         if (!q.ok) {
             return null
         }
-        let over = subWindowsOf(cfg.kind, cfg.model, q.windows).filter((w) => w.percent !== null && w.percent >= mx)
+        let over = subWindowsOf(cfg.kind, cfg.model, q.windows, wda.agyGroupsOf).filter((w) => w.percent !== null && w.percent >= mx)
         return over.length ? { mx, over } : null
     }
     //codexSolo, codex 之條目之 cleanCodexRefs(見檔頭): node 之角色之主條目或 fallback 為 codex 者 false(並行之節點可能於同一專案根同時跑 codex), 其餘 true
@@ -591,7 +607,7 @@ let makeDispatch = (opt) => {
 //checkQuota, 起跑前之額度查詢(無人值守用; 規則 R-RUN-5、R-RUN-8): 各角色所用之訂閱其用量是否已達上限
 //  checkQuota({ agents, skillsRoot, envFile, maxPercent = 95, probe = false, probeTimeoutMs = 60000, inject }) → { ok, why, retryAt, rows: [{ role, kind, model, windows: [{ label, percent, resetAt }], blocked, note, maxPercent, retryAt, limited }] }
 //    claude  : 以 w-dispatch-ai 之 getQuotaClaude 讀本機登入態之用量(唯讀、不耗額度); 帶 scope 之視窗(某模型專屬)只在角色之 model 含該 scope 時計入
-//    opencode-go: 以 opencodeGoUsage 查各金鑰(列出之視窗 = 派工所選那把: 未達門檻且未被限流者之中月額度較早重置者, 皆達門檻 ⇒ 第一把; 見 monthlyResetOf、betterKey); 全部金鑰皆有任一視窗達上限或被限流才算擋下(有 fallback 者只記 note, 不擋 —— 派工時會自動改用 fallback; 但 probe 為 true 時見下)
+//    opencode-go: 以 opencodeGoUsage 查各金鑰(列出之視窗 = 派工所選那把: 未達門檻且未被限流者之中月額度較早重置者, 皆達門檻 ⇒ 第一把; 見 goDecisionOf、goPickOf〔排序為 w-dispatch-ai 之 orderGoKeys〕); 全部金鑰皆有任一視窗達上限或被限流才算擋下(有 fallback 者只記 note, 不擋 —— 派工時會自動改用 fallback; 但 probe 為 true 時見下)
 //    門檻: 各角色之 quotaMaxPercent(agents.<role>.quotaMaxPercent)優先, 未設取 maxPercent(非有限數取 95); 與派工時之用量守門同一個值; 大於 100 = 不以用量守門
 //    probe: true(起跑前之守門與連跑時之每輪檢查才給): 主模型之全部金鑰皆達門檻而設有 fallback 時, 實際試一次備援 ——
 //      備援為免費池之條目(provider 非 opencode-go): 以極小之提示詞、probeTimeoutMs、系統暫存夾下新建之空夾試一次; 派工套件回 errorType 'quota' 即不可用; 其他失敗(逾時、斷線)不視為不可用(守門不是另一個會卡住起跑之故障點);
@@ -610,6 +626,7 @@ let makeDispatch = (opt) => {
  * 回傳內容不含金鑰、帳號與電子郵件。
  * 輸入之檢測(R-EV-54;回傳 Promise 者 ⇒ reject 固定訊息、先於任何查詢或探測):opt、agents 非一般物件、skillsRoot 非非空字串(給 inject.wda 者除外)、agents 之 kind、fallback 與 mix 不合(同 makeDispatch)、probe 給了而不是 true / false;
  * probeTimeoutMs 為計時值(§3.7):正數且不超過 2147483647,缺或無效者用預設 60000。
+ * 載入之派工套件(含 inject.wda)缺 orderGoKeys、agyGroupsOf、splitKeys 任一函數(技能根之 w-dispatch-ai 舊於 1.0.145)⇒ reject w-dispatch-ai >= 1.0.145 is required (…)(固定訊息;先於讀金鑰檔與任何查詢,不轉為各列之 note)。
  * probe 為 true 時,主模型之全部金鑰皆達門檻而設有 fallback 者,會實際試一次備援(免費池之備援用盡即擋下);未給 probe 者不探測。
  * agents.node.mix 之各項另列一行(role 為 node.mix[i]),達門檻不擋起跑(只記 note)。
  *
@@ -620,7 +637,7 @@ let makeDispatch = (opt) => {
  * @param {Number} [opt.maxPercent=95] 輸入用量上限百分比,任一視窗達此值即視為擋下,非有限數取預設,預設95
  * @param {Boolean} [opt.probe=false] 輸入是否於主模型達門檻而有 fallback 時實際探測備援,預設 false
  * @param {Number} [opt.probeTimeoutMs=60000] 輸入每次探測之逾時毫秒數,預設 60000
- * @param {Object} [opt.inject] 輸入測試用之替身:{ wda(派工套件之替身) }
+ * @param {Object} [opt.inject] 輸入測試用之替身:{ wda(派工套件之替身;須含 orderGoKeys、agyGroupsOf、splitKeys 三函數) }
  * @returns {Promise<Object>} 回傳 Promise,resolve 為 { ok, why, retryAt, rows },retryAt 為被擋之角色達門檻之視窗全部重置之時刻(查不到或未被擋為 null),rows 每列為 { role, kind, model, windows: [{ label, percent, resetAt }], blocked, note, maxPercent, retryAt, limited(主模型之全部金鑰皆達門檻時,是否有金鑰被限流) }
  * @example
  * let q = await checkQuota({ agents, skillsRoot: './skills', envFile: './.env' })
@@ -639,8 +656,11 @@ let checkQuota = async (opt) => {
     let probeTimeoutMs = numOr(o.probeTimeoutMs, 'timerMs', 60000)
     let { envFile, maxPercent = 95 } = o
     let wda = inject.wda || createRequire(import.meta.url)(path.join(skillsRoot, 'node_modules', 'w-dispatch-ai'))
+    //派工套件之純函數須在, 否則 reject 固定訊息(先於讀金鑰檔與任何查詢; 不經下方每列之 fail-open; 見 wdaPureCheck)
+    wdaPureCheck(wda)
     let env = envFile && fs.existsSync(envFile) ? wda.readEnvFile(envFile) : {}
-    let keysOf = (name) => String(env[name] || '').split(/[,;]/).map((s) => s.trim()).filter(Boolean)
+    //keysOf, 同 makeDispatch(w-dispatch-ai 之 splitKeys)
+    let keysOf = (name) => wda.splitKeys(env[name]).keys
     //row.note 之查詢失敗文字經 errTextOf(⑨): 與 makeDispatch 同一組秘密清單
     let secrets = secretsOfWda(wda, env)
     let norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -685,7 +705,7 @@ let checkQuota = async (opt) => {
         return q.windows.filter((w) => !(w.scope && !norm(model).includes(norm(w.scope)))).map((w) => ({ label: w.label, percent: w.usedPercent, resetAt: w.resetAt || null }))
     }
     //mixUsageOf, mix 之一項之用量(只供列出; 不擋): { windows, hot, note }; 讀不到 ⇒ note 為查詢失敗(不擋)
-    //  opencode-go: 各金鑰之視窗取派工所選那把(未達門檻且未被限流者之中月額度較早重置者; monthlyResetOf、betterKey; 皆達門檻 ⇒ 最後一把), 全部金鑰皆達門檻或被限流才算 hot(同派工時之守門); 免費池與不在條目表者無視窗
+    //  opencode-go: 各金鑰之視窗取派工所選那把(未達門檻且未被限流者之中月額度較早重置者; goDecisionOf、goPickOf; 皆達門檻 ⇒ 最後一把), 全部金鑰皆達門檻或被限流才算 hot(同派工時之守門); 免費池與不在條目表者無視窗
     let mixUsageOf = async (c, mxc) => {
         let windows = []
         if (c.kind === 'codex' || c.kind === 'antigravity') {
@@ -693,7 +713,7 @@ let checkQuota = async (opt) => {
             if (!q.ok) {
                 return { windows, hot: false, note: '用量查詢失敗(不擋)' }
             }
-            windows = subWindowsOf(c.kind, c.model, q.windows)
+            windows = subWindowsOf(c.kind, c.model, q.windows, wda.agyGroupsOf)
         }
         else if (c.kind === 'claude') {
             let ws = await claudeWindowsOf(c.model)
@@ -711,21 +731,21 @@ let checkQuota = async (opt) => {
             if (keys.length === 0) {
                 return { windows, hot: false, note: '未提供金鑰' }
             }
-            //列出之視窗 = 派工所選那把之視窗(未達門檻且未被限流者之中月額度較早重置者; monthlyResetOf、betterKey; 原: 第一把未達門檻者); 皆達門檻 ⇒ 最後一把之視窗(同原)
-            let best = null
+            //列出之視窗 = 派工所選那把之視窗(未達門檻且未被限流者之中月額度較早重置者; goDecisionOf、goPickOf; 原: 第一把未達門檻者); 皆達門檻 ⇒ 最後一把之視窗(同原)
+            let decs = []
+            let hots = []
+            let wss = []
             for (let k of keys) {
                 let u = await wda.opencodeGoUsage({ key: k })
                 let ws = u && u.ok && u.usage ? Object.entries(u.usage).map(([label, w]) => ({ label, percent: w && typeof w.percent === 'number' ? w.percent : null, resetAt: (w && (w.resetsAt || w.resetAt)) || null })) : []
                 let hot = ws.some((w) => typeof w.percent === 'number' && w.percent >= mxc) || !!(u && u.limited === true)
                 windows = ws
-                if (!hot) {
-                    let ms = monthlyResetOf(u)
-                    if (betterKey(best, ms)) {
-                        best = { ms, ws }
-                    }
-                }
+                wss.push(ws)
+                hots.push(hot)
+                decs.push(hot ? null : goDecisionOf(u))
             }
-            return { windows: best ? best.ws : windows, hot: best === null, note: null }
+            let pick = goPickOf(wda, decs, hots)
+            return { windows: pick >= 0 ? wss[pick] : windows, hot: pick < 0, note: null }
         }
         return { windows, hot: windows.some((w) => typeof w.percent === 'number' && w.percent >= mxc), note: null }
     }
@@ -746,7 +766,7 @@ let checkQuota = async (opt) => {
                     row.note = '用量查詢失敗(不擋)'
                 }
                 else {
-                    row.windows = subWindowsOf(cfg.kind, cfg.model, q.windows)
+                    row.windows = subWindowsOf(cfg.kind, cfg.model, q.windows, wda.agyGroupsOf)
                     let hot = row.windows.some((w) => typeof w.percent === 'number' && w.percent >= mx)
                     if (hot && Array.isArray(cfg.fallback) && cfg.fallback.length) {
                         row.note = '用量已達起跑門檻; 派工時改用 fallback(不擋)'
@@ -782,8 +802,10 @@ let checkQuota = async (opt) => {
                     let hotAll = keys.length > 0
                     let keyRetries = []
                     let keyLimited = []
-                    //best: 派工所選之金鑰(未達門檻且未被限流者之中月額度較早重置者; monthlyResetOf、betterKey), 列出其視窗(原: 最後一把未達門檻者); 皆達門檻 ⇒ 第一把之視窗(同原)
-                    let best = null
+                    //派工所選之金鑰(未達門檻且未被限流者之中月額度較早重置者; goDecisionOf、goPickOf), 列出其視窗(原: 最後一把未達門檻者); 皆達門檻 ⇒ 第一把之視窗(同原)
+                    let decs = []
+                    let hots = []
+                    let wss = []
                     for (let k of keys) {
                         let u = await wda.opencodeGoUsage({ key: k })
                         //重置時刻之欄名為 resetsAt(派工套件之用量查詢; 舊名 resetAt 亦收)
@@ -792,12 +814,11 @@ let checkQuota = async (opt) => {
                         let overMx = ws.some((w) => typeof w.percent === 'number' && w.percent >= mx)
                         let hot = overMx || lim
                         keyLimited.push(lim)
+                        wss.push(ws)
+                        hots.push(hot)
+                        decs.push(hot ? null : goDecisionOf(u))
                         if (!hot) {
                             hotAll = false
-                            let ms = monthlyResetOf(u)
-                            if (betterKey(best, ms)) {
-                                best = { ms, ws }
-                            }
                         }
                         else {
                             //此把金鑰可用之時刻: 達門檻之視窗全部重置, 且(被限流者)限流解除(派工套件之 nextResetAt); 任一查不到 ⇒ null
@@ -815,8 +836,9 @@ let checkQuota = async (opt) => {
                         }
                     }
                     //列出所選那把(月額度之重置最近者)之視窗(有可用之金鑰時蓋過上列之取法; 皆達門檻者不經此, 仍為第一把)
-                    if (best) {
-                        row.windows = best.ws
+                    let pick = goPickOf(wda, decs, hots)
+                    if (pick >= 0) {
+                        row.windows = wss[pick]
                     }
                     if (keys.length === 0) {
                         row.note = '未提供金鑰'
@@ -901,5 +923,5 @@ let checkQuota = async (opt) => {
 }
 
 
-export { makeDispatch, checkQuota, errTextOf, makeErrText, codexFinalOf, subWindowsOf, nodeAgentDescOf, CODEX_READ_HINT }
+export { makeDispatch, checkQuota, wdaMsgOf, errTextOf, makeErrText, codexFinalOf, subWindowsOf, nodeAgentDescOf, CODEX_READ_HINT }
 export default makeDispatch

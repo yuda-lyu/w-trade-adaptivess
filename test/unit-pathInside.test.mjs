@@ -201,7 +201,9 @@ describe('路徑內外之判定一律用 wsemi isPathInside(R-PKG-13)', function
         itWin('絕對之切換: Git Bash 之 /<磁碟>/… 寫法', () => {
             let abs = fwd(path.join(VR, 'sub'))
             let bash = `/${abs[0].toLowerCase()}${abs.slice(2)}`
-            assert.equal(absOf('.', bash), path.join(VR, 'sub'), '鑑別前提: 該寫法解析為同一路徑')
+            //磁碟代號不分大小寫(absOf 之 /<磁碟>/ 寫法一律回大寫; 工作目錄以小寫代號起者 VR 為小寫)⇒ 兩側之代號統一大寫後比, 其餘逐字
+            let drv = (p) => p.replace(/^[a-z]:/, (d) => d.toUpperCase())
+            assert.equal(drv(absOf('.', bash)), drv(path.join(VR, 'sub')), '鑑別前提: 該寫法解析為同一路徑')
             assert.equal(go(`cd ${bash}`).dir, 'sub')
         })
         it('掃描接線: 切換至 ..foo/src 後以相對路徑讀取迴圈驗證之程式 ⇒ 列', () => {

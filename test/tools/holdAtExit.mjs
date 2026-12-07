@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { syncBuiltinESMExports } from 'node:module'
 import isPathInside from 'wsemi/src/isPathInside.mjs'
+import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
 
 
 //測試用之預載(node --import): 讓被測之命令列入口於結束時、釋放輪次鎖之前暫停, 供父行程於「入口仍持有鎖」之時點起第二個入口、觀察互斥(事件同步, 不以延時)
@@ -56,7 +57,11 @@ if (sig && go && lockFp && root) {
     }
     syncBuiltinESMExports()
     process.on('exit', () => {
-        fs.writeFileSync(sig, JSON.stringify({ pid: process.pid, lockAtExit: readLock(), firstWrite }), 'utf8')
+        //信號檔以「同夾暫存名再改名」寫出: 父行程只在檔出現時讀, 就地寫者可能讀到寫一半之內容(SyntaxError)
+        let r = fsWriteTextAtomic(sig, JSON.stringify({ pid: process.pid, lockAtExit: readLock(), firstWrite }))
+        if (r.error) {
+            throw new Error(`hold: signal write failed: ${r.error.message || r.error}`)
+        }
         let cell = new Int32Array(new SharedArrayBuffer(4))
         let t0 = Date.now()
         while (!fs.existsSync(go) && Date.now() - t0 < 120000) {

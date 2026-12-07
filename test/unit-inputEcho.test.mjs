@@ -5,6 +5,7 @@ import path from 'path'
 import { spawnSync } from 'child_process'
 import { decideArgsOf } from '../src/domain/armCatalog.mjs'
 import { FD_ROOT, makeTmp } from './tools/synthLedger.mjs'
+import { WDA_PURE_CJS } from './tools/wdaPure.mjs'
 
 
 //範圍外之既有輸入值回顯之改寫(排程第 611 項 ②; 跨套件規格〈輸入參數之檢測機制〉K9「不回顯輸入值」、V20; R-EV-56): 下列 5 處之訊息一律不帶輸入值(命令列之前綴、臂代號、設定檔之時間), 可帶計數與序號
@@ -31,7 +32,7 @@ describe('範圍外之既有輸入值回顯之改寫(R-EV-56 ②; K9)', function
         let sk = path.join(dir, 'skills', 'node_modules', 'w-dispatch-ai')
         fs.mkdirSync(sk, { recursive: true })
         fs.writeFileSync(path.join(sk, 'package.json'), JSON.stringify({ name: 'w-dispatch-ai', main: 'index.cjs' }), 'utf8')
-        fs.writeFileSync(path.join(sk, 'index.cjs'), 'module.exports = { providers: [], readEnvFile: () => ({}), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }) }\n', 'utf8')
+        fs.writeFileSync(path.join(sk, 'index.cjs'), 'module.exports = { ' + WDA_PURE_CJS + ' providers: [], readEnvFile: () => ({}), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }) }\n', 'utf8')
         fs.writeFileSync(path.join(dir, '.env'), '', 'utf8')
         s.dispatch = { skillsRoot: path.join(dir, 'skills'), envFile: path.join(dir, '.env') }
         fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(s, null, 1), 'utf8')

@@ -4,6 +4,7 @@ import path from 'path'
 import { makeDispatch } from '../src/arsi/dispatchers.mjs'
 import { FD_ROOT, makeTmp } from './tools/synthLedger.mjs'
 import { K1, K2, leaksOf } from './tools/errMaskKit.mjs'
+import { wdaPure } from './tools/wdaPure.mjs'
 
 
 //派工結果之 error 欄之遮罩(R-RUN-8 ⑧; 排程第 622 項 ⓪): 派工套件取 stderr 尾段為 error、只遮當次所用之金鑰;
@@ -22,6 +23,7 @@ let LOW = {
 let fakeWda = ({ tail, claudeError = null, throws = null }) => {
     let used = []
     let wda = {
+        ...wdaPure(),
         used,
         providers: [
             { id: 'ocgo:opencode-go/m', kind: 'opencode', provider: 'opencode-go', model: 'opencode-go/m', envVar: 'OPENCODE_GO_KEYS' },

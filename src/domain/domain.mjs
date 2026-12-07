@@ -20,7 +20,7 @@ import { createArsi } from '../arsi/arsi.mjs'
 import { createToolbox } from '../arsi/toolbox.mjs'
 import { agentsCheck } from '../arsi/inputs.mjs'
 import { todayTW } from '../arsi/dayTW.mjs'
-import { makeDispatch } from '../arsi/dispatchers.mjs'
+import { makeDispatch, wdaMsgOf } from '../arsi/dispatchers.mjs'
 import { createResourceMonitor } from '../arsi/resources.mjs'
 import { resolveRunConfig, stopFileOf, stopFileExists } from '../arsi/runner.mjs'
 import { maxArmsOf, refCountsOf, reverifyParOf, docLimitsOf, preflightOf, resourceCfgOf } from '../arsi/rsiNums.mjs'
@@ -3509,14 +3509,15 @@ let makeProject = (st = getSettings(), inject = {}) => {
 let stopLineOf = (stp) => `因停止檔提前結束(停止檔 ${stp.file} 存在): 本次待算 ${stp.done + stp.rest} 個成品, 已完成 ${stp.done} 個(已取者皆做完, 含失敗者)、未完成 ${stp.rest} 個(未完成者留為待補算; 刪除停止檔後重跑即續)`
 
 //makeProjectOrExit, 命令列與工具之入口用(g_rsi.mjs 與 tools/ 之 searchMap、briefPreview、armInactive、armDecide、fakeRound; 規則 R-EV-44):
-//  組裝時之設定預檢不合(invalid eval.… / invalid periods.…)與帳本夾之策略側寫檔非 JSON(PROFILE_MSG.read; R-EV-60)⇒ 印 ERROR <訊息>、離開碼 2(不印堆疊; 同 g_eval.mjs); 其他錯誤照舊拋出
+//  組裝時之設定預檢不合(invalid eval.… / invalid periods.…)、帳本夾之策略側寫檔非 JSON(PROFILE_MSG.read; R-EV-60)
+//  與派工套件舊於所需之版本(wdaMsgOf; R-RUN-18; 組裝時建派工器即拋)⇒ 印 ERROR <訊息>、離開碼 2(不印堆疊; 同 g_eval.mjs); 其他錯誤照舊拋出
 let makeProjectOrExit = (st, inject = {}) => {
     try {
         return makeProject(st, inject)
     }
     catch (err) {
         //configMsgOf: 評估與期間之設定(評估器之檔); inputMsgOf: 禁區字樣之來源(guard.forbidden、source.libraryRoot)與 rsi.rankBy、rsi.formGate、rsi.backfill 與設定檔之節(R-EV-54、R-REC-54、R-RUN-13)
-        let msg = configMsgOf(err) || inputMsgOf(err) || (err && err.message === PROFILE_MSG.read ? PROFILE_MSG.read : null)
+        let msg = configMsgOf(err) || inputMsgOf(err) || wdaMsgOf(err) || (err && err.message === PROFILE_MSG.read ? PROFILE_MSG.read : null)
         if (msg !== null) {
             console.log(`ERROR ${msg}`)
             process.exit(2)

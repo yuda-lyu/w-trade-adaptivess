@@ -8,6 +8,7 @@ import * as DOM from '../src/domain/domain.mjs'
 import { makeTexts } from '../src/domain/texts.mjs'
 import { specHash } from '../src/engineApi.mjs'
 import { makeTmp, writeSynthLedger } from './tools/synthLedger.mjs'
+import { WDA_PURE_CJS } from './tools/wdaPure.mjs'
 //具名匯出以命名空間取得(修前之複本無 FORMS / formOf 時本檔仍可載入, 各案以斷言失敗呈現)
 let { checkNodeAgentPart, checkDreamAgentPart, renderNodeMd, renderDreamMd } = REC
 let { makeProject } = DOM
@@ -240,7 +241,7 @@ describe('補記工具 tools/formSet.mjs(規則 R-REC-53)', function () {
         root = path.join(t.dir, 'proj')
         fs.mkdirSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai'), { recursive: true })
         fs.writeFileSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai', 'package.json'), JSON.stringify({ name: 'w-dispatch-ai', main: 'index.cjs' }))
-        fs.writeFileSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai', 'index.cjs'), 'module.exports = { providers: [{ id: \'oc:opencode/m-free\', kind: \'opencode\', provider: \'opencode\', model: \'opencode/m-free\' }], readEnvFile: () => ({}), opencodeGoUsage: async () => ({ ok: true, usage: {} }), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }), getQuotaClaude: async () => ({ ok: true, windows: [] }) }\n')
+        fs.writeFileSync(path.join(root, 'skills', 'node_modules', 'w-dispatch-ai', 'index.cjs'), 'module.exports = { ' + WDA_PURE_CJS + ' providers: [{ id: \'oc:opencode/m-free\', kind: \'opencode\', provider: \'opencode\', model: \'opencode/m-free\' }], readEnvFile: () => ({}), opencodeGoUsage: async () => ({ ok: true, usage: {} }), dispatchOpencode: async () => ({ ok: false, error: \'stub\' }), dispatchClaude: async () => ({ ok: false, error: \'stub\' }), getQuotaClaude: async () => ({ ok: true, windows: [] }) }\n')
         fs.mkdirSync(path.join(root, 'arms'), { recursive: true })
         fs.copyFileSync(path.join(FD_ROOT, 'arms', 'base.json'), path.join(root, 'arms', 'base.json'))
         writeSynthLedger(path.join(root, 'ledger'), { n: 40, nBars: 2400, seed: 13 })

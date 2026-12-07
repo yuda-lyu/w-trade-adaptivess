@@ -205,7 +205,9 @@ let codexCallsOf = (j, seen) => {
     }
     return typeof it.query === 'string' && it.query !== '' ? [{ tool: 'web_search', input: { query: it.query }, ...denied }] : []
 }
-//CODEX_EVENTS, codex 之事件流之事件型別(同 w-dispatch-ai 之 parseCodexEvents.mjs 之 KNOWN_TYPES): 段內有任一者即視為「解析得了」之 codex 紀錄
+//CODEX_EVENTS, codex 之事件流之事件型別: 段內有任一者即視為「解析得了」之 codex 紀錄
+//  來源: 與 w-dispatch-ai 之 src/parseCodexEvents.mjs 之 KNOWN_TYPES 相同(8 個, 順序亦同; 1.0.145 核對; 該常數未匯出);
+//  稽核層(本檔)不載入派工套件(稽核與重掃須在無技能根時亦可跑), 故保留一份(Gitea #320 盤點第 10 列之裁定); 派工套件之型別有增減時須同步
 let CODEX_EVENTS = ['thread.started', 'turn.started', 'turn.completed', 'turn.failed', 'item.started', 'item.updated', 'item.completed', 'error']
 //UNTRACED_HEAD(「操作稽核未涵蓋」之問題之開頭; scanTrace 所列, 領域層之重掃與 tools/scanCheck.mjs 據此辨識為掃描之項)定義於 arsi/agentLog.mjs(一頁摘要亦用), 自此轉出
 

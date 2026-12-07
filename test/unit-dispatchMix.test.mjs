@@ -13,6 +13,7 @@ import { peekRound } from '../src/engineApi.mjs'
 import { scanTrace, deniedHalt, unwrapShellOf, UNTRACED_HEAD } from '../src/domain/verify.mjs'
 import { makeTmp, FD_ROOT } from './tools/synthLedger.mjs'
 import { makeSynthProject, runEntry } from './tools/synthProject.mjs'
+import { wdaPure } from './tools/wdaPure.mjs'
 
 
 //節點之混用(agents.node.mix)與新 kind(codex、antigravity)之派工器(README〈節點之混用〉; dispatchers.mjs 檔頭):
@@ -56,6 +57,8 @@ let fakeWda = (o = {}) => {
         return { ok: true, windows: typeof win === 'function' ? win(n[kind]) : (win || []) }
     }
     let wda = {
+        //三個純函數(orderGoKeys、agyGroupsOf、splitKeys)取開發相依之真實 w-dispatch-ai(test/tools/wdaPure.mjs; 派工器於起首核對之)
+        ...wdaPure(),
         providers: [
             { id: 'ocgo:opencode-go/main', kind: 'opencode', provider: 'opencode-go', model: 'opencode-go/main', envVar: 'OPENCODE_GO_KEYS' },
             { id: 'oc:opencode/free', kind: 'opencode', provider: 'opencode', model: 'opencode/free' },
@@ -392,8 +395,8 @@ describe('節點之混用:mix 條目之額度守門(Q1)', function () {
         assert.strictEqual((await go(k2, { node: nodeOf([{ kind: 'antigravity', model: 'gemini-4-argon-high' }]) })).agent.kind, 'opencode', '新版 Argon 併入 Gemini Models')
         let m = fakeWda({ agyWin: [W('7天(Other)', 99, { scope: 'Other' })] })
         assert.strictEqual((await go(m, { node: nodeOf([{ kind: 'antigravity', model: 'mystery-1' }]) })).agent.kind, 'opencode', '對不到群組 ⇒ 全部視窗')
-        //純函數: 適用之視窗(同一組判定)
-        assert.deepEqual(subWindowsOf('antigravity', 'gemini-4-neon-high', wins).map((w) => w.label), ['5小時(Gemini Models)'])
+        //純函數: 適用之視窗(同一組判定; antigravity 之群組候選由第 4 引數給〔派工器傳 w-dispatch-ai 之 agyGroupsOf〕, codex 不用)
+        assert.deepEqual(subWindowsOf('antigravity', 'gemini-4-neon-high', wins, wdaPure().agyGroupsOf).map((w) => w.label), ['5小時(Gemini Models)'])
         assert.deepEqual(subWindowsOf('codex', 'gpt-6.2-sol', [W('a', 1), W('b', 2, { scope: 'luna' }), W('c', 3, { scope: 'sol' })]).map((w) => [w.label, w.percent]), [['a', 1], ['c', 3]])
     })
 
@@ -1174,7 +1177,9 @@ describe('節點之混用:預設值、群組對應、快取邊界、結果形狀
             null, 5, 'x', [],
             { label: 'L4', scope: 'GEMINI MODELS', usedPercent: Infinity, resetAt: '2026-04-01T00:00:00.000Z' },
         ]
-        assert.deepEqual(subWindowsOf('antigravity', 'gemini-4-neon-high', ws), [
+        //G, antigravity 之群組候選(第 4 引數; 派工器傳 w-dispatch-ai 之 agyGroupsOf, 此取開發相依之真實函數)
+        let G = wdaPure().agyGroupsOf
+        assert.deepEqual(subWindowsOf('antigravity', 'gemini-4-neon-high', ws, G), [
             { label: 'Gemini Models', percent: 5, resetAt: null },
             { label: 'x 5小時(gemini models)', percent: null, resetAt: null },
             { label: 'L4', percent: null, resetAt: '2026-04-01T00:00:00.000Z' },
@@ -1187,10 +1192,10 @@ describe('節點之混用:預設值、群組對應、快取邊界、結果形狀
             { label: 'n', percent: 2, resetAt: null },
         ])
         for (let bad of [undefined, null, {}, 'x', 5]) {
-            assert.deepEqual([subWindowsOf('codex', 'm', bad), subWindowsOf('antigravity', 'gemini-x', bad)], [[], []], JSON.stringify(bad))
+            assert.deepEqual([subWindowsOf('codex', 'm', bad), subWindowsOf('antigravity', 'gemini-x', bad, G)], [[], []], JSON.stringify(bad))
         }
         let own = [W('a', 1, { scope: 'Claude and GPT models' }), W('b', 2, { scope: 'Gemini Models' })]
-        let labels = (m) => subWindowsOf('antigravity', m, own).map((w) => w.label)
+        let labels = (m) => subWindowsOf('antigravity', m, own, G).map((w) => w.label)
         assert.deepEqual([labels('gpt-oss-120b'), labels('claude-opus-5-5-high'), labels('Claude-x')], [['a'], ['a'], ['a']])
         assert.deepEqual([labels('xgemini-1'), labels(null), labels(undefined), labels('mystery')], [['a', 'b'], ['a', 'b'], ['a', 'b'], ['a', 'b']], '對不到群組(含非字串之 model、未錨定於字首者) ⇒ 全部')
         let cx = [{ label: 'a', usedPercent: 1 }, { label: 'b', scope: 'x', usedPercent: 2 }]

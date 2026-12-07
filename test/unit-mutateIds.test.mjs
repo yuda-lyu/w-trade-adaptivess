@@ -78,5 +78,71 @@ describe('變異工具之編號唯一(規則 R-PKG-9)', function () {
                 assert(!r.stdout.includes('編號重複'), r.stdout)
             })
         }
+
+        //③ mutateBar.mjs --files(規則 R-PKG-9): 只跑錨點在所列檔之變異; 缺值、檔不存在、篩後 0 項一律離開碼 2(不靜默跑全部、亦不靜默跑 0 項); 未給者不變
+        let mkFilesRoot = (name) => {
+            let r = mkRoot(name, 'mutateBar.mjs', false)
+            fs.writeFileSync(path.join(r.root, 'README.md'), 'x', 'utf8')
+            for (let f of ['src/eval/barGrid.mjs', 'src/cfg.mjs']) {
+                fs.mkdirSync(path.dirname(path.join(r.root, f)), { recursive: true })
+                fs.copyFileSync(path.join(FD_ROOT, f), path.join(r.root, f))
+            }
+            fs.writeFileSync(path.join(r.root, 'src', 'bare.mjs'), '', 'utf8')
+            return r
+        }
+        let listOf = (r, args) => {
+            let x = run(r, 'mutateBar.mjs', ['--list', ...args])
+            return { status: x.status, out: x.stdout, err: x.stderr, rows: x.stdout.split(/\r?\n/).filter((l) => /^\S+ (?:src|test|contract|arms|examples)\/\S+$/.test(l)) }
+        }
+
+        it('mutateBar --list --files: 只列錨點在所列檔者(反斜線與開頭之 ./ 容許); 未給 --files 者列全部', () => {
+            let r = mkFilesRoot('files_list')
+            let all = listOf(r, [])
+            assert.equal(all.status, 0)
+            assert.equal(all.rows.length, r.ids.length, '未給 --files: 全部之項')
+            let ofFile = (f) => all.rows.filter((l) => l.endsWith(` ${f}`))
+            let bar = ofFile('src/eval/barGrid.mjs')
+            let cfg = ofFile('src/cfg.mjs')
+            assert(bar.length > 0 && cfg.length > 0 && bar.length + cfg.length < all.rows.length, '鑑別前提: 兩檔各有變異且非全部')
+            let one = listOf(r, ['--files', 'src/eval/barGrid.mjs'])
+            assert.deepEqual([one.status, one.rows], [0, bar])
+            let two = listOf(r, ['--files', '.\\src\\eval\\barGrid.mjs,./src/cfg.mjs'])
+            assert.deepEqual([two.status, two.rows], [0, all.rows.filter((l) => bar.includes(l) || cfg.includes(l))])
+            //所列之檔中無變異者另列, 其餘照列
+            let mixed = listOf(r, ['--files', 'src/bare.mjs,src/eval/barGrid.mjs'])
+            assert.deepEqual([mixed.status, mixed.rows], [0, bar])
+            assert(mixed.err.includes('所列之檔中無變異者: src/bare.mjs'), mixed.err)
+        })
+
+        it('mutateBar --files: 缺值、等號寫法、重複給、檔不存在、篩後 0 項 ⇒ 離開碼 2、不列不跑', () => {
+            let r = mkFilesRoot('files_bad')
+            for (let [args, msg] of [
+                [['--files'], '--files 之用法'],
+                [['--files', '--check'], '--files 之用法'],
+                [['--files', ','], '--files 之用法'],
+                [['--files=src/cfg.mjs'], '--files 之用法'],
+                [['--files', 'src/cfg.mjs', '--files', 'src/eval/barGrid.mjs'], '--files 之用法'],
+                [['--files', 'src/cfg.mjs,src/none.mjs'], '--files 所列之檔不存在: src/none.mjs'],
+                [['--files', 'src/bare.mjs'], '--files: 篩選後無任何變異'],
+            ]) {
+                let x = listOf(r, args)
+                assert.deepEqual([x.status, x.rows], [2, []], `${args.join(' ')}: ${x.out.slice(0, 200)} ${x.err.slice(0, 200)}`)
+                assert(x.out.includes(msg), `${args.join(' ')}: ${x.out.slice(0, 200)}`)
+            }
+        })
+
+        it('mutateBar --files: 執行(此處以 --check)只跑所列檔之變異, 與 --only 取交集', () => {
+            let r = mkFilesRoot('files_run')
+            let bar = listOf(r, ['--files', 'src/eval/barGrid.mjs']).rows.map((l) => l.split(' ')[0])
+            let ranOf = (x) => x.stdout.split(/\r?\n/).map((l) => /^\s*\d+ (\S+) (?:anchor-ok|ANCHOR-ERROR)/.exec(l)).filter(Boolean).map((m) => m[1])
+            let a = run(r, 'mutateBar.mjs', ['--check', '--files', 'src/eval/barGrid.mjs'])
+            //離開碼一併核: 只比跑過之編號時, 執行中途崩潰(取到未複製之檔)而前段恰為所列檔之變異者仍會通過
+            assert.deepEqual([a.status, ranOf(a)], [0, bar], `${a.stdout.slice(0, 300)} ${a.stderr.slice(0, 300)}`)
+            let other = listOf(r, ['--files', 'src/cfg.mjs']).rows[0].split(' ')[0]
+            let b = run(r, 'mutateBar.mjs', ['--check', '--files', 'src/eval/barGrid.mjs', '--only', `${bar[0]},${other}`])
+            assert.deepEqual([b.status, ranOf(b)], [0, [bar[0]]], b.stdout.slice(0, 300))
+            let c = run(r, 'mutateBar.mjs', ['--check', '--files', 'src/eval/barGrid.mjs', '--only', other])
+            assert.deepEqual([c.status, ranOf(c)], [2, []], c.stdout.slice(0, 300))
+        })
     })
 })
