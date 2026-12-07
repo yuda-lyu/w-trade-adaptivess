@@ -6,6 +6,7 @@ import { writeFileAtomic, sha } from '../engineProtocol.mjs'
 import { getSettings, readJson, writeJson, FD_ROOT, inputMsgOf } from '../cfg.mjs'
 import { scoreOf } from '../eval/score.mjs'
 import { normUnit } from '../eval/unit.mjs'
+import { profileKeyOf, PROFILE_MSG } from '../eval/profile.mjs'
 import { checkEvalSettings, configMsgOf } from '../eval/barGrid.mjs'
 import { evalRunNumOf, cfgNumOf, evalScoreOf } from '../eval/cfgNum.mjs'
 import { createFileRecords, roundName, IMPROVE_KINDS, IMPROVE_LABELS, DIR_VERDICTS, DIR_LABELS, TASK_TYPES, EXPAND_DECISIONS, EXPAND_LABELS, OVERVIEW_LABELS, ARM_KINDS, ARM_LABELS, CLAIM_VERDICTS, FORMS, formLabelOf, armKeyOf } from '../arsi/records.mjs'
@@ -344,7 +345,10 @@ let makeProject = (st = getSettings(), inject = {}) => {
             uIniOfMeta = null
         }
     }
-    let envKey = `${ledgerMeta.key}|eval${EVAL_VERSION}${uIniOfMeta === null ? '' : `|uIni${uIniOfMeta}`}`
+    //策略之側寫(規則 R-EV-60): 評估帳本夾有 profile.json 者另併入其 key(ctx.meta.profile / groups 改變 ⇒ 用到它之成品之結果可能改變 ⇒ 不同之評估環境); 無檔者逐位不變
+    //  有檔而讀不到或非 JSON 者拋 invalid profile.json: must be readable JSON …(組裝即停; 不靜默當成無側寫)
+    let profKeyOfLedger = profileKeyOf(st.eval.ledgerDir)
+    let envKey = `${ledgerMeta.key}|eval${EVAL_VERSION}${uIniOfMeta === null ? '' : `|uIni${uIniOfMeta}`}${profKeyOfLedger === null ? '' : `|prof${profKeyOfLedger}`}`
     let idOf = (spec) => nodeIdOf(spec, envKey)
     let normArms = (arr) => [...new Set(arr)].sort()
     let maxArms = maxArmsOf(st.rsi)
@@ -3505,14 +3509,14 @@ let makeProject = (st = getSettings(), inject = {}) => {
 let stopLineOf = (stp) => `因停止檔提前結束(停止檔 ${stp.file} 存在): 本次待算 ${stp.done + stp.rest} 個成品, 已完成 ${stp.done} 個(已取者皆做完, 含失敗者)、未完成 ${stp.rest} 個(未完成者留為待補算; 刪除停止檔後重跑即續)`
 
 //makeProjectOrExit, 命令列與工具之入口用(g_rsi.mjs 與 tools/ 之 searchMap、briefPreview、armInactive、armDecide、fakeRound; 規則 R-EV-44):
-//  組裝時之設定預檢不合(invalid eval.… / invalid periods.…)⇒ 印 ERROR <訊息>、離開碼 2(不印堆疊; 同 g_eval.mjs); 其他錯誤照舊拋出
+//  組裝時之設定預檢不合(invalid eval.… / invalid periods.…)與帳本夾之策略側寫檔非 JSON(PROFILE_MSG.read; R-EV-60)⇒ 印 ERROR <訊息>、離開碼 2(不印堆疊; 同 g_eval.mjs); 其他錯誤照舊拋出
 let makeProjectOrExit = (st, inject = {}) => {
     try {
         return makeProject(st, inject)
     }
     catch (err) {
         //configMsgOf: 評估與期間之設定(評估器之檔); inputMsgOf: 禁區字樣之來源(guard.forbidden、source.libraryRoot)與 rsi.rankBy、rsi.formGate、rsi.backfill 與設定檔之節(R-EV-54、R-REC-54、R-RUN-13)
-        let msg = configMsgOf(err) || inputMsgOf(err)
+        let msg = configMsgOf(err) || inputMsgOf(err) || (err && err.message === PROFILE_MSG.read ? PROFILE_MSG.read : null)
         if (msg !== null) {
             console.log(`ERROR ${msg}`)
             process.exit(2)

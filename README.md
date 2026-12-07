@@ -8,8 +8,92 @@ A framework for searching adaptive strategy-picking policies over a quantitative
 [![npm download](https://img.shields.io/npm/dm/w-trade-adaptivess.svg)](https://npmjs.org/package/w-trade-adaptivess)
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-trade-adaptivess.svg)](https://www.jsdelivr.com/package/npm/w-trade-adaptivess)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-trade-adaptivess/global.html).
+## 定位
+以代理迴圈探尋策略挑選政策之框架,含無前視評估器
+
+## 何時用 / 不適用
+- 適用:對已建好之策略庫(例如以 w-trade-strategy 建置者),以無前視方式評估一個挑選模組(等效年化、新鮮度、虛無對照、損益歸因)
+- 適用:只用評估器:把策略庫轉成訂單帳本(`buildLedger`;庫根須含 `ohlc`、`param`、`strategies`),比較自己寫的挑選函數
+- 適用:以代理迴圈讓 agent 撰寫挑選模組、迴圈重跑驗證,並由「做夢」彙整節點與定下一輪方向(須先以 `initProject` 接入專案,並備派工套件〔見下方依賴說明〕、已登入或有金鑰之 AI CLI、網路與額度)
+- 適用:要讓挑選政策依各策略之行為分群時:以 `node g_build.mjs --profile`(或 `buildProfile`)建側寫與行為群(活躍度、進場時之市況、進場日相近之群),挑選模組讀 `ctx.meta.profile`、`ctx.meta.groups`,擴充診斷以 `api.replaceNull({ groupBy })` 依型別分組做虛無對照,群內匯集之輔助為 `shrinkMean`、`poolByGroup`、`familyScore`
+- 不適用:策略庫之建置請用 w-trade-strategy;單一策略之回測請用 w-trade-backtest;單一策略之參數求解請用 w-trade-solve
+- 不適用:與策略庫無關之通用分群、降維請用 w-cluster,通用之統計函數(收縮平均、分位、位階等)請用 w-statistic
+- 不適用:實盤下單;與交易無關之遞迴自我改進搜尋請直接用 w-recursi(呼叫 AI CLI 另用 w-dispatch-ai)
+
+## API 一覽
+<!-- wpt:api:start files=WTradeAdaptivess.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WTradeAdaptivess.makeProject | [st], [inject], [inject.dispatch], [inject.catalogFile], [inject.run], [inject.runEval], [inject.clock], [inject.backfill], [inject.evalHints] | 組裝專案領域(臂目錄、節點任務、驗證、做夢、看板、回測期旗標與引擎),回傳專案物件 |
+| WTradeAdaptivess.initProject | [opt], [opt.root], [opt.dry], [opt.force], [opt.barHours] | 把本套件接到一個專案根: 建立或更新進入檔與參考檔(安裝或升版後執行一次) |
+| WTradeAdaptivess.getSettings |  | 讀取專案根之 settings.json, 並把路徑欄(eval.ledgerDir、rsi.root、records.*)轉為絕對路徑 |
+| WTradeAdaptivess.P | a | 組出專案根下之絕對路徑(已為絕對路徑之片段則原樣採用) |
+| WTradeAdaptivess.argOf | key, [def] | 讀取命令列 --key value 參數; 值符合數字格式者自動轉為數值, 只有旗標無值時回傳 true |
+| WTradeAdaptivess.readJson | fp, [def] | 讀取 JSON 檔; 檔案不存在或解析失敗時回傳預設值 |
+| WTradeAdaptivess.writeJson | fp, obj | 寫出 JSON 檔(縮排 2 空白, UTF-8), 上層資料夾不存在時自動建立 |
+| WTradeAdaptivess.buildLedger | opt, opt.libraryRoot, opt.keyOhlc, opt.endTime, [opt.startTime], opt.outDir, [opt.barHours], [opt.limit], [opt.seriesDir], [opt.unit], [opt.seriesOffGridMax], [opt.log] | 建置訂單帳本: 把策略庫每隻策略於 [數據起點, endTime) 之逐張訂單一次算出並存成緊湊二進位 |
+| WTradeAdaptivess.loadLedger | dir | 載入訂單帳本資料夾(由 buildLedger 產出之 meta.json 與二進位欄), 並建立依出場棒排序之已結單欄 |
+| WTradeAdaptivess.loadIds | dir | 讀取帳本資料夾內之 ids.json, 取得策略序號對應之策略檔名陣列 |
+| WTradeAdaptivess.memberLedger | L, salt, half | 成員重抽之半庫帳本: 把策略庫依各策略之同分次鍵之基底(tieBaseOf)與鹽之雜湊切成兩半, 回傳只含其中一半、且重新編號之帳本物件(不改動傳入之帳本; 規則 R-EV-40) |
+| WTradeAdaptivess.makeEvaluator | L, [cfg], [cfg.warmupDays], [cfg.cadenceDays], [cfg.tieSalt], [cfg.fitEnd], [cfg.phases], [cfg.horizons], [cfg.geoTp], [cfg.geoSl], [cfg.nullDraws], [cfg.actBins], [cfg.sideActHalf], [cfg.seed] | 以訂單帳本建立快速評估器 |
+| WTradeAdaptivess.ntStaticOf | L, trainEndBar, [fromBar] | 逐策略之訓練期進場數: 進場棒 &lt; trainEndBar 之訂單數(帳本之逐單欄依進場棒升冪, 以二分搜尋取得; 自帳本起點起算, 不另依設定之訓練期起點扣除其前之進場 —— 同命令列原有之算法) |
+| WTradeAdaptivess.isCapitalError | err | 是否為評估器之研究用本金之檢查所拋之錯誤(規則 R-EV-43): 帳本帶基礎單位時, 操作績效之最大同時持倉名義超過研究用本金(L.unit.uIni)即拋此錯誤(另帶 phase、peakNotional、uIni) |
+| WTradeAdaptivess.normUnit | u, [where] | 檢查並正規化基礎單位之設定: 未給(undefined / null)回 null(不啟用); 給了而不合即拋錯(不靜默當成未給) |
+| WTradeAdaptivess.sameUnit | a, b | 兩份基礎單位之設定是否相同(皆未給, 或交易規則之三個數值、緩衝與研究用本金皆相同; asOf / source 不比) |
+| WTradeAdaptivess.lowerBound | arr, lo, hi, v | 於已升冪排序之陣列 arr 的 [lo, hi) 區間內做二分搜尋, 回傳第一個「值 >= v」之位置 |
+| WTradeAdaptivess.mulberry32 | seed | 以種子建立可重現之偽亂數產生器(mulberry32) |
+| WTradeAdaptivess.loadPick | fp | 載入挑選模組: 先以 scanPick 靜態檢查, 通過後動態匯入, 並驗證預設匯出為函數 |
+| WTradeAdaptivess.scanPick | src | 對挑選模組原始碼做靜態檢查(先去註解, 再比對禁用字樣, 並要求有 export default) |
+| WTradeAdaptivess.scanSnippet | src | 對可貼入挑選模組之函式片段做靜態檢查(與 scanPick 同一組禁用字樣, 但不要求 export default) |
+| WTradeAdaptivess.stripComments | src | 去除原始碼中之區塊註解與行註解(以空白取代), 供字樣層級之靜態檢查用 |
+| WTradeAdaptivess.scoreOf | raw, opt, opt.limits, opt.score, [opt.layer], [opt.evidence], [opt.nPh] | 判讀評估器之原料, 算出分數 S、階梯 ladder、旗標 flags 與格 cell |
+| WTradeAdaptivess.buildProfile | arg | 建評估帳本之側寫檔(&lt;ledgerDir>/profile.json;規則 R-EV-60):讀帳本與暖機之 K 線,只用各策略之設計段之單計算(computeProfile),寫出前以 normProfile 自驗,再以同夾之暫存名改名寫出 |
+| WTradeAdaptivess.loadProfile | dir, L | 讀帳本夾內之側寫檔(profile.json)並核對其屬於該帳本;無此檔回 null(評估器之行為與未加入本功能時相同) |
+| WTradeAdaptivess.shrinkMean | sum, cnt, [opt], [opt.c] | 逐策略之收縮平均:sum[i] ÷ (cnt[i] + c)(分母為 0 者 0;計算 = w-statistic 之 shrinkMean) |
+| WTradeAdaptivess.poolByGroup | sum, cnt, labels, K, [opt], [opt.c] | 依群匯集之收縮平均:群 g 之分數 = 群內各策略之 sum 之合計 ÷ (cnt 之合計 + c),給該群之每個成員;群號為負者(未分群)為 NaN(計算 = w-statistic 之 poolByGroup;群內之合計為補償式加總) |
+| WTradeAdaptivess.familyScore | sum, cnt, keyOff, keyIdx, [opt], [opt.c] | 依因子名匯集之收縮平均(因子家族):對每個因子名 f,F_f = 含 f 之策略之 sum 之合計 ÷ (cnt 之合計 + c);策略之分數 = 其各因子名(去重)之 F_f 之平均;無因子者為 NaN |
+| WTradeAdaptivess.createArsi | opt, opt.records, opt.dispatch, opt.verify, opt.texts, [opt.hooks], opt.workDir, [opt.artifactFiles], [opt.gate], [opt.toolbox], [opt.log] | 建立代理式 rsi 之通用流程件(節點執行、做夢審計、處置套用);一律依賴注入,不含領域用語 |
+| WTradeAdaptivess.createFileRecords | opt, opt.nodeDir, opt.dreamDir, [opt.trashDir] | 建立預設之檔案儲存(每份文件一個 JSON 正本加一個由正本渲染之 Markdown) |
+| WTradeAdaptivess.createToolbox | opt, opt.dir, [opt.indexFile], [opt.indexSeed], [opt.exts], [opt.maxFileBytes], [opt.maxFiles], [opt.checkFile], [opt.checkIndex], [opt.codeOf], [opt.baselineFile] | 建立共用工具區(一個資料夾加一份索引;做夢前留快照、做夢後機械檢查並逐檔還原不合者) |
+| WTradeAdaptivess.makeDispatch | opt, opt.agents, opt.skillsRoot, [opt.envFile], [opt.cwd], [opt.maxPercent], [opt.inject] | 建立派工函數(以 w-dispatch-ai 呼叫各家 CLI;模型由 agents.&lt;role> 指定,可含 fallback 鏈;節點另可設 mix 而使一輪內前幾個節點改用他家) |
+| WTradeAdaptivess.checkQuota | opt, opt.agents, opt.skillsRoot, [opt.envFile], [opt.maxPercent], [opt.probe], [opt.probeTimeoutMs], [opt.inject] | 起跑前查詢各角色所用訂閱之額度(唯讀;查詢本身失敗不擋,僅記 note) |
+| WTradeAdaptivess.createResourceMonitor | [opt], [opt.cpuMax], [opt.ramUsedMaxGB], [opt.cpuStart], [opt.ramStartGB], [opt.sampleSec], [opt.pollSec], [opt.maxWaitSec], [opt.jitter], [opt.read], [opt.log], [opt.sleep], [opt.rand], [opt.onTrace] | 建立資源監看與資源閘(依 CPU 與記憶體上限決定何時可再起一項工作) |
+| WTradeAdaptivess.runRounds | opt, [opt.rounds], opt.runRound, [opt.shouldStop], [opt.onRoundDone], [opt.log] | 多輪執行之通用驅動:連跑數輪,每輪前詢問是否停止、每輪後回調,結果 halt 非空即於該輪後停止 |
+| WTradeAdaptivess.resolveRunConfig | [cfg], [cli] | 解析每輪節點數、同時節點數與每次執行輪數(命令列優先於設定檔,皆須為正整數〔數字字串轉為數值〕,否則用預設;cfg、cli 為 null 或非物件者視為未給) |
+| WTradeAdaptivess.acquireRunLock | fpLock, [opt], [opt.staleMs], [opt.isSameProgram], [opt.pid] | 取得單一執行之鎖(以獨占建立鎖檔,同一狀態根同時只允許一次執行) |
+| WTradeAdaptivess.peekRunLock | fpLock, [opt], [opt.staleMs], [opt.isSameProgram] | 只看不動:鎖檔所記之執行是否仍在進行 |
+| WTradeAdaptivess.appendEvent | fpEvents, obj | 於事件檔追加一列 JSON(自動帶 at 時間戳;寫入失敗不拋錯;fpEvents 非非空字串或 obj 非一般物件者回 false、不寫任何檔) |
+| WTradeAdaptivess.readEvents | fpEvents | 讀事件檔(無檔、壞列與非一般物件之列〔null、數字、字串、陣列〕略過;fpEvents 非非空字串者同步拋 invalid fpEvents: must be a non-empty string) |
+| WTradeAdaptivess.trailingFailures | events | 計算事件檔末尾連續失敗之輪數 |
+| WTradeAdaptivess.checkArmProposals | xs, where | 檢核臂目錄之提案(armProposals) |
+| WTradeAdaptivess.checkNodeAgentPart | a | 檢核 agent 交付之節點文件部分(plan、code、results、conclusion) |
+| WTradeAdaptivess.checkDreamAgentPart | a, [scope] | 檢核做夢 agent 交付之做夢文件部分(audits、synthesis、guidance、docsUpdated 等) |
+| WTradeAdaptivess.tallyDream | d | 統計做夢文件之改進項、前次方向判定、擴建處置與臂提案之筆數(逐輪比較用) |
+| WTradeAdaptivess.renderNodeMd | d | 由節點文件正本渲染為 Markdown 文字(格式統一,不接受手改) |
+| WTradeAdaptivess.renderDreamMd | d | 由做夢文件正本渲染為 Markdown 文字(格式統一,不接受手改) |
+| WTradeAdaptivess.roundName | r | 輪次轉檔名用之名稱(r 加三位數補零) |
+| WTradeAdaptivess.makeTexts | opt, opt.st, opt.FD_ROOT, [opt.nStrategies] | 建立本專案之任務書文字產生器(節點與做夢),供通用流程件 src/arsi/arsi.mjs 使用;文內路徑皆為相對專案根 |
+| WTradeAdaptivess.makeVerify | opt, opt.st, opt.FD_ROOT, opt.layerOfSpec, [opt.refsOf] | 建立節點之迴圈驗證函數(重跑完整評估、掃操作紀錄、必要時重放回測期旗標);驗證時會起子行程,不宜於文件範例中實跑 |
+| WTradeAdaptivess.scanTrace | opt, opt.workDir, [opt.attempt], [opt.logFile], opt.privateRoot, [opt.root], [opt.writeRoots], [opt.workRoot], [opt.allowWork], [opt.fileHits], [opt.nodeRules], [opt.planRule], [opt.stateRoot] | 掃 agent 之工具呼叫輸入(指令、檔案路徑,不掃工具輸出)與其所寫之程式檔,找出觸及禁區、寫到允許範圍外、存取其他節點工作夾等問題(詳見檔內上方說明) |
+| WTradeAdaptivess.forbiddenPats | privateRoot, [nodeRules] | 取得禁區字樣清單(回測工具、迴圈專用環境變數、私有根、帳本檔、data 夾、專案另加者、舊制備份;nodeRules 時另加回測期重放與迴圈驗證之程式) |
+| WTradeAdaptivess.setGuardExtra | items | 設定專案另加之禁區字樣(模組層狀態,供 forbiddenPats 使用);未給(undefined 或 null)= 清空;給了而無效(非陣列、項非一般物件、無非空 label、pattern 非 RegExp 或非空字串、非法之正規式)⇒ 拋 invalid items[i]: must be …(固定訊息、不帶輸入值;模組層狀態不變) |
+| WTradeAdaptivess.guardExtraOf | st | 由設定導出專案另加之禁區項:策略庫位於專案夾之外時,其所在之資料夾名列為「策略庫專案」;另加 settings.guard.forbidden |
+| WTradeAdaptivess.extSurfaceOf | m | 取出擴充診斷自帶之看板值與迴圈提示(來自 metrics.ext 各診斷之 board、boardLabel、flag、notContent、subset;字串去除直線與換行) |
+| WTradeAdaptivess.summaryOf | m, trainScore | 取得節點文件之重點數字(與 agent 自報 results.claimed 同鍵者逐項比對;皆為回測期之數字) |
+| WTradeAdaptivess.notesOf | m, [seedS], [train], [replays], [half], [sideFlow] | 產生節點文件之補充說明列(領域指標;皆為回測期之數字) |
+| WTradeAdaptivess.buildPickStore | st | 產生或更新共同儲存「自適應挑選策略」區(&lt;rsi.root>/picks/;會寫入 pick.mjs 複本、info.json、index.json、INDEX.md、README.md) |
+| WTradeAdaptivess.infoOf | d, [opt], [opt.meta], [opt.fam], [opt.ho], [opt.postfit], [opt.member], [opt.cross], [opt.rel], [opt.storeRel] | 由一個節點文件取得該策略之全部欄位(純函數) |
+| WTradeAdaptivess.mkArm | opt, opt.id, [opt.n], opt.title, [opt.desc], [opt.selectable], [opt.grid] | 建立目錄內一個臂之標準形(狀態恆為 proposed;可選者落成為算子 add:&lt;id> 加載體 &lt;id>,不可選者為 manual) |
+| WTradeAdaptivess.proposalOf | p | 將節點或做夢之一筆提案正規化為引擎之提案形(純函數) |
+| WTradeAdaptivess.decideArgsOf | p, [o], [o.accept], [o.why], [o.by], [o.name], [o.layer], [o.armId], [o.title], [o.desc], [o.selectable], [o.noGrid], [o.catalog] | 將主控之審定命令列參數轉為引擎 rsi.governance.decide(id, args) 之參數(純函數) |
+| WTradeAdaptivess.makeToolboxRules | opt, opt.privateRoot | 建立共用工具區之專案規則(逐檔內容檢查、索引格式與初始內容) |
+| WTradeAdaptivess.archiveExperience | opt, opt.fp, [opt.maxBytes], [opt.keepBytes], [opt.keepSections], [opt.date] | 經驗檔逾上限時,把較舊之節原文搬到同資料夾之 &lt;名>_&lt;年月日>.md,主檔留索引(會寫檔) |
+| WTradeAdaptivess.archiveFeedback | opt, opt.fp, [opt.maxBytes], [opt.keepRows], [opt.date] | 回饋檔逾上限時,保留最後若干列,其餘列原文搬到同資料夾之 &lt;名>_&lt;年月日>.md(會寫檔) |
+| WTradeAdaptivess.backtestCfg | st | 由設定取得回測期旗標之設定(settings.backtest;未設之欄用預設);數值之欄(minLadder、replicas、nullDraws、timeoutSec)給了而無效者拋 invalid backtest.&lt;鍵>: must be … |
+| WTradeAdaptivess.outwardNoteOf | opt, opt.nOut, opt.nDirs, opt.nUntried, opt.nChecked, [opt.saturated] | 產生輪末摘要「配比」一列之附註(純函數) |
+
+<!-- wpt:api:end -->
 
 ## Installation
 
@@ -20,6 +104,28 @@ npm i w-trade-adaptivess
 依賴:`w-recursi`(遞迴搜尋引擎)、`w-trade-backtest`(建訂單帳本時之官方回測)、`wsemi`(共用函數;派工之錯誤輸出留存時之遮罩).原始碼為 ES module,**請以 ESM 深層路徑取用**(`w-trade-adaptivess/src/WTradeAdaptivess.mjs`;套件不設 `exports`).派發 agent 之套件 `w-dispatch-ai` 不列為依賴,由設定之 `dispatch.skillsRoot` 指到其所在處(或以 `inject.dispatch` 換成自己的派工方式;見 §7).
 
 `package.json` 之 `main` 依自有套件之慣例指向打包檔 `dist/w-trade-adaptivess.umd.js`(只含聚合入口;命令列程式與工具不在其內).打包檔內定位套件自己之檔者(任務書所寫之「迴圈驗證之程式夾」與「不得改」之程式夾〔`makeTexts`〕、評估器原始碼之夾〔指紋〕、`initProject` 之套件夾)一律「往上找本套件之 `package.json`」(`src/domain/pkgRoot.mjs`;R-PKG-11):原始檔與打包檔(`dist/`)皆得同一個套件根,經打包檔與經 ESM 深層路徑載入者之任務書與 `initProject --dry` 之結果逐位相同(`unit-pkgRoot` 以真實建置驗證;1.0.46 前以 `import.meta.url` 之檔案位置推導,於打包檔內得 `dist/`:`makeTexts` 之程式夾指向 `dist`、`initProject` 找不到套件之 `src/tools` 而拋錯).命令列程式與工具不在打包檔內,一律經專案根之進入檔使用.
+
+## 用法
+以合成之訂單帳本評估一個挑選函數(不連網、不派發 agent;會在目前資料夾建立 `_demo_adaptivess/`):
+```js
+import WTradeAdaptivess from 'w-trade-adaptivess/src/WTradeAdaptivess.mjs'
+import { writeSynthLedger } from 'w-trade-adaptivess/test/tools/synthLedger.mjs'
+
+let { loadLedger, ntStaticOf, makeEvaluator } = WTradeAdaptivess
+
+//合成之訂單帳本(實務上帳本由策略庫建置, 見〈3. 評估器與挑選模組之合約〉)
+writeSynthLedger('./_demo_adaptivess/ledger', { n: 60, nBars: 2400, seed: 1 })
+
+//讀帳本並建評估器: 暖機 60 日後每 7 日決策一次, 每次決策只看得到決策棒以前之資訊
+let L = loadLedger('./_demo_adaptivess/ledger')
+L.ntStatic = ntStaticOf(L, L.nBars) //此帳本全為訓練期; 涵蓋訓練期以後者給訓練期之終點棒序
+let ev = makeEvaluator(L, { warmupDays: 60, cadenceDays: 7 })
+
+//評估一個挑選函數(此例固定挑第 0~2 隻; 只示範寫法, 不是有效之挑法)
+let m = ev.evalPolicy((ctx) => [0, 1, 2], { phases: [0, 3], horizons: [3, 7], nullDraws: 16, seed: 11 })
+console.log(m.op.eqYr.mean, m.null.p, m.selHash)
+// => -31.5914 1 9ab7a539268e245b5639
+```
 
 #### Example:
 > **Link:** [[dev source code](https://github.com/yuda-lyu/w-trade-adaptivess/blob/master/g.mjs)]
@@ -116,8 +222,9 @@ node node_modules/w-trade-adaptivess/src/tools/initProject.mjs --root .
 
 ## 3. 評估器與挑選模組之合約
 
-- 建帳本:`node g_build.mjs`(由 `source.libraryRoot` 之策略庫與 K 線,產生各策略之進出場與每單位損益;止於回測期終點;只有 `--limit`、`--train` 兩個旗標).回測期旗標(`g_backtest.mjs`)另以全期帳本(私有根;須與評估帳本由同一策略庫建出)重放,**全期帳本不由 `g_build.mjs` 建**(無 `--full` 旗標;其涵蓋回測期,建置之授權由使用端決定):由使用端以聚合入口之 `buildLedger` 自建於 `settings.backtest.ledgerDir`(預設 `<privateRoot>/ledger/full`),且與評估帳本用同一個 `source.startTime`(見下);未建時迴圈之說明與訊息(`g_rsi.mjs --mode validate` 之「未執行: 全期帳本未建(…)」、回測期旗標之 `error` 欄)即指此作法.啟動時核對兩者於訓練期終點以前之進場數逐策略一致(以評估帳本自身之 `ntStaticOf` 與全期帳本比對,不把評估帳本之 `off.u32` 差值〔全期計數〕當作訓練期之進場數);策略數或任一策略之計數不同、評估帳本無法載入、兩帳本之時間座標或 `off` 欄無效、帳本未涵蓋訓練期終點者即拒絕(離開碼 5).
+- 建帳本:`node g_build.mjs`(由 `source.libraryRoot` 之策略庫與 K 線,產生各策略之進出場與每單位損益;止於回測期終點;只有 `--limit`、`--train`、`--profile` 三個旗標;`--profile` 只建策略之側寫,見下「策略之側寫與行為群」).回測期旗標(`g_backtest.mjs`)另以全期帳本(私有根;須與評估帳本由同一策略庫建出)重放,**全期帳本不由 `g_build.mjs` 建**(無 `--full` 旗標;其涵蓋回測期,建置之授權由使用端決定):由使用端以聚合入口之 `buildLedger` 自建於 `settings.backtest.ledgerDir`(預設 `<privateRoot>/ledger/full`),且與評估帳本用同一個 `source.startTime`(見下);未建時迴圈之說明與訊息(`g_rsi.mjs --mode validate` 之「未執行: 全期帳本未建(…)」、回測期旗標之 `error` 欄)即指此作法.啟動時核對兩者於訓練期終點以前之進場數逐策略一致(以評估帳本自身之 `ntStaticOf` 與全期帳本比對,不把評估帳本之 `off.u32` 差值〔全期計數〕當作訓練期之進場數);策略數或任一策略之計數不同、評估帳本無法載入、兩帳本之時間座標或 `off` 欄無效、帳本未涵蓋訓練期終點者即拒絕(離開碼 5).
 - 外部序列(選配):策略庫以外、屬標的自身之序列,由專案備成與因子檔同格式之檔 `<名>.json` = `[{ time, value }]`(`time` 為 K 棒之開盤時間,與 K 線同一字串格式;缺值之棒不列),置於 `settings.source.seriesDir`;建帳本時對位到 K 棒並於帳本終點截斷(`ser.f64`、`meta.seriesNames`),挑選函數以 `ctx.series(name, nBack)` 取決策棒以前之值(不含決策棒).序列之值視為於其標記之棒收盤時已得知,得知較晚者須由使用端標在其後之棒(見合約).名稱限英文字母起首之英數與底線(至多 32 字);檔名以底線起首者略過.未設定者不建入,既有結果不變(帳本鍵不因此改變).
+- 策略之側寫與行為群(選配;規則 R-EV-60 ~ R-EV-62):`node g_build.mjs --profile`(評估帳本須已建;不重建帳本;不與 `--limit`、`--train` 併用)只用各策略之**設計段**之單(各側之進場棒 `F ≤ e < E`:`E` = min(該側之 `eval.fitEnd` 之棒, 訓練期終點棒),`F` = 訓練期起點棒〔`eval.trainFromStart` 為 true 者〕或 0)與該段以前之 K 線(含帳本起點以前之暖機:K 線檔內早於帳本起點之連續各列,與帳本重疊之列須與帳本之 `px.f64` 逐值相同)算出逐策略之側寫,寫入評估帳本夾之 `profile.json`(綁定帳本鍵 `meta.key` 與策略數;`key` = 內容之 sha256 前 16 字;以同夾之暫存名改名寫出).各欄之定義見合約 §3 之 `ctx.meta.profile` / `ctx.meta.groups`;設定 `settings.profile`(選配;未給之鍵取預設):`K`(群數之清單,預設 `[25, 50, 100]`;2 ~ 1000 之互異整數)、`seed`(1000)、`nSamples`(CLARA 之樣本組數,5)、`sampleSize`(每組之隻數,3000;不小於最大之 K)、`minN`(分群與型別之分位所需之最少計入單數,20),不合者 `ERROR invalid profile…`、離開碼 2、不寫出.有此檔者評估器於 `ctx.meta.profile`、`ctx.meta.groups`(與擴充診斷之 `api.meta`)提供凍結之複本(半庫與子庫依 `srcIdx` 對應;直接以 API 使用者以 `loadProfile(帳本夾, 全庫帳本)` 讀入後掛到 `L.profile`);**無此檔者一切行為與輸出與未加入本功能時逐位相同**.帳本重建後,夾內舊之 `profile.json` 屬於舊帳本:`g_build.mjs` 列一行 `WARN`(離開碼仍 0、不刪檔),其後評估一律拒跑(`g_eval.mjs` 離開碼 2、`--out` 之結果檔 `code: 'PROFILE_INVALID'`;`g_backtest.mjs` 離開碼 5)直至重建側寫;內容被改過(與 `key` 不符)者同.迴圈之重放改用他份帳本(`ARSI_LEDGER_DIR`)而評估帳本有側寫、該帳本無者不評估(`code: 'PROFILE_MISSING'`;保留期等另建之帳本之側寫以聚合入口之 `buildProfile` 另建).**評估器之指紋**:`src/eval/profile.mjs` 入指紋所涵蓋之原始碼(升版時改變一次);有 `profile.json` 者另併入其 `key`,評估環境之鍵 `envKey` 亦附 `|prof<key>`(建立或重建側寫即改變節點 id 與附算之鍵;R-EV-60 ⑨).市況、分位、phi 距離與 CLARA 之計算經 w-statistic 與 w-cluster(本套件不另寫統計與分群之函數;R-EV-60 ②④).群之匯集之純函數 `shrinkMean`、`poolByGroup`、`familyScore`(R-EV-61)與 `api.replaceNull({ groupBy })`(R-EV-62)見合約.
 - 每根 K 棒之時長(規則 R-EV-44;日線等其他週期):`source.barHours` 須整除 24 小時(例:1、2、4、6、12、24;數字字串亦收),不合者建帳本時不讀檔即拒絕(`g_build.mjs` 印 `ERROR invalid source.barHours…`、離開碼 2);策略檔帶 `settings.intervalSec`(每根秒數之宣告)者須等於 `barHours × 3600`,不合者不寫出(離開碼 2);選配之 `source.seriesOffGridMax`(0 ~ 1)= 外部序列「時間落在帳本範圍內而對不到棒之開盤時間」之列之占比上限,超過即不建(給了上限而序列沒有任何列落在帳本範圍內者亦不建;未給 ⇒ 只記錄,行為不變;此占比只量「有列而對不到棒」—— 較粗之序列餵給較細之帳本〔例:每日一列之序列給每根 4 小時之帳本〕時占比為 0 而照建,其餘之棒為缺值,序列之格線須由使用端與帳本對齊);`eval.fitEnd` 之兩側(有給者)與換算成棒序之期間之界線(`periods.train.end`、`periods.backtest.start`;`g_backtest.mjs` 另含 `periods.backtest.end`〔重放以之為界,一律檢查;R-EV-52〕)須落在帳本之棒格線上,否則 `g_eval.mjs` / `g_backtest.mjs` 印 `ERROR invalid <位置>…`、離開碼 2(`g_eval.mjs` 給 `--out` 者另寫 `{ ok: false, code: 'CONFIG_INVALID', error }`);迴圈組裝專案時(`makeProject`)即以同一組檢查預檢,不合者整輪不派工(`g_rsi.mjs` 與 `tools/` 之 searchMap、briefPreview、armInactive、armDecide、fakeRound 皆印 `ERROR invalid …`、離開碼 2);影響評估之數字 `warmupDays`、`cadenceDays`、`nullDraws`(含評估器之 `opt.nullDraws` 與命令列之 `--null N`)、`actBins`、`sideActHalf` 給了而無效即拒絕、不退回預設:`warmupDays` 須為非負數、`cadenceDays` 為正數(兩者與每日棒數之積須為整數,即換成棒序後不得有小數)、`nullDraws`(0 = 不算虛無)與 `sideActHalf` 為非負整數、`actBins` 為 1 ~ 256 之整數(評估器以 8 位元存層號);未給(或 `null`)取預設(180、7、64、10、50);數字字串收受並轉為數值(與任務書、合約同一取值;數字者逐位不變);不合者 `g_eval.mjs` / `g_backtest.mjs` 印 `ERROR invalid eval.<鍵>: must be …`、離開碼 2,迴圈組裝專案時整輪不派工(訊息不帶輸入值);缺 `periods.train` 或 `periods.backtest`、或其 `train.start` / `backtest.end` 不是可解析之時刻字串亦同(`ERROR invalid periods.…`、離開碼 2,不以 TypeError 結束);選配之 `eval.trainFromStart`(布林;預設不設)= `ctx.meta.ntAll` 與 `--period train` 以訓練期起點(`periods.train.start`,須在格線上)為下界 —— 帳本之資料起點早於訓練期起點(因子之暖機)者用之;未給者自帳本起點計數(行為不變;帳本起點 = 訓練期起點者給與不給之結果逐位相同);另一作法為令帳本本身自訓練期起點起(`source.startTime`,見下一條),挑選函數可見之全部歷史與暖機皆自該起點,兩者可併用.評估器之各量以日換算(`barsPerDay = 24 ÷ barHours`):決策間隔、相位、回看日數、新鮮度、等效年化之年數、月均單皆以日為單位;`ctx.market` / `factor` / `series` 之 `nBack` 與 `lastEntryAgo` 以根為單位(每根 1 日者 180 根 = 180 日).
 - 帳本之起點(選配;規則 R-EV-45):策略庫之 K 線因因子之暖機而早於求解窗(訓練期)之起點者,帳本預設仍自 K 線檔之第一根起 —— 挑選函數經 `ctx.stat`、`ctx.orders`、`ctx.entryDays` 等「全部歷史」看得到求解窗起點以前之進場,暖機後之第一個決策亦自 K 線檔之第一根起算.`settings.source.startTime`(`buildLedger` 之 `opt.startTime`;無時區之時間字串,**含**;與終點對稱)有給者,帳本(評估帳本與 `g_build.mjs --train` 之訓練期帳本皆然)之 K 線取 `startTime ≤ time < 終點`:`meta.time0` = 起點、`meta.startTime` 記下所給之值,進場、出場、損益、因子欄、K 線欄、外部序列欄與基礎單位名義皆自該根起算,其以前之單不入帳本(進場早於起點而出場在其後者亦不入);評估器不改 —— 暖機自帳本起點起算,第一個決策 = 起點 + `eval.warmupDays`,`eval.trainFromStart` 之語意不變(訓練期起點早於帳本起點者以第 0 根為下界).給了起點之帳本 ≡ 未給者「只留進場棒 ≥ 起點、棒序平移」(各策略之進場棒、出場棒〔未結者仍為 -1〕、損益逐單相同,逐棒之欄為原欄之切片).起點須為 K 線檔內某一根之開盤時間(與 K 線同一字串格式)、早於該帳本之終點,且其後之 K 線不少於 100 根;不合者(非字串、帶時區字尾、不在 K 線上、不早於終點、其後不滿 100 根)於寫出之前拒絕:`g_build.mjs` 印 `ERROR invalid source.startTime…`、離開碼 2、不寫出任何檔,`buildLedger` 拋 `invalid startTime…`(訊息不帶輸入值;`g_build.mjs` 之起首列與改前逐字相同、不回顯起點,起點見於記錄之 `ohlc` 列與摘要行之 `startTime` 欄);未給(或 `null`)⇒ 帳本、`meta.json` 與輸出與未加入本選項時逐位相同.給了 `startTime` 而晚於 `periods.train.start` 者(帳本未涵蓋訓練期起點;以時刻比較,訓練期起點寫法不同而同一時刻者不印,非字串或無法解析者不印),`g_build.mjs` 於建置成功後另印一行 `WARN`(離開碼仍 0;評估帳本與 `--train` 帳本皆然):暖機與 `ctx.meta.ntAll` 自帳本起點起算.帳本鍵之雜湊輸入含 `time0`、棒數與逐單之進場棒 ⇒ 起點不同之帳本其鍵必不同(以評估帳本之鍵為依據之評估紀錄隨之重算).`initProject` 之參考設定不含此鍵(選配;預設不啟用).**回測期旗標(`g_backtest.mjs`)所用之全期帳本**(`backtest.ledgerDir`;使用端以聚合入口之 `buildLedger` 自建,不經 `g_build.mjs`)**須以同一個 `startTime` 建**:任一帳本之 `meta.json` 帶 `startTime` 而兩帳本之 `meta.time0` 不同者,`g_backtest.mjs` 印專屬之 `ERROR`(列出兩個 `time0`)、離開碼 5(帳本不一致)—— 給了 `eval.trainFromStart` 使訓練期進場數核對通過者亦然(回測期重放所見之「全部歷史」與暖機會自較早之起點,與評估帳本不同);兩帳本皆未給 `startTime`、或 `time0` 相同者(例:評估帳本之 `startTime` 即 K 線檔第一根而全期帳本未給)不受影響,行為與改前相同.
 - 建帳本之一致性核對(`meta.check`;規則 R-EV-45):策略檔之 `numTrade` 為求解窗 `[summary.timeOhlcStart, summary.timeOhlcEnd]` 內之進場數,帳本只計同窗(求解窗起點棒 ≤ 進場棒 ≤ 求解窗終點棒)者與之比;策略檔無 `timeOhlcStart` 者自帳本第 0 根起(同原寫法).「未帶」= `undefined` 或 `null`;其餘(含空字串、非字串)而求解窗起點不在本帳本之棒上者 —— 早於帳本起點(帳本未涵蓋完整之求解窗,例:給了較晚之 `startTime`)或不在棒之開盤時間 —— 不納入核對(不計入 `compared`),隻數記於 `meta.check.skipped`,記錄另列一行(附第一個被略過者之檔名與其 `summary.timeOhlcStart`〔JSON 字串化後截至 40 字〕;全數略過者以 `WARN` 起首);起點晚於終點之策略照核對(窗內計數為 0,與 `numTrade` 不同即計為不符);無略過時 `meta.check` 無 `skipped` 鍵(**缺此鍵 = 0**).K 線之起點早於求解窗起點之專案(因子之暖機),未給 `startTime` 者核對亦全數相符(原寫法自第 0 根起計而於此類專案誤報不符).**未給 `startTime` 者與舊版之唯二差異即此**(帳本各檔與 `meta.json` 其餘各欄、命令列輸出逐位相同):除上述外,策略檔之 `summary.timeOhlcStart` 若不是帳本之棒之開盤時間(格式與 K 線不同、空字串、非字串等),舊版仍計入核對(自第 0 根起計,與 `numTrade` 不同即報不符),新版改為不納入核對 —— `compared` 減少、`meta.check` 多 `skipped` 鍵、記錄多一行(全數略過者 `WARN`).K 線之連續性(相鄰兩根之間隔須為一根之時長,否則拋「K 線不連續」)只檢截取後之範圍:`startTime` 設在缺口之後者可建(未給者缺口在 endTime 以前即拒絕,同舊).**進場數之來源**(1.0.48;規則 R-EV-55 ④):策略檔頂層之 `numTrade`(數字)為先;頂層未帶(`undefined` 或 `null`)者以 `summary.numTrade`(須為數字)為後備(策略檔之形有兩種:頂層、`summary` 內);兩者皆無(或頂層已帶而不是數字)者不核對(同舊;不計入 `compared`、`skipped`).後備使 `meta.check.compared`(與 `same`、`diffs`)增加;帳本之各檔與鍵不變.
@@ -196,13 +303,17 @@ npm test
 | `unit-factsResidue.test.mjs` | 8 | 套件文字不寫死策略庫之事實之殘留掃描(R-REC-36):以各項皆與參考值不同之設定產出合約之參考版(每根 1 日與每根 4 小時)與節點 / 做夢任務書,參考值之字樣(由參考設定之值求得之清單 `PHRASES`)不得殘留;相位數之寫法與「七層」不受影響、虛無抽數與 p 門檻等於參考值者逐字不變、影響評估之數字無效時 `renderContract` / `initProject` / `makeTexts` 拒絕且不寫任何檔、下限之寫法 |
 | `unit-ledgerStart.test.mjs` | 27 | 帳本之起點 `startTime` 與一致性核對之下界(R-EV-45):未給 / `undefined` / `null` 之輸出與發布版逐位相同(兩個釘死值:基本輸入;含基礎單位、只有 `summary.numTrade` 之策略檔、`_vbs_` 類因子、非 `>` / `<` 之比較符號、外部序列)、起點之檢查(型別含帶時區字尾於讀檔之前、不在 K 線上 / 不早於終點、其後不滿 100 根;不寫出、訊息不帶值;命令列對假值〔空字串、0、false、空陣列、空物件〕亦拒絕,只有 `undefined` / `null` 為未給)、與外部序列之 `seriesOffGridMax` 並用(起點以前之列不計為對不到棒)、給了起點之帳本 ≡ 未給者只留進場棒 ≥ 起點(每根 1 日與每根 4 小時 × 外部序列與基礎單位;進場由合成資料獨立重算、與官方 `runStrategy` 逐張一致)、帳本鍵、第一個決策 = 起點 + 暖機日數、`meta.check` 之下界(逐策略之各種起點欄之寫法:帳本內 / 未帶 / `null` / 空字串與非字串 / 不在棒上 / 晚於終點;略過之記錄與 `WARN`)、`g_build.mjs` 之 `source.startTime`(起首列與摘要行之鍵與 1.0.30 逐字相同、`--train`、離開碼 2、晚於訓練期起點之 `WARN`〔以時刻比較:訓練期起點寫法不同而同一時刻者不印、非字串者不印〕)與 `g_eval.mjs`、`g_backtest.mjs` 之兩帳本起點核對(R-EV-45 ⑧);變異 `node test/tools/mutateStart.mjs` |
 | `unit-fakeRound.test.mjs` | 19 | 假輪次之「補位載體之排序鍵之鑑別」須實際執行(不得為「不足 2 個(未驗)」;範例改〔機制〕之寫法後之回歸:範例之做空條件過嚴使成品下單偏一側而不可為底時,該鑑別被靜默略過);`tools/fakeRound.mjs` 之量尺之子集一項於該診斷帶近期活躍度版之 `side` 而不過門檻時照常通過(R-REC-38;一併改成過門檻、驗後還原)與擴充診斷之補算(R-EV-45 ⑦;合成帳本與 `initProject` 之參考檔,假 agent):無該診斷之檔 ⇒ 「真實診斷」一項略過(標 `skipped` 與原因)、離開碼 0(含 `--redream --two`);有該檔而第一個節點無其值(以進入檔刪去結果檔內之值造出)⇒ 略過;「真實診斷」取檔之夾 = 評估之子行程之解析(`settings.records.toolboxDir`,未給 = `<rsi.root>/toolbox`):診斷檔只在 `records.toolboxDir` 指向之夾 ⇒ 取得到、值相同(`fill: true`);設定未給 `records.toolboxDir` ⇒ 取 `<rsi.root>/toolbox`;只在預設位置而 `records.toolboxDir` 指向別處 ⇒ 略過(無此診斷);有該檔而診斷拋錯、載入失敗(值為錯誤)或值為 `null` 等非 `undefined` 之假值 ⇒ 失敗(`valueError`、離開碼 15);有值而補算之評估失敗(故障注入)⇒ 失敗(離開碼 15);值正常 ⇒ 行為不變(`fill: true`、值相同、離開碼 0);各情形下自備假診斷(替身評估)之補算通過;「臂目錄之提案 / 擴充」一項(離開碼 8)與節點之派工次序無關(⑦;以 `test/tools/fakeRoundCopy.mjs` 之複本釘死第 1 輪之派工次序):範本第 1、2、3 個節點最先派工、及第 2 個先派工並帶 `--redream --two`,皆離開碼 0 且提案帳、做夢任務書之「本輪節點之提案」、提案者之節點文件三處如預期(提案者恆為計畫第 1 個節點);故障注入(假節點不提提案)⇒ 離開碼 8;故障注入(第 1 個節點派工前把 `plan.json` 改名)⇒ 離開碼非 0(特別之節點讀不到計畫即拋錯,不改以派工次序決定) |
-| `unit-fullLedgerHint.test.mjs` | 3 | 全期帳本未建之說明與訊息不指向不存在之 `--full` 旗標(`g_build.mjs` 只有 `--limit`、`--train`;R-EV-45 ⑨):回測期旗標之出口(`makeBacktest().run` 之 `error`)與補算旗標之出口(`domain.validatePending` 之 `why`)改指「由使用端以聚合入口之 `buildLedger` 自建於 `settings.backtest.ledgerDir`、與評估帳本用同一個 `source.startTime`」(未啟用者之字樣不變);盤點 `src/`、`contract/`、`examples/`、`arms/`、`README.md`、`settings.json` 與進入檔無指向 `g_build.mjs` 之 `--full` 旗標之字樣 |
+| `unit-fullLedgerHint.test.mjs` | 3 | 全期帳本未建之說明與訊息不指向不存在之 `--full` 旗標(`g_build.mjs` 只有 `--limit`、`--train` 與 R-EV-60 之 `--profile`;R-EV-45 ⑨):回測期旗標之出口(`makeBacktest().run` 之 `error`)與補算旗標之出口(`domain.validatePending` 之 `why`)改指「由使用端以聚合入口之 `buildLedger` 自建於 `settings.backtest.ledgerDir`、與評估帳本用同一個 `source.startTime`」(未啟用者之字樣不變);盤點 `src/`、`contract/`、`examples/`、`arms/`、`README.md`、`settings.json` 與進入檔無指向 `g_build.mjs` 之 `--full` 旗標之字樣 |
 | `unit-evalFingerprint.test.mjs` | 2 | 評估器之指紋(R-REC-34)不含只用於建帳本之 `ledgerBuild.mjs`:評估器之匯入鏈(靜態與動態)不含它;逐檔核對(真實之 `src/eval/` 全部檔名)只改它不變、改任一其他檔或 `cli/eval.mjs` 即變 |
 | `unit-evalIntegrity.test.mjs` | 43 | 評估器之狀態不受模組之寫入影響:交出之物件為複本或凍結(改寫 `ctx.prev` / `ctx.meta` / `book` / `tag` 結果不變)、內建物件被改即 `EVAL_INTEGRITY`(挑選函數、`accept`、擴充診斷、模組頂層與延後執行之程式、延遲讀取帳本欄)、ctx 之各函數與逐訊號模擬不經可被改寫之方法;擴充診斷之資料存取(`api.market` / `factor` / `series`)、各策略自身之歷史統計(`api.stat`;含 `days` 之 `valueOf` 於呼叫中改內建物件)與 `simulate` 等需比對之 api 函數同樣於入口比對(含 `api.replaceNull` 之 `onlyGroups` / `onlyDecisions`);`api.simulate` / `api.summarize` / `api.replaceNull`(`grp`)之複本不經可被改寫之迭代器(替身於 Array / 定型陣列 / `Set` / 陣列迭代器 / `Set` 迭代器之迭代方法,13 種呼叫 × 8 種替身逐組核對);含命令列之載入處 |
 | `unit-extData.test.mjs` | 14 | 擴充診斷之資料存取:`api.market` / `api.factor` / `api.series` 之取值與 `ctx` 之同名介面逐位相同、只含棒序 < `bar` 者、`nBack` 之各種寫法、`bar` / `ki` / `name` 之檢查與訊息(不帶輸入值)、帳本缺欄、回傳為複本、api 九個函數之函數物件凍結且每個診斷各一份、不改既有數字、依狀態分組重放之用法 |
 | `unit-extReplacePart.test.mjs` | 18 | 擴充診斷之 `api.replaceNull` 只替換一部分之席(`onlyGroups`、`onlyDecisions`):皆未給時回傳不變、「全部」時與未給 / 只給另一個逐位相同、逐席核對(dense 帳本,由訊號還原各抽之選集:未列子帳之席原樣、席數與子帳不變、替換者不重複)、遮罩外之決策無訊號且配對之成品值 = 成品只留遮罩內決策之重放、獨立重算(各抽之選集交 `simulate` 重放,核對均 / 標準差 / p / z / excess / 損益 / 三等分段)、未分帳 ⇒ 不適用、參數之檢查與訊息(V19;不帶輸入值)、形狀以內部槽判定而不經迭代器、重入、不改既有數字與 `selHash` |
 | `unit-extFillRandom.test.mjs` | 15 | 擴充診斷之 `api.fillRandom`(R-EV-46):回傳之形狀與確定性、與 `replaceNull` 之一致性(含不匹配活躍度之對照)、全 0 席、活躍度匹配之結構與統計(名次由帳本獨立重算)、目標名次之池(`pool`:未給與 `'toDate'` 逐位相同、`'phase'` 之結構與早段無某側之席時之匹配)、資訊邊界(`'toDate'`:決策棒以後之帳本與狀態不影響較早之決策;`'phase'` 於同一構造下較早之決策會改變)、不足與後備(池為空、鄰域用盡、該側無策略)、輸入檢測與先後、讀取(存取子、代理、`length` 只讀一次)、入口比對與不經迭代器、函數物件凍結且各診斷各一份、重入、不影響其他 api 函數與正本之亂數 |
 | `unit-extStat.test.mjs` | 9 | 擴充診斷之 `api.stat`(R-EV-59):於成品之每個決策棒與 `ctx.stat` 逐位相同(經 `tag` 與挑選函數內之記錄;`days` 之各種寫法;全期、僅評估期間、逐棒進場之帳本、半庫帳本)、任意棒之取值 = 由帳本之原始逐單欄逐單計算者、無前視(前綴帳本於其終點以前逐位相同)、`bar` 之檢查與訊息(不帶輸入值)、回傳為每次另建之凍結物件、函數物件凍結且各診斷各一份(api 之函數十一個)、不重放(於 `opts.accept` 之內可呼叫)、不改既有數字與 `selHash`、合約之兩段用法示例(行情足跡之組成對照、持倉中 / 非持倉中之兩個基準)可執行 |
+| `unit-profileBuild.test.mjs` | 24 | 策略之側寫之建置(R-EV-60):公開入口 `buildProfile`、`loadProfile` 之必給參數檢查、K 線檔成交量缺值之列(以 `buildLedger` 建出之帳本核對通過)、`settings.profile` 之預設與各鍵之檢查(固定訊息、不帶輸入值)、市況(`G14` / `G7` = 另寫之逐棒算法;`R2` 與另寫者之差 ≤ 1e-12 且 = w-statistic `rollingCorr` 之平方)、首個有值之棒、暖機之接續、因果性(改動某棒以後之收盤,其前之值不變)、進場日之列與 w-cluster `phiBitset` 之 1 − phi 之距離、行為群與 w-cluster `claraMedoids` 逐位相同之接線與植入之群之還原(CLARA 本身之正確性由 w-cluster 之測試守)、設計段之界線與評估器之 `fitEndBar` 同口徑、逐欄之值 = 另寫之算法(各側內之十分位與三分位之界線、`nIn` 為 0 / 無合格者、`tpsl` 不可算、因子名集合之序號、各 K 之群號與種子、設計段以後之單與 K 線不影響、收盤不變之段內只缺 `R2` 之棒不計入)、暖機之核對與訊息(含 K 線檔非 JSON)、`buildProfile` 寫出之檔 = `computeProfile`、`key` 之決定性、無暫存檔殘留、`loadProfile` 之拒收(讀不到、形狀、帳本不符、內容與 `key` 不符)、評估器之指紋與 `envKey` 只在有 `profile.json` 時改變 |
+| `unit-profileEval.test.mjs` | 8 | 評估器之 `ctx.meta.profile` / `ctx.meta.groups`(R-EV-60)與 `api.replaceNull({ groupBy })`(R-EV-62):有側寫者兩鍵置於末、值與型別、凍結、每相位一份複本、擴充診斷之 `api.meta`;無側寫者 `ctx.meta` / `ev.meta` 之鍵與一切結果與改前相同;半庫與子庫依 `srcIdx` 對應;`L.profile` 不合之訊息與只讀一次;`groupBy: 'sideType'` / `'sideDecileType'` = 明給同一分組之 `grp`、`'side'` / `null` / 未給 = 預設、與預設相異(鑑別前提)、半庫帳本、各錯誤訊息 |
+| `unit-profilePool.test.mjs` | 5 | 群之匯集之純函數(R-EV-61):`shrinkMean`、`poolByGroup`、`familyScore` 之值 = 手算、各參數之錯誤訊息(一次只點名一個參數、元素帶索引、不帶輸入值)、輸入之口徑(數字字串轉為數值、`c` 之 `null` 取預設、讀不到之輸入、各元素只讀一次)、計算委由 w-statistic(與其同名函數逐位相同;`familyScore` = 另寫之逐因子名算法;原始碼不含除式)、聚合入口之匯出 |
+| `unit-profileCli.test.mjs` | 6 | 命令列之接線(R-EV-60;合成之專案根實跑):`g_build.mjs --profile` 寫出之檔 = `computeProfile`、`g_eval.mjs` 有無側寫之 `ctx.meta`(含 `--member` 之對應)、帳本重建後之 `WARN` 與拒跑(`PROFILE_INVALID`;`--out` 之結果檔)、重建側寫後恢復、內容被改之拒收、側寫檔非 JSON(`g_rsi.mjs` 與 `g_eval.mjs` 印固定訊息、離開碼 2)、旗標與設定之錯誤(與 `--train` / `--limit` 併用、帳本未建、`settings.profile` 不合)、迴圈之重放改用他份帳本(`PROFILE_MISSING`)、`g_backtest.mjs` 之沿用與拒跑(離開碼 5) |
 | `unit-guard.test.mjs` | 32 | 架構邊界(含子行程隱藏視窗之守門與其自驗);agent 操作紀錄之掃描與禁區;半庫版之判定(`isHalfOf`)與補充列之半庫版說明列 |
 | `unit-run.test.mjs` | 18 | 執行規模、資源閘、單一執行之鎖、事件檔 |
 | `unit-records.test.mjs` | 16 | 節點文件與做夢文件之規格、檢核、渲染 |
@@ -330,6 +441,9 @@ npm test
 - A path that contains a NUL character is no longer treated as inside a folder.
 - `tools/fakeRound.mjs`: when the fake arm decision cannot be prepared, the thrown message is now fixed (`fakeRound: 假審定之參數組成失敗`). The original message is no longer included; a system error code, if any, is kept on `code`.
 - Several OpenCode Go keys (`OPENCODE_GO_KEYS` with more than one key): the dispatcher now queries the usage of every key and uses, among the keys below the threshold and not rate-limited, the one whose monthly window (`usage.monthly.resetsAt`, or the older `resetAt`) resets first; keys without a monthly reset time come after keys with one, and ties keep the list order. It used the first key below the threshold and stopped querying there. `checkQuota` lists the windows of that same key for the `opencode-go` entry (it listed the last key below the threshold). With a single key nothing changes.
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-trade-adaptivess/global.html).
 
 ## License
 MIT

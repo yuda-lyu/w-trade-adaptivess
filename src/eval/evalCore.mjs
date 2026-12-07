@@ -5,6 +5,7 @@ import { tieBaseOf, isSrcIdx } from './ledger.mjs'
 import { normUnit } from './unit.mjs'
 import { onBarGrid, evalNumsOf, evalListsOf, wholeBarsOf } from './barGrid.mjs'
 import { cfgNumOf, cfgListOf, evalRunNumsOf } from './cfgNum.mjs'
+import { isProfile } from './profile.mjs'
 
 const { ObjectFreeze, ObjectSeal, ObjectHasOwn, ReflectApply, ArrayIsArray, ArrayPrototypeJoin, ArrayBufferIsView, NumberCtor, NumberIsInteger, NumberIsFinite, MathFloor, MathRound, MathMax, MathMin, MathImul, StringCtor, JSONStringify, StructuredClone, ErrorCtor, MapPrototypeGet, MapPrototypeSet, MapPrototypeHas, MapPrototypeDelete, MapPrototypeKeys, MapIteratorNext, SetPrototypeGetSize, SetPrototypeValues, SetIteratorNext, TypedArrayPrototypeGetLength, TypedArrayPrototypeGetToStringTag, Int8ArrayCtor, Uint8ArrayCtor, Uint16ArrayCtor, Int32ArrayCtor, Uint32ArrayCtor, Float32ArrayCtor, Float64ArrayCtor } = P
 
@@ -500,6 +501,69 @@ let makeEvaluator = (L, cfg = {}) => {
             fitEndBar[s] = L.mode[s] > 0 ? bl : bs
         }
     }
+    //策略之側寫與行為群(規則 R-EV-60; 選配): L.profile = loadProfile 之回傳(全庫之序號; 帳本夾有 profile.json 時由命令列掛上)⇒ ctx.meta.profile、ctx.meta.groups(依 srcIdx 對應到本帳本之各策略)
+    //  未給(undefined / null)⇒ ctx.meta 與 ev.meta 之鍵、評估器之一切行為與未加入本功能時逐位相同; 給而不是 loadProfile 建出之物件、或策略數對不上(無 srcIdx 者須 = L.n; 有者各 srcIdx 須小於其策略數)⇒ 拒絕建評估器
+    //  只讀一次(檢查之值即使用之值); 評估器自身只於擴充診斷之 api.replaceNull({ groupBy })(規則 R-EV-62)用之, 不改任何正本數字
+    let profGiven = L.profile
+    let profSrc = profGiven === undefined || profGiven === null ? null : profGiven
+    let profMeta = null
+    let grpMeta = null
+    if (profSrc !== null) {
+        let okN = isProfile(profSrc)
+        if (okN && srcIdx === null) {
+            okN = profSrc.n === n
+        }
+        if (okN && srcIdx !== null) {
+            for (let s = 0; s < n; s++) {
+                if (!(srcIdx[s] < profSrc.n)) {
+                    okN = false
+                    break
+                }
+            }
+        }
+        if (!okN) {
+            throw new ErrorCtor('invalid L.profile: must be a strategy profile from loadProfile built for the full library of this ledger (its n = L.n, or above every L.srcIdx)')
+        }
+        let mapOf = (Ctor, src) => {
+            let out = new Ctor(n)
+            for (let s = 0; s < n; s++) {
+                out[s] = src[srcIdx === null ? s : srcIdx[s]]
+            }
+            return out
+        }
+        let pc = profSrc.cols
+        profMeta = {
+            nIn: mapOf(Int32ArrayCtor, pc.nIn),
+            decile: mapOf(Int8ArrayCtor, pc.decile),
+            tercile: mapOf(Int8ArrayCtor, pc.tercile),
+            tau14: mapOf(Float64ArrayCtor, pc.tau14),
+            tau7: mapOf(Float64ArrayCtor, pc.tau7),
+            tauR2: mapOf(Float64ArrayCtor, pc.tauR2),
+            tpsl: mapOf(Float64ArrayCtor, pc.tpsl),
+        }
+        let phiM = []
+        for (let i = 0; i < profSrc.phi.length; i++) {
+            pushOwn(phiM, mapOf(Int32ArrayCtor, profSrc.phi[i]))
+        }
+        grpMeta = { K: profSrc.K, nPhi: profSrc.nPhi, phi: phiM, facSet: mapOf(Int32ArrayCtor, profSrc.facSet), nFacSet: profSrc.nFacSet }
+    }
+    //profileFor / groupsFor, ctx.meta.profile / ctx.meta.groups 之一份(凍結之物件; 各定型陣列為複本 —— 同 metaFor 之他欄; K、nPhi 為凍結之數值陣列, 共用)
+    let profileFor = () => ObjectFreeze({
+        nIn: copyAll(Int32ArrayCtor, profMeta.nIn),
+        decile: copyAll(Int8ArrayCtor, profMeta.decile),
+        tercile: copyAll(Int8ArrayCtor, profMeta.tercile),
+        tau14: copyAll(Float64ArrayCtor, profMeta.tau14),
+        tau7: copyAll(Float64ArrayCtor, profMeta.tau7),
+        tauR2: copyAll(Float64ArrayCtor, profMeta.tauR2),
+        tpsl: copyAll(Float64ArrayCtor, profMeta.tpsl),
+    })
+    let groupsFor = () => {
+        let ph = []
+        for (let i = 0; i < grpMeta.phi.length; i++) {
+            pushOwn(ph, copyAll(Int32ArrayCtor, grpMeta.phi[i]))
+        }
+        return ObjectFreeze({ K: grpMeta.K, nPhi: grpMeta.nPhi, phi: ObjectFreeze(ph), facSet: copyAll(Int32ArrayCtor, grpMeta.facSet), nFacSet: grpMeta.nFacSet })
+    }
     let meta = Object.freeze({
         n,
         barsPerDay: bpd,
@@ -520,6 +584,8 @@ let makeEvaluator = (L, cfg = {}) => {
         seriesNames: Object.freeze(serNames.slice()),
         ntAll,
         tie,
+        //策略之側寫與行為群(規則 R-EV-60): 帳本夾有 profile.json 者才有此兩鍵(置於末; 未建者鍵與順序不變)
+        ...(profMeta === null ? {} : { profile: profileFor(), groups: groupsFor() }),
     })
     //metaFor, 交給挑選函數(每次 runPick 一份)與擴充診斷(每個診斷一份)之靜態欄: 各定型陣列之複本(規則 R-EV-35 ①)
     //  定型陣列無法凍結: 共用同一份時, 模組改得到評估器排序用之 tie(同一進場棒之訊號先後、虛無之同值次序), 並可經由它把資料帶到其他相位、參考模組與擴充診斷
@@ -542,6 +608,7 @@ let makeEvaluator = (L, cfg = {}) => {
         seriesNames: meta.seriesNames,
         ntAll: copyAll(Int32ArrayCtor, ntAll),
         tie: copyAll(Uint32ArrayCtor, tie),
+        ...(profMeta === null ? {} : { profile: profileFor(), groups: groupsFor() }),
     })
 
     //decisionBars, 相位 phase 之決策棒(其後 W 根之視窗須完整落在帳本內)
@@ -1881,6 +1948,23 @@ let makeEvaluator = (L, cfg = {}) => {
         }
         return nullGroupActOf(runs, accept, draws, seed, half, sideGrp, 2, actDays)
     }
+    //profileGrpOf, 依側寫之分組(規則 R-EV-62; api.replaceNull 之 groupBy 用; 須有側寫): 型別碼 t = 三分位(0 / 1 / 2; 無型別〔設計段無計入單〕者 3)、側 = 做多 0 / 做空 1
+    //  'sideType' ⇒ 組 = 側 × 4 + t(8 組); 'sideDecileType' ⇒ 組 = (側 × 10 + 活躍度十分位) × 4 + t(80 組); 回 { grp(Int32Array(n)), nGroups }(快取; 呼叫端不得改寫)
+    let profGrpCache = new Map()
+    let profileGrpOf = (kind) => {
+        let g = profGrpCache.get(kind)
+        if (!g) {
+            let grp = new Int32ArrayCtor(n)
+            for (let s = 0; s < n; s++) {
+                let side = L.mode[s] > 0 ? 0 : 1
+                let t = profMeta.tercile[s] >= 0 ? profMeta.tercile[s] : 3
+                grp[s] = kind === 'sideType' ? side * 4 + t : (side * 10 + profMeta.decile[s]) * 4 + t
+            }
+            g = { grp, nGroups: kind === 'sideType' ? 8 : 80 }
+            profGrpCache.set(kind, g)
+        }
+        return g
+    }
 
     //sideGeoGroups, 組 = 方向 × 該側內依止盈升冪之 nTp 等分 × 該側內依止損升冪之 nSl 等分(同值依 tie; 兩個等分各自獨立劃分); 回 { grp, nGroups }
     //nullSideGeoOf, 同側同幾何同活躍度虛無(幾何對照): 選集之止盈 / 止損比全體寬或窄時, 只匹配方向 × 活躍度之替換排除不了「只是挑到某種幾何」
@@ -2353,7 +2437,8 @@ let makeEvaluator = (L, cfg = {}) => {
         //      opts.accept(選配; 規則 R-EV-28): 以傳入之 (sig, book) => 布林 取代成品之執行規則重放 —— 依持倉簿狀態之執行規則(E 層)
         //        其「同選集、換執行規則」之配對(中性、同比例隨機放行之安慰劑)可寫成擴充診斷; 未給 = 成品之執行規則(行為不變)
         //      bySide{ long, short }{ orders, pnl, winRate }: 該次重放之兩側下單數與損益(各相位平均; 同 metrics.op.bySide 之定義)
-        //    replaceNull({ grp?, nGroups?, actDays?, half?, draws?, onlyGroups?, onlyDecisions? }) → { draws, mean, sd, p, z, excess, thirdsMean }: 配對隨機替換(組預設 = 方向; 活躍度預設 = 累計進場數, actDays > 0 改為近期)
+        //    replaceNull({ grp?, nGroups?, groupBy?, actDays?, half?, draws?, onlyGroups?, onlyDecisions? }) → { draws, mean, sd, p, z, excess, thirdsMean }: 配對隨機替換(組預設 = 方向; 活躍度預設 = 累計進場數, actDays > 0 改為近期)
+        //      groupBy(規則 R-EV-62; 須有側寫): 'sideType' = 側 × 型別、'sideDecileType' = 側 × 活躍度十分位 × 型別(組內仍依決策當下之活躍度名次 ± half 抽); 'side' 或未給 = 方向(不變)
         //      grp(選配): 陣列或定型陣列(長度 = 策略數 n; 元素依 Int32 轉型後須為 0 ~ nGroups - 1 之整數)、nGroups(給 grp 時須為正整數); 複本只用擷取之參照(排程第 497 項); 不合者拋 invalid opt.grp / invalid opt.nGroups(V19、V20)
         //      只替換一部分之席(選配; 規則 R-EV-38; 兩者可並用; null / undefined 視同未給; 皆未給時行為與回傳逐位不變):
         //        onlyGroups: [g…](子帳 0 ~ 3; 見 phases[].groups; 元素依 iseint): 只把所列子帳之席做配對隨機替換, 其餘席原樣(未分帳之決策其席皆屬子帳 0)
@@ -2599,6 +2684,8 @@ let makeEvaluator = (L, cfg = {}) => {
                 let oDraws = readOpt(o, 'draws')
                 let oHalf = readOpt(o, 'half')
                 let oAct = readOpt(o, 'actDays')
+                //groupBy(規則 R-EV-62; 選配): 'side'(預設; 同未給)/ 'sideType' / 'sideDecileType' —— 分組鍵改為側寫之「側 × 型別」或「側 × 活躍度十分位 × 型別」(須有側寫; 不與 grp 併用)
+                let oGroupBy = readOpt(o, 'groupBy')
                 //讀取拋錯之 draws / half / actDays 為非整數之哨兵: actDays、draws 與 fillRandom 同一口徑(給了而不合即拋 invalid opt.actDays / invalid opt.draws; 排程第 574 項), half 沿用「不合者用預設」
                 //onlyGroups / onlyDecisions(規則 R-EV-38): 此段只以擷取之參照(listOf: 不經迭代器)複製成評估器自有之陣列(元素不取值; 形狀不合者記為 false / null, 於比對之後才拋錯)
                 let oOnlyG = readOpt(o, 'onlyGroups')
@@ -2632,7 +2719,21 @@ let makeEvaluator = (L, cfg = {}) => {
                         throw new Error(REPLACE_GRP_MSG)
                     }
                 }
-                let g = grp ? { grp, nGroups } : { grp: (nullSideActOf([], null, 0, 0), sideGrp), nGroups: 2 }
+                //groupBy(規則 R-EV-62): 值不在三者(含讀取拋錯之哨兵)⇒ 拒; 非 'side' 而另給 grp ⇒ 拒(兩種分組不得併用); 非 'side' 而無側寫 ⇒ 拒(不靜默退回依側分組); 訊息依 V19、V20(不帶輸入值)
+                let groupBy = 'side'
+                if (oGroupBy !== undefined && oGroupBy !== null) {
+                    if (oGroupBy !== 'side' && oGroupBy !== 'sideType' && oGroupBy !== 'sideDecileType') {
+                        throw new ErrorCtor('invalid opt.groupBy: must be one of side, sideType, sideDecileType')
+                    }
+                    groupBy = oGroupBy
+                }
+                if (groupBy !== 'side' && grp !== null) {
+                    throw new ErrorCtor('invalid opt.groupBy: must not be given together with opt.grp')
+                }
+                if (groupBy !== 'side' && profMeta === null) {
+                    throw new ErrorCtor('invalid opt.groupBy: requires the strategy profile (profile.json beside the ledger; node g_build.mjs --profile)')
+                }
+                let g = grp ? { grp, nGroups } : (groupBy !== 'side' ? profileGrpOf(groupBy) : { grp: (nullSideActOf([], null, 0, 0), sideGrp), nGroups: 2 })
                 //只替換一部分之席: 形狀之檢查先於「未分帳」之判定; 訊息依跨套件規格〈輸入參數之檢測機制〉§6 V19(invalid <名稱>: must be <描述>)、V20(不帶輸入值; 只帶位置與期望)
                 //  onlyGroups: 非空之陣列或定型陣列, 元素為 0 ~ N_GROUP-1 之整數(wsemi iseint: 安全整數之數字或其數字字串; 通過者以 Number 轉為數字); 未列之子帳之席原樣
                 //  onlyDecisions: 各相位一個陣列或定型陣列(與該相位之決策數等長), 元素為布林或 0 / 1(只此四值; 不互轉他種真假值); 遮罩外之決策給空選集

@@ -60,7 +60,7 @@ let evalSrcFiles = () => {
 }
 
 /**
- * 評估器之指紋(評估器原始碼、評估器版本 EVAL_VERSION、評估帳本之鍵、研究用本金、影響數字之設定;任一改變則不同;附算與共同儲存區之重產共用此函數)
+ * 評估器之指紋(評估器原始碼、評估器版本 EVAL_VERSION、評估帳本之鍵、研究用本金、影響數字之設定、策略之側寫之 key〔帳本夾有 profile.json 者;規則 R-EV-60〕;任一改變則不同;附算與共同儲存區之重產共用此函數)
  * 原始碼以整檔之位元組計(註解之改動亦使之改變 —— 寧可多算);評估器原始碼或評估帳本之 meta.json 讀不到者拋 invalid evaluator fingerprint: must read …(不靜默略過)
  *
  * @param {Object} st 輸入設定物件(讀取 st.eval、st.periods;缺者視同 null)
@@ -80,6 +80,7 @@ let evaluatorFpOf = (st) => {
     let ev = st && st.eval && typeof st.eval === 'object' ? st.eval : null
     let ledgerKey = null
     let uIni
+    let profileKey = null
     if (ev && typeof ev.ledgerDir === 'string') {
         let m
         try {
@@ -91,10 +92,24 @@ let evaluatorFpOf = (st) => {
         ledgerKey = m && typeof m.key === 'string' ? m.key : null
         //研究用本金: 取原值(帳本建置時已正規化為數值; 本模組不檢查其合法性 —— 不合者由評估器於載入帳本時拒絕; 寫法不同之同值至多多算一次)
         uIni = m && m.unit && typeof m.unit === 'object' && !Array.isArray(m.unit) ? m.unit.uIni : undefined
+        //策略之側寫(規則 R-EV-60): 帳本夾有 profile.json(檔名同 src/eval/profile.mjs 之 PROFILE_FILE)者併入其 key(側寫改變 ⇒ 用到 ctx.meta.profile / groups 之成品之值過時);
+        //  無檔者不併入(JSON 之形與未加入本功能時相同); 有檔而讀不到或非 JSON 者拋 invalid evaluator fingerprint(不靜默略過); key 非字串者記 'invalid'(評估時另被拒)
+        //  (本檔讀 meta.json 亦直接以 fs 讀; 不匯入評估器之模組)
+        let fpProf = path.join(ev.ledgerDir, 'profile.json')
+        if (fs.existsSync(fpProf)) {
+            let p
+            try {
+                p = JSON.parse(fs.readFileSync(fpProf, 'utf8'))
+            }
+            catch (err) {
+                throw FP_ERR('the key of the strategy profile (profile.json)')
+            }
+            profileKey = p && typeof p === 'object' && typeof p.key === 'string' ? p.key : 'invalid'
+        }
     }
     let evNum = ev ? Object.fromEntries(Object.keys(ev).filter((k) => k !== 'timeoutSec' && k !== 'ledgerDir').sort().map((k) => [k, ev[k]])) : null
     let periods = st && st.periods ? st.periods : null
-    return `ev-${h20(JSON.stringify({ src, evalVersion: EVAL_VERSION, ledgerKey, eval: evNum, periods, ...(uIni === undefined ? {} : { uIni }) }))}`
+    return `ev-${h20(JSON.stringify({ src, evalVersion: EVAL_VERSION, ledgerKey, eval: evNum, periods, ...(uIni === undefined ? {} : { uIni }), ...(profileKey === null ? {} : { profile: profileKey }) }))}`
 }
 
 /**

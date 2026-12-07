@@ -1,15 +1,17 @@
 {
   "name": "w-trade-adaptivess",
-  "version": "1.0.82",
-  "description": "A framework for searching adaptive strategy-picking policies over a quantitative-trading strategy library: a no-lookahead evaluator (pick contract, ledger, nulls and diagnostics), agentic nodes that write picking modules, an agentic dream that audits and synthesizes, and a controller layer, all running on the recursive search engine w-recursi.",
+  "version": "1.0.83",
+  "description": "以代理迴圈探尋策略挑選政策之框架,含無前視評估器",
   "main": "dist/w-trade-adaptivess.umd.js",
   "dependencies": {
-    "w-recursi": "^1.0.49",
-    "w-trade-backtest": "^1.1.75",
-    "wsemi": "^1.9.106"
+    "w-cluster": "^1.0.101",
+    "w-recursi": "^1.0.50",
+    "w-statistic": "^1.0.105",
+    "w-trade-backtest": "^1.1.76",
+    "wsemi": "^1.9.107"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.36"
+    "w-package-tools": "^1.1.37"
   },
   "scripts": {
     "test": "mocha --no-parallel \"test/*.test.mjs\" --timeout 180000",
@@ -29,7 +31,11 @@
     "agent",
     "recursive",
     "quant",
-    "nodejs"
+    "nodejs",
+    "策略挑選",
+    "自適應挑選",
+    "無前視評估",
+    "walk-forward"
   ],
   "author": "yuda-lyu(semisphere)",
   "license": "MIT"

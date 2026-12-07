@@ -3,6 +3,7 @@ import path from 'path'
 import { settingsOrExit, argOf, cliMsgOf, inputMsgOf } from '../cfg.mjs'
 import { evalRunNumsOf } from '../eval/cfgNum.mjs'
 import { loadLedger, clipLedger } from '../eval/ledger.mjs'
+import { loadProfile } from '../eval/profile.mjs'
 import { makeEvaluator, ntStaticOf, mulberry32 } from '../eval/evalCore.mjs'
 import { loadPick } from '../eval/pickLoader.mjs'
 import { P as PI, assertIntrinsics, isIntegrityError } from '../eval/intrinsics.mjs'
@@ -118,6 +119,7 @@ let btStartBar = barOf(periodAt(st, 'backtest', 'start'))
 //    兩帳本皆涵蓋訓練期終點(nBars 為整數且 ≥ 界線: 短於界線之帳本其計數相同亦不代表期間完整; nBars 缺值者亦拒收)、全期帳本涵蓋回測期起點(nBars > 回測期起點之棒序; 否則重放無決策而旗標無意義)、策略數相同;
 //    兩帳本由同一策略庫建出且起點(time0)相同或其前無進場(ntStaticOf 自帳本起點計數)
 let ntStatic = null
+let profileBt = null
 {
     let Le = null
     try {
@@ -189,6 +191,18 @@ let ntStatic = null
         console.log(`ERROR 全期帳本與評估帳本之訓練期進場數不一致(${bad === -2 ? '策略數不同' : `策略序號 ${bad} 之訓練期進場數不同`}); 請以同一策略庫重建兩者`)
         process.exit(5)
     }
+    //策略之側寫與行為群(規則 R-EV-60): 沿用評估帳本之側寫(只用訓練期內之設計段之單算出; 兩帳本之策略與訓練期之進場已於上逐策略核對相同 ⇒ 側寫相同); 無檔者不掛(行為不變)
+    //  側寫檔不合(評估帳本已重建而未重建側寫等)⇒ 印其固定訊息、離開碼 5(與帳本之不一致同類)
+    try {
+        profileBt = loadProfile(st.eval.ledgerDir, Le)
+    }
+    catch (err) {
+        if (!/^invalid profile\.json/.test(String(err && err.message))) {
+            throw err
+        }
+        console.log(`ERROR ${err.message}`)
+        process.exit(5)
+    }
 }
 L.ntStatic = ntStatic
 //回測期終點之界線(規則 R-EV-52; 排程第 510 項): 全期帳本長於回測期終點者(涵蓋回測期之後之資料; 評估帳本止於回測期終點), 重放只計 [回測期起點, 回測期終點) 內之決策,
@@ -201,6 +215,9 @@ if (!(btEndBar > btStartBar)) {
     process.exit(2)
 }
 L = clipLedger(L, btEndBar)
+if (profileBt !== null) {
+    L.profile = profileBt
+}
 //eval.fitEnd 不在帳本之棒格線上等設定不合(規則 R-EV-44)⇒ 離開碼 2(未寫任何檔)
 let ev
 let evRun

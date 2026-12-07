@@ -8,6 +8,9 @@ import { loadLedger, loadIds, memberLedger } from './eval/ledger.mjs'
 import { buildLedger, LEDGER_VERSION } from './eval/ledgerBuild.mjs'
 import { scanPick, scanSnippet, loadPick, stripComments } from './eval/pickLoader.mjs'
 import { scoreOf } from './eval/score.mjs'
+import { loadProfile } from './eval/profile.mjs'
+import { buildProfile } from './profile/profileBuild.mjs'
+import { shrinkMean, poolByGroup, familyScore } from './profile/profilePool.mjs'
 import { createArsi } from './arsi/arsi.mjs'
 import { NODE_SCHEMA, DREAM_SCHEMA, TRUST, ACTIONS, OUTCOMES, IMPROVE_KINDS, TASK_TYPES, EXPAND_DECISIONS, ARM_KINDS, CLAIM_VERDICTS, checkArmProposals, checkNodeAgentPart, checkDreamAgentPart, tallyDream, renderNodeMd, renderDreamMd, createFileRecords, roundName } from './arsi/records.mjs'
 import { createToolbox } from './arsi/toolbox.mjs'
@@ -30,6 +33,7 @@ import { FD_ROOT, P, getSettings, argOf, readJson, writeJson } from './cfg.mjs'
  * 自適應挑選策略之探尋框架之聚合物件(與各模組之匯出為同一實體)
  *
  * 總組裝：makeProject(st, inject)(別名createAdaptivess)；評估器：buildLedger、loadLedger、memberLedger(成員重抽之半庫帳本)、ntStaticOf、makeEvaluator、loadPick、scoreOf；
+ * 策略之側寫：buildProfile(建 profile.json)、loadProfile(讀入並核對;掛到交給 makeEvaluator 之帳本之 L.profile 即提供 ctx.meta.profile / groups;memberLedger 之半庫帳本須於衍生之後才掛)、shrinkMean、poolByGroup、familyScore(群之匯集之純函數)；
  * 代理式迴圈之通用層：createArsi、createFileRecords、createToolbox、makeDispatch、checkQuota、createResourceMonitor、runRounds、acquireRunLock、appendEvent等；
  * 領域接線：makeTexts、makeVerify、scanTrace、buildPickStore、mkArm、decideArgsOf、makeToolboxRules等；專案接入：initProject、getSettings
  *
@@ -88,6 +92,13 @@ let WTradeAdaptivess = {
     scanSnippet,
     stripComments,
     scoreOf,
+
+    //策略之側寫與行為群(規則 R-EV-60)、群之匯集之輔助(規則 R-EV-61; 純函數; 匯入 w-statistic, 不能原樣複製進挑選模組)
+    buildProfile,
+    loadProfile,
+    shrinkMean,
+    poolByGroup,
+    familyScore,
 
     //代理式迴圈之通用層
     createArsi,

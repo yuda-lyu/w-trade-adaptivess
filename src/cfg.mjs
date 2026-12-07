@@ -197,7 +197,7 @@ let CLI_FLAGS = {
         'no-log': null,
     },
     backtest: { 'pick': '<module.mjs>', 'name': '<result-name>', 'dir': '<result-dir>', 'seed': '<N>', 'match-sides': '<0|1>', 'show': null },
-    build: { limit: '<N>', train: null },
+    build: { limit: '<N>', train: null, profile: null },
     rsi: {
         'mode': '<status|init|dry|round|board|validate|reverify|extfill|fill|frontier|annotate|dirtype>',
         'nodes': '<N>',

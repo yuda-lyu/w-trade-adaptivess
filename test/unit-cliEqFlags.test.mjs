@@ -89,7 +89,8 @@ describe('命令列旗標之等號寫法(排程第 590 項)', function () {
         }
         it('布林旗標(其後不接值: 原始碼以 === true 或 includes 判定)之清單釘死於表(null); 其餘皆為帶值之旗標(格式說明)', () => {
             //對應規格:「訊息指明須以空白分隔」之對象為帶值者; 布林旗標改寫為「須單獨書寫」
-            let BOOL = { eval: ['no-log'], backtest: ['show'], build: ['train'], rsi: ['dream-only', 'dry', 'force', 'keep-flags', 'no-member', 'no-postfit'], toolbox: [], launch: [] }
+            //build 之 profile: 只建策略之側寫(規則 R-EV-60; g_build.mjs --profile)
+            let BOOL = { eval: ['no-log'], backtest: ['show'], build: ['profile', 'train'], rsi: ['dream-only', 'dry', 'force', 'keep-flags', 'no-member', 'no-postfit'], toolbox: [], launch: [] }
             for (let [entry, tbl] of Object.entries(CLI_FLAGS)) {
                 assert.deepEqual(Object.keys(tbl).filter((k) => tbl[k] === null).sort(), BOOL[entry], entry)
             }

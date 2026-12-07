@@ -1,6 +1,9 @@
+import fs from 'fs'
 import path from 'path'
 import { settingsOrExit, argOf, P, cliMsgOf, isLocalTimeStr } from '../cfg.mjs'
 import buildLedger from '../eval/ledgerBuild.mjs'
+import { buildProfile } from '../profile/profileBuild.mjs'
+import { PROFILE_FILE } from '../eval/profile.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 
 
@@ -9,6 +12,7 @@ import { guardEntry } from '../domain/agentEntries.mjs'
 //                                 評估期 = 回測期, 節點與做夢經 g_eval.mjs 使用此帳本
 //                                 --limit 只建前 N 隻(試算用, 輸出落 <ledgerDir>_limitN)
 //  node g_build.mjs --train       只到訓練期終點之帳本(data/ledger/train; 核對或診斷用, 評估器不使用)
+//  node g_build.mjs --profile     只建評估帳本之策略側寫與行為群(<ledgerDir>/profile.json; 規則 R-EV-60; 帳本須已建; 不重建帳本; 設定見 settings.profile)
 //  保留期(settings.periods.holdoutFrom 起)與他幣之帳本不由本腳本建立: 該數據保留給監控日後檢定, 須另行授權
 //  外部序列(選配; 規則 R-EV-34): settings.source.seriesDir(相對專案根)下之各 <名>.json 一併建入帳本, 供挑選函數以 ctx.series 取用;
 //    序列同樣於帳本終點截斷(時間 ≥ 終點之列對不到棒; 訓練期帳本亦然); 未設定或資料夾不存在者不建入
@@ -40,12 +44,40 @@ if (limitArg !== null && !(typeof limitArg === 'number' && Number.isSafeInteger(
 }
 let limit = limitArg === null ? 0 : limitArg
 let train = argOf('train', false) === true
+//--profile(規則 R-EV-60): 只建評估帳本之策略側寫(<ledgerDir>/profile.json; 帳本須已建), 不重建帳本; 不與 --limit、--train 併用(離開碼 2; 於讀設定之前)
+let profileOnly = argOf('profile', false) === true
+if (profileOnly && (train || limitArg !== null)) {
+    console.log('invalid --profile: must not be used with --limit or --train')
+    process.exit(2)
+}
 //--limit 與 --train 不併用(原: --train 時 --limit 靜默被丟掉而建成完整之訓練期帳本; 同 g_rsi.mjs --dream-only 之處理)
 if (train && limitArg !== null) {
     console.log('invalid --limit: must not be used with --train')
     process.exit(2)
 }
 let st = settingsOrExit()
+if (profileOnly) {
+    let dir = st.eval.ledgerDir
+    if (!fs.existsSync(path.join(dir, 'meta.json'))) {
+        console.log('ERROR 評估帳本未建(缺 meta.json);請先 node g_build.mjs')
+        process.exit(2)
+    }
+    console.log(`建側寫: ${path.resolve(dir)}`)
+    let r
+    try {
+        r = buildProfile({ ledgerDir: dir, settings: st, log: (s) => console.log(s) })
+    }
+    catch (err) {
+        //設定(settings.profile、期間之界線、求解窗)、帳本(px.f64、未涵蓋訓練期終點)、K 線檔與帳本不合: 不寫出、離開碼 2(固定訊息, 不帶輸入值)
+        if (/^invalid /.test(String(err && err.message))) {
+            console.log(`ERROR ${err.message}`)
+            process.exit(2)
+        }
+        throw err
+    }
+    console.log(JSON.stringify(r))
+    process.exit(0)
+}
 let outDir = train ? path.join(path.dirname(path.resolve(st.eval.ledgerDir)), 'train') : (limit > 0 ? `${st.eval.ledgerDir}_limit${limit}` : st.eval.ledgerDir)
 let endTime = train ? st.periods.train.end : st.periods.backtest.end
 //保留期之門(R-EV-54 ①; 安全閘): 帳本終點與保留期起點給了而不是時間字串(非字串或不可解析)⇒ 不建(離開碼 2; 於任何寫入之前; 訊息固定、不帶輸入值)
@@ -97,6 +129,20 @@ catch (err) {
     throw err
 }
 console.log(JSON.stringify({ key: meta.key, endTime: meta.endTime, ...(meta.startTime !== undefined ? { startTime: meta.startTime } : {}), nBars: meta.nBars, nStrategies: meta.nStrategies, nOrders: meta.nOrders, nUnsettled: meta.nUnsettled, check: meta.check, seriesNames: meta.seriesNames, ...(meta.unit ? { unit: meta.unit, unitStat: meta.unitStat } : {}), buildSec: meta.buildSec }))
+//策略之側寫(規則 R-EV-60): 帳本夾內原有之 profile.json 屬於重建前之帳本(其 ledgerKey 與新帳本之鍵不同)⇒ 列一行 WARN(離開碼仍 0; 不刪檔 —— 評估時該側寫被拒〔PROFILE_INVALID〕直至重建)
+{
+    let fpProf = path.join(outDir, PROFILE_FILE)
+    if (fs.existsSync(fpProf)) {
+        let lk = null
+        try {
+            lk = JSON.parse(fs.readFileSync(fpProf, 'utf8')).ledgerKey
+        }
+        catch (err) {}
+        if (lk !== meta.key) {
+            console.log('WARN 帳本夾內之策略側寫(profile.json)屬於重建前之帳本;請重建側寫: node g_build.mjs --profile(未重建前評估一律拒跑)')
+        }
+    }
+}
 //單一策略之峰值名義(規則 R-EV-43; 只記錄): 有超過研究用本金者列一行醒目之說明(離開碼仍 0)
 if (meta.unit && meta.unitStat.nStrategyOverUIni > 0) {
     console.log(`WARN 單一策略之全期最大同時持倉名義超過研究用本金 ${meta.unit.uIni}u 者 ${meta.unitStat.nStrategyOverUIni} 隻(最大者 ${meta.unitStat.strategyPeakFile} ${meta.unitStat.strategyPeakNotional}u);只記錄、帳本已寫出 —— 研究用本金之檢查只施於挑選後之持倉組合(評估器)`)

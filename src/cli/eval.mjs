@@ -6,6 +6,7 @@ import { loadLedger, memberLedger, subsetLedger } from '../eval/ledger.mjs'
 import { parseSubsetRule, subsetMaskOf, SUBSET_MSG, SUBSET_MEMBER_MSG } from '../eval/subsetRule.mjs'
 import { makeEvaluator, ntStaticOf, isCapitalError } from '../eval/evalCore.mjs'
 import { normUnit, sameUnit } from '../eval/unit.mjs'
+import { loadProfile, PROFILE_FILE } from '../eval/profile.mjs'
 import { trainFromBarOf, gridCheck, checkEvalSettings, evalNumsOf, evalListsOf, wholeBarsOf, periodAt, configMsgOf } from '../eval/barGrid.mjs'
 import { cfgNumOf, cfgListOf, evalRunNumsOf, phaseCountOf, phaseText, phaseCountOfMetrics, phaseCountOfAll } from '../eval/cfgNum.mjs'
 import { loadPick, loadExt } from '../eval/pickLoader.mjs'
@@ -347,6 +348,31 @@ let Lfull = loadLedger(ledgerDir)
         process.exit(2)
     }
 }
+//策略之側寫與行為群(規則 R-EV-60): 帳本夾有 profile.json 者讀入並核對屬於此帳本(全庫; 半庫與子庫依 srcIdx 對應), 其後掛到最終之帳本(L.profile ⇒ ctx.meta.profile、ctx.meta.groups); 無檔者不掛(行為不變)
+//  側寫檔不合(帳本已重建而未重建側寫、內容被改、形狀不合)⇒ 印其固定訊息、離開碼 2(給 --out 者寫失敗之結果檔 { ok: false, code: 'PROFILE_INVALID' }; 不記評估紀錄)
+//  迴圈之重放改用他份帳本者(ARSI_HARNESS=1 且 ARSI_LEDGER_DIR): 評估帳本有側寫而該帳本無者不評估(code 'PROFILE_MISSING'; 否則用到側寫之成品於該帳本上靜默改變行為)—— 該帳本之側寫以聚合入口之 buildProfile 另建
+let profile = null
+{
+    let failProfile = (msg, code) => {
+        console.log(msg)
+        if (fpOut && fpOut !== true) {
+            writeJson(path.resolve(fpOut), { ok: false, ...memberInfo(), error: msg, code })
+        }
+        process.exit(2)
+    }
+    try {
+        profile = loadProfile(ledgerDir, Lfull)
+    }
+    catch (err) {
+        if (/^invalid profile\.json/.test(String(err && err.message))) {
+            failProfile(err.message, 'PROFILE_INVALID')
+        }
+        throw err
+    }
+    if (profile === null && harnessEnv && Boolean(process.env.ARSI_LEDGER_DIR) && fs.existsSync(path.join(st.eval.ledgerDir, PROFILE_FILE))) {
+        failProfile('invalid ledger: must have a strategy profile (profile.json) like the evaluation ledger (ledger of ARSI_LEDGER_DIR; build it with buildProfile)', 'PROFILE_MISSING')
+    }
+}
 //成員重抽: 半庫帳本(memberLedger 之入口另比對內建物件; 與讀帳本同為同步, 其間不會再執行模組之程式); 之後之評估期間、訓練期之進場數、評估器皆以半庫帳本為準
 let L = member ? memberLedger(Lfull, member.salt, member.half) : Lfull
 if (member) {
@@ -409,6 +435,9 @@ if (subset) {
     subset = { ...subset, n: L.n, nFull: Lfull.n, nLong, nShort: L.n - nLong, ...(sm.topFamilies ? { topFamilies: sm.topFamilies } : {}) }
 }
 L.ntStatic = trainFrom === null ? ntStaticOf(L, trainEndBar) : ntStaticOf(L, trainEndBar, trainFrom)
+if (profile !== null) {
+    L.profile = profile
+}
 let win = periodArg === 'train' ? { toBar: trainEndBar } : { fromBar: btStartBar }
 if (periodArg === 'train' && trainFrom !== null) {
     win = { fromBar: trainFrom, toBar: trainEndBar }
