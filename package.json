@@ -1,17 +1,17 @@
 {
   "name": "w-trade-adaptivess",
-  "version": "1.0.88",
+  "version": "1.0.89",
   "description": "以代理迴圈探尋策略挑選政策之框架,含無前視評估器",
   "main": "dist/w-trade-adaptivess.umd.js",
   "dependencies": {
-    "w-cluster": "^1.0.105",
-    "w-recursi": "^1.0.54",
-    "w-statistic": "^1.0.109",
-    "w-trade-backtest": "^1.1.80",
-    "wsemi": "^1.9.111"
+    "w-cluster": "^1.0.106",
+    "w-recursi": "^1.0.55",
+    "w-statistic": "^1.0.110",
+    "w-trade-backtest": "^1.1.81",
+    "wsemi": "^1.9.112"
   },
   "devDependencies": {
-    "w-dispatch-ai": "^1.0.149",
+    "w-dispatch-ai": "^1.0.151",
     "w-package-tools": "^1.1.40"
   },
   "scripts": {
