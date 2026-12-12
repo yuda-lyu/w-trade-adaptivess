@@ -232,13 +232,26 @@ describe('寫入型入口取輪次鎖(R-RUN-15;排程第 622 項 ②)', function
         assert.ok(idx(sm, /takeRoundLockOrExit\(/, 'searchMap') < idx(sm, /P\.rsi\.init\(\)/, 'searchMap') && idx(sm, /P\.rsi\.init\(\)/, 'searchMap') < idx(sm, /P\.writeSearchMap\(\)/, 'searchMap'), 'searchMap: 取鎖先於 rsi.init() 與 writeSearchMap')
     })
 
-    it('永久例外不得取鎖、pickStore / searchMap 不被輪次行程或 agent 以子行程呼叫(原始碼; 排程第 655 項 ①): roundDigest.mjs 與 toolbox.mjs 不取鎖; src 內除其自身與 agent 拒跑之表外無程式碼引用二者之檔名', () => {
+    it('永久例外不得取鎖、pickStore / searchMap 不被輪次行程或 agent 以子行程呼叫(原始碼; 排程第 655 項 ①): roundDigest.mjs 與 toolbox.mjs 不取鎖; g_rsi.mjs --mode add 不取鎖(Q2); src 內除其自身與 agent 拒跑之表外無程式碼引用二者之檔名', () => {
         let code = (fp) => fs.readFileSync(fp, 'utf8').split(/\r?\n/).filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l)).join('\n')
         let walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]))
         //永久例外(R-RUN-15): 輪次行程持鎖時以 spawnSync 呼叫 roundDigest.mjs --out; 做夢 agent 於輪中執行 g_toolbox.mjs(載入 src/cli/toolbox.mjs)—— 二者取鎖會擋住輪次自己或做夢 agent
         for (let rel of [['src', 'tools', 'roundDigest.mjs'], ['src', 'cli', 'toolbox.mjs']]) {
             let s = code(path.join(FD_ROOT, ...rel))
             assert.ok(!/takeRoundLockOrExit|acquireRunLock|roundLockPathOf|round\.lock/.test(s), `${rel.join('/')} 不得取輪次鎖(永久例外)`)
+        }
+        //永久例外(R-RUN-15; 2026-12-12 主控裁定 Q2 甲): g_rsi.mjs --mode add(加派)不取鎖 —— 執行中之輪次持有該鎖; 請求為原子寫入之獨立檔、受理在引擎之樹鎖內
+        //  範圍: 該模式之區塊(`else if (mode === 'add') {` 至下一個模式區塊)、檔首之請求檔檢查(addReqOrExit)與領域之 addNode(至下一個方法)皆不得取鎖
+        let rsiCode = code(path.join(FD_ROOT, 'src', 'cli', 'rsi.mjs'))
+        let addBlk = /\nelse if \(mode === 'add'\) \{\n([\s\S]*?)\n\}\nelse if \(mode === /.exec(rsiCode)
+        assert.ok(addBlk && /P\.addNode\(addReq,/.test(addBlk[1]), 'rsi.mjs 之 add 區塊(含 P.addNode 之呼叫)')
+        let headChk = /\nlet addReqOrExit = \(\) => \{\n([\s\S]*?)\n\}\nlet addReq = mode === 'add' \? addReqOrExit\(\) : null\n/.exec(rsiCode)
+        assert.ok(headChk && /argStrOf\('file', ''\)/.test(headChk[1]), 'rsi.mjs 檔首之 addReqOrExit')
+        let domCode = code(path.join(FD_ROOT, 'src', 'domain', 'domain.mjs'))
+        let addNodeFn = /\n( +)let addNode = [\s\S]*?\n\1\}\n/.exec(domCode)
+        assert.ok(addNodeFn && /addToRound\(/.test(addNodeFn[0]), 'domain.mjs 之 addNode(含 rsi.addToRound 之呼叫)')
+        for (let [who, s] of [['rsi.mjs 之 --mode add 區塊', addBlk[1]], ['rsi.mjs 之 addReqOrExit', headChk[1]], ['domain.mjs 之 addNode', addNodeFn[0]]]) {
+            assert.ok(!/lockOrExit|takeRoundLockOrExit|acquireRunLock|peekRunLock|roundLockPathOf|round\.lock/.test(s), `${who} 不得取輪次鎖(永久例外; Q2)`)
         }
         //輪次行程以 spawnSync 呼叫之腳本只有 roundDigest.mjs(g_rsi.mjs 之 FP_DIGEST); 引用 pickStore.mjs / searchMap.mjs 之檔名者只有二者自身之檔(說明文字)與 agentEntries.mjs 之拒跑表(標籤字串)
         let refs = walk(path.join(FD_ROOT, 'src')).filter((fp) => fp.endsWith('.mjs') && /tools\/(?:pickStore|searchMap)\.mjs|['"](?:pickStore|searchMap)\.mjs['"]/.test(code(fp))).map((fp) => path.relative(FD_ROOT, fp).replace(/\\/g, '/'))

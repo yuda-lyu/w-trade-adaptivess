@@ -17,7 +17,7 @@ let valOf = (args, k) => {
 }
 //setArg, `--k v` 之 v 於 g_rsi.mjs 是否算「給了值」(同其 `cl && cl !== true`: 只有旗標、空字串、數字樣而值為 0 者皆否)
 let setArg = (v) => typeof v === 'string' && v !== '' && !(/^-?\d+(\.\d+)?$/.test(v) && Number(v) === 0)
-//rsiWrites, g_rsi.mjs 之各模式: 唯讀 = status(預設)、dry、frontier(未給 --close / --rearm 之值)、fill --dry; 其餘(init、board、round、validate、reverify、extfill、fill、
+//rsiWrites, g_rsi.mjs 之各模式: 唯讀 = status(預設)、dry、frontier(未給 --close / --rearm 之值)、fill --dry; 其餘(init、board、round、add〔加派之請求,R-RUN-19〕、validate、reverify、extfill、fill、
 //  frontier --close / --rearm(--rearm 缺 --to / --why 者照現行只印用法, 亦拒 —— 從嚴)、annotate、dirtype、未知之模式〔照現行印用法前會組裝專案〕)= 寫檔
 let RSI_READ = ['status', 'dry']
 let rsiWrites = (args) => {

@@ -246,6 +246,17 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
             }
             L.push('')
         }
+        //主控之加派說明(2026-12-11; 本節點為主控於本輪臨時加派且附說明者才有; 其餘逐字不變)
+        if (typeof t.addBrief === 'string' && t.addBrief) {
+            L.push('### 主控之加派說明(本節點為主控於本輪臨時加派)')
+            L.push('')
+            L.push('下列為主控之原文,**為本節點之任務內容**(與上列中性預設牴觸時以此為準,並於 `code.notes` 註明);做不到或不同意之處,於 `conclusion.limitations` 逐項寫明。')
+            L.push('')
+            for (let l of t.addBrief.split(/\r?\n/)) {
+                L.push(`> ${l}`)
+            }
+            L.push('')
+        }
         L.push('## 2. 起點')
         L.push('')
         if (t.base) {

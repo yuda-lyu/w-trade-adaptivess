@@ -7,7 +7,7 @@ import { specHash } from '../src/engineApi.mjs'
 import * as RUN from '../src/arsi/runner.mjs'
 import { makeTmp } from './tools/synthLedger.mjs'
 //新增之具名匯出以命名空間取得(修前之複本無此匯出時, 本檔仍可載入, 各案以斷言失敗呈現而非整檔載入失敗)
-let { STOP_FILE, stopFileOf, stopFileExists } = RUN
+let { STOP_FILE, stopFileOf, stopFileExists, pauseFileOf } = RUN
 
 
 //補算(domain.mjs 之 fill; g_rsi.mjs --mode fill)之停止檔(排程第 545 項; Gitea #184 §7; R-RUN-12)
@@ -163,6 +163,48 @@ describe('補算之停止檔(R-RUN-12)', function () {
         assert.deepEqual(r.stopped, { file: relStop(st), done: 0, rest: 3 })
         assert(r.lines.some((l) => l.includes('因停止檔提前結束') && l.includes('已完成 0 個(已取者皆做完, 含失敗者)、未完成 3 個')), r.lines.join('|'))
         assert.deepEqual(fillFilesOf(st), [])
+    })
+
+    //暫停檔(2026-12-11; PAUSE = 停在下一個安全點; 補算之安全點同停止檔 = 取下一個成品之前): 回傳之 stopped 帶 pause、摘要寫「因暫停檔提前結束」; 刪除後再補算即續
+    it('補算進行中建立暫停檔(par 1): 已取之成品做完、不再取新成品、正常結束; stopped = { file: 暫停檔, done 1, rest 2, pause: true }、摘要寫明; 刪除暫停檔後再補算即續', async () => {
+        let { P, st, calls, runEval, setHook } = mk()
+        let at = null
+        setHook(async ({ nodeId }) => {
+            if (at === null) {
+                at = nodeId
+                fs.writeFileSync(pauseFileOf(st.rsi.root), '', 'utf8')
+            }
+        })
+        let r = await P.fill({ runEval })
+        let relPause = path.relative(FD_ROOT, pauseFileOf(st.rsi.root)).replace(/\\/g, '/')
+        assert.equal(r.results.length, 1)
+        assert(calls.every((c) => c.nodeId === at), JSON.stringify(calls))
+        assert.deepEqual(r.stopped, { file: relPause, done: 1, rest: 2, pause: true })
+        assert.equal(r.lines.find((l) => l.includes('提前結束')), `因暫停檔提前結束(暫停檔 ${relPause} 存在): 本次待算 3 個成品, 已完成 1 個(已取者皆做完, 含失敗者)、未完成 2 個(未完成者留為待補算; 刪除暫停檔後重跑即續)`)
+        assert.deepEqual(fillFilesOf(st), [`${at}.json`])
+        let before = calls.length
+        fs.rmSync(pauseFileOf(st.rsi.root))
+        setHook(null)
+        let r2 = await P.fill({ runEval })
+        assert.deepEqual(r2.plan, { nTasks: 2, nCurrent: 1 })
+        assert.strictEqual(r2.stopped, undefined)
+        assert(calls.slice(before).every((c) => c.nodeId !== at), '已做者不重算')
+        assert.equal(fillFilesOf(st).length, 3)
+    })
+
+    it('停止檔與暫停檔皆在(開始前): 以停止檔為準(stopped 不帶 pause、摘要為「因停止檔提前結束」); 只有暫停檔 ⇒ stopped 帶 pause、done 0', async () => {
+        let { P, st, calls, runEval } = mk()
+        fs.mkdirSync(st.rsi.root, { recursive: true })
+        fs.writeFileSync(stopFileOf(st.rsi.root), '', 'utf8')
+        fs.writeFileSync(pauseFileOf(st.rsi.root), '', 'utf8')
+        let r = await P.fill({ runEval })
+        assert.equal(calls.length, 0)
+        assert.deepEqual(r.stopped, { file: relStop(st), done: 0, rest: 3 })
+        assert(r.lines.some((l) => l.startsWith('因停止檔提前結束')) && !r.lines.some((l) => l.includes('暫停檔')), r.lines.join('|'))
+        fs.rmSync(stopFileOf(st.rsi.root))
+        let r2 = await P.fill({ runEval })
+        assert.equal(calls.length, 0)
+        assert.deepEqual(r2.stopped, { file: path.relative(FD_ROOT, pauseFileOf(st.rsi.root)).replace(/\\/g, '/'), done: 0, rest: 3, pause: true })
     })
 
     it('併行 2: 兩個工作者各取一個成品後, 停止檔建立於兩者皆進行中 ⇒ 兩者做完、第三個不取(已完成 2、未完成 1); 工作者於資源閘之等待之後、取用之前檢查', async () => {

@@ -15,7 +15,7 @@ let { CLI_FLAGS, CLI_ENUMS, CLI_MODE_FLAGS, CLI_MODE_OWN, CLI_MODE_NEEDS, cliMsg
 let NODE = process.execPath
 let SECRET = 'secret-token-xyz'
 let RSI_SRC = path.join(FD_ROOT, 'src', 'cli', 'rsi.mjs')
-let MODES = ['status', 'init', 'board', 'dry', 'round', 'validate', 'reverify', 'extfill', 'fill', 'frontier', 'annotate', 'dirtype']
+let MODES = ['status', 'init', 'board', 'dry', 'round', 'validate', 'reverify', 'extfill', 'fill', 'frontier', 'annotate', 'dirtype', 'add']
 
 //獨立之預期(依 src/cli/rsi.mjs 各模式區塊實際讀取之旗標逐一寫成; 下「原始碼盤點」案核對其與原始碼一致, 並核對 CFG.CLI_MODE_FLAGS 與此相同)
 let LEGAL = {
@@ -31,6 +31,8 @@ let LEGAL = {
     frontier: ['close', 'rearm', 'to', 'why', 'base', 'claim'],
     annotate: ['round', 'file'],
     dirtype: ['round', 'file'],
+    //加派(2026-12-11; R4): --file <請求.json>、--round N
+    add: ['round', 'file'],
 }
 //--file 之模式相容由進入檔自己檢查(取決於 --dream-only; CLI_MODE_OWN), 通用檢查不判
 let OWN_SKIP = ['file']
@@ -66,7 +68,7 @@ describe('命令列之「模式 × 旗標」與 g_backtest.mjs --seed 之拒收(
             assert.deepEqual(CLI_MODE_NEEDS, { rsi: { frontier: NEEDS } })
         })
 
-        it('原始碼盤點: src/cli/rsi.mjs 各模式區塊內讀取之旗標 ⊆ 該模式之表(新增讀取而未列於表者即失敗); 表內未見於區塊者只限於區塊外讀取之旗標(--nodes 等五個規模旗標於組裝專案時讀、--dream-only 與 --file 於檔首之只做夢輪次檢查)', () => {
+        it('原始碼盤點: src/cli/rsi.mjs 各模式區塊內讀取之旗標 ⊆ 該模式之表(新增讀取而未列於表者即失敗); 表內未見於區塊者只限於區塊外讀取之旗標(--nodes 等五個規模旗標於組裝專案時讀、--dream-only 與 --file 於檔首之只做夢輪次檢查、add 之 --file 於檔首之請求檔檢查)', () => {
             let src = fs.readFileSync(RSI_SRC, 'utf8').split(/\r?\n/)
             //區塊: `if (mode === 'x') {` 或 `else if (mode === 'x') {` 起至下一個同形之行(頂層; 無縮排)
             let starts = []
@@ -96,7 +98,8 @@ describe('命令列之「模式 × 旗標」與 g_backtest.mjs --seed 之拒收(
                 out.delete('mode')
                 return [...out].sort()
             }
-            let topLevel = { dry: ['nodes', 'arms', 'parallel', 'workers', 'rounds'], round: ['nodes', 'arms', 'parallel', 'workers', 'rounds', 'dream-only', 'file'] }
+            //  add 之 --file 於檔首之 addReqOrExit 讀(2026-12-12 D10: 請求檔之錯先於組裝專案, 離開碼 2)
+            let topLevel = { dry: ['nodes', 'arms', 'parallel', 'workers', 'rounds'], round: ['nodes', 'arms', 'parallel', 'workers', 'rounds', 'dream-only', 'file'], add: ['file'] }
             let nScanned = 0
             for (let m of MODES) {
                 let read = flagsIn(blocks[m])
@@ -114,6 +117,8 @@ describe('命令列之「模式 × 旗標」與 g_backtest.mjs --seed 之拒收(
                 assert(head.includes(`cliInt('${f}')`), `cliInt('${f}')`)
             }
             assert(head.includes('process.argv.includes(\'--dream-only\')') && head.includes('process.argv.indexOf(\'--file\')'), '--dream-only 與 --file 於檔首讀取')
+            assert(/let addReqOrExit = \(\) => \{\r?\n(?:.*\r?\n)*?\s*let fpReq = argStrOf\('file', ''\)/.test(head) && /^let addReq = mode === 'add' \? addReqOrExit\(\) : null$/m.test(head), 'add 之 --file 於檔首(addReqOrExit)讀取, 只於 --mode add 呼叫')
+            assert(!/argStrOf\('file'|argOf\('file'/.test(blocks.add), 'add 區塊不再讀 --file(只用檔首之 addReq)')
             assert(blocks.dry.includes('P.run.nodesPerRound') && blocks.round.includes('P.run'), 'dry 與 round 使用 P.run(規模旗標之去處)')
             for (let m of MODES.filter((x) => x !== 'dry' && x !== 'round')) {
                 assert(!blocks[m].includes('P.run'), `${m} 不使用 P.run`)

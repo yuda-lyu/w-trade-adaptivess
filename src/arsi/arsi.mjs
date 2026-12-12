@@ -58,6 +58,7 @@ let readJson = (fp) => {
  * @param {Function} [opt.gate=null] 輸入派工前之閘函數,形式 async ({ role, id, round }),預設null
  * @param {Object} [opt.toolbox=null] 輸入共用工具區物件(如 createToolbox 之回傳),預設null
  * @param {Function} [opt.log=()=>{}] 輸入記錄函數,預設空函數
+ * @param {String} [opt.runningDir=null] 輸入派工進行中之標記夾(給了才啟用:派工期間寫 <runningDir>/<nodeId>.json、結束即刪;下次派同一節點見之 ⇒ 前次中斷, 工作夾之殘留移入 interrupted_{k});預設null(不寫標記, 與改前相同)
  * @returns {Object} 回傳物件,含方法 runNode(執行節點任務)、runDream(執行一輪做夢)、applyDream(把做夢審計寫回節點並經注入之 actions 處置)、roundEnd(觸發 onRoundEnd)、nodeWorkDir(節點工作夾路徑)、dreamWorkDir(做夢工作夾路徑)
  * @example
  * let arsi = createArsi({ records, dispatch, verify, texts, workDir: './work' })
@@ -85,6 +86,8 @@ let createArsi = (opt) => {
     let gate = fnOpt(o.gate, 'opt.gate')
     let toolbox = o.toolbox === undefined || o.toolbox === null ? null : objAnyReq(o.toolbox, 'opt.toolbox')
     let log = typeof o.log === 'function' ? o.log : () => {}
+    //runningDir(2026-12-11; 選配): 給了須為非空字串; 未給(undefined、null)= 不寫派工標記(與改前相同)
+    let runningDir = o.runningDir === undefined || o.runningDir === null ? null : strReq(o.runningDir, 'opt.runningDir')
 
     //passGate, 派工前之閘(選配); 閘本身出錯不擋派工
     let passGate = async (x) => {
@@ -117,13 +120,64 @@ let createArsi = (opt) => {
     //  派工結果 quota: true(額度用盡而未完成; 規則 R-RUN-8)⇒ 不重跑驗證、節點文件記 failed、拋錯(錯誤物件附 doc 並帶 quota: true 與 transient: true)
     //  slot(選配; 節點之混用之序號 i, 自 0 起; 由呼叫端決定 —— 領域層取該輪之計畫之次序, 重做沿用節點文件所記者): 給了 ⇒ 原樣交給 dispatch('node', { …, slot })
     //    並記入節點文件之 agent.slot; 未給(undefined、null)⇒ 派工之輸入與節點文件皆與既有相同; 給了而不是非負整數 ⇒ reject 固定訊息(決定所用之模型 = 影響計費; 先於任何寫入)
-    let runNode = async ({ nodeId, spec, round, task, rework = null, slot = null }) => {
+    //派工進行中之標記(2026-12-11; opt.runningDir 給了才啟用): 派工之前寫入 <runningDir>/<nodeId>.json({ nodeId, round, attempt, pid, startedAt }; 放在工作夾之根以外 ⇒ agent 所見之工作夾與其根皆與改前相同),
+    //  runNode 結束時(成功、失敗、拋錯)刪除 ⇒ 只有行程被殺 / 重開機才會留下
+    //  下一次對同一節點之 runNode 見之 ⇒ 該次派工中斷: 工作夾內之檔與夾(attempt{n}、interrupted_{n} 之存查夾除外)與標記移入 interrupted_{k} 存查(標記改名為 .running.json), 再照常派工(重跑; 中斷之 agent 無從續)
+    //  同一節點不會被兩個行程同時派工(引擎之認領為之保證)⇒ 不以標記之 pid 判存活(重開機後 pid 被重用而誤判)
+    let runningFileOf = (nodeId) => (runningDir ? path.join(runningDir, `${nodeId}.json`) : null)
+    let runNode = async (opt) => {
+        let ctl = { marked: false }
+        try {
+            return await runNodeOnce(opt, ctl)
+        }
+        finally {
+            if (ctl.marked && runningFileOf(opt.nodeId)) {
+                try {
+                    fs.rmSync(runningFileOf(opt.nodeId), { force: true })
+                    //標記夾已空 ⇒ 一併移除(未中斷之輪結束後狀態根與改前相同); 他節點之標記仍在者 rmdir 失敗即保留
+                    fs.rmdirSync(runningDir)
+                }
+                catch (err) {}
+            }
+        }
+    }
+    let runNodeOnce = async ({ nodeId, spec, round, task, rework = null, slot = null }, ctl) => {
         if (slot !== null && slot !== undefined && !(Number.isSafeInteger(slot) && slot >= 0)) {
             throw badInput('opt.slot', 'a non-negative integer')
         }
         let slotOn = slot !== null && slot !== undefined
         let wd = nodeWorkDir(nodeId)
         fs.mkdirSync(wd, { recursive: true })
+        //上一次派工中斷之殘留(見 runningFileOf): 移入 interrupted_{k} 存查(先於重做之封存 ⇒ 半成品不混入 attempt{n})
+        let fpRunning = runningFileOf(nodeId)
+        if (fpRunning && fs.existsSync(fpRunning)) {
+            let was = readJson(fpRunning) || {}
+            let k = 1
+            while (fs.existsSync(path.join(wd, `interrupted_${k}`))) {
+                k++
+            }
+            let fdInt = path.join(wd, `interrupted_${k}`)
+            fs.mkdirSync(fdInt, { recursive: true })
+            for (let f of fs.readdirSync(wd)) {
+                if (/^(attempt\d+|interrupted_\d+)$/.test(f)) {
+                    continue
+                }
+                fs.renameSync(path.join(wd, f), path.join(fdInt, f))
+            }
+            fs.renameSync(fpRunning, path.join(fdInt, '.running.json'))
+            log(`節點 ${nodeId.slice(0, 8)} 之上一次派工未正常結束(${Number.isInteger(was.round) ? roundName(was.round) : '?'} 第 ${was.attempt || '?'} 次;pid ${was.pid || '?'}):殘留移入 interrupted_${k} 存查後重跑`)
+            //中斷者為重做(2026-12-12): 其起點之成品副本(重做之封存時留於工作夾者)已隨殘留移入 interrupted_{k} ⇒ 自前一次之封存夾 attempt{n} 補回(內容 = 前一次之交付版; 任務書所寫「另留一份供你修改」)
+            //  封存夾無該檔(前一次未交付該成品)⇒ 不補(與一般重做相同)
+            let prevInt = records.getNodeDoc(nodeId)
+            if (prevInt) {
+                let fdOld = path.join(wd, `attempt${prevInt.attempt || 1}`)
+                for (let f of artifactFiles) {
+                    if (fs.existsSync(path.join(fdOld, f)) && fs.statSync(path.join(fdOld, f)).isFile()) {
+                        fs.copyFileSync(path.join(fdOld, f), path.join(wd, f))
+                    }
+                }
+            }
+        }
         let prev = records.getNodeDoc(nodeId)
         let attempt = prev ? (prev.attempt || 1) + 1 : 1
         //重做: 前一次之交付物移入 attempt{n} 夾存查(成品檔 artifactFiles 留一份副本給 agent 當起點)
@@ -157,6 +211,11 @@ let createArsi = (opt) => {
         fs.writeFileSync(path.join(wd, 'brief.md'), texts.nodeBrief(ctx), 'utf8')
         fs.writeFileSync(path.join(wd, 'node.template.json'), JSON.stringify(texts.nodeTemplate(ctx), null, 1), 'utf8')
         await passGate({ role: 'node', id: nodeId, round })
+        if (fpRunning) {
+            fs.mkdirSync(runningDir, { recursive: true })
+            fs.writeFileSync(fpRunning, JSON.stringify({ nodeId, round, attempt, pid: process.pid, startedAt: nowIso() }), 'utf8')
+            ctl.marked = true
+        }
         let startedAt = nowIso()
         let t0 = Date.now()
         log(`節點 ${nodeId.slice(0, 8)} 第 ${attempt} 次派工(${spec.arms ? spec.arms.join('+') : ''})`)

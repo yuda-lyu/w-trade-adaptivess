@@ -260,7 +260,7 @@ describe('命令列旗標之嚴格檢查(未列之旗標、重複、無值、列
 
         it('rsi: --dream-only 只用於 --mode round; --file 只用於 --mode annotate、dirtype 與 round --dream-only(原: 靜默忽略 —— `--mode round --file <檔>` 忘了 --dream-only 者起一個完整之輪次〔會派工〕而忽略該檔)', () => {
             let DREAM = 'invalid --dream-only: must be used with --mode round'
-            let FILE = 'invalid --file: must be used with --mode annotate, --mode dirtype or --mode round --dream-only'
+            let FILE = 'invalid --file: must be used with --mode annotate, --mode dirtype, --mode add or --mode round --dream-only'
             for (let [args, want] of [
                 [['--mode', 'status', '--dream-only'], DREAM],
                 [['--dream-only'], DREAM],

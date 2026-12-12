@@ -22,7 +22,7 @@ import { agentsCheck } from '../arsi/inputs.mjs'
 import { todayTW } from '../arsi/dayTW.mjs'
 import { makeDispatch, wdaMsgOf } from '../arsi/dispatchers.mjs'
 import { createResourceMonitor } from '../arsi/resources.mjs'
-import { resolveRunConfig, stopFileOf, stopFileExists } from '../arsi/runner.mjs'
+import { resolveRunConfig, stopFileOf, stopFileExists, pauseFileOf, pauseFileExists } from '../arsi/runner.mjs'
 import { maxArmsOf, refCountsOf, reverifyParOf, docLimitsOf, preflightOf, resourceCfgOf } from '../arsi/rsiNums.mjs'
 import { makeTexts, GUIDE, guideText, OUT_SATURATED_NOTE } from './texts.mjs'
 import { nullDrawsOf, nullFloorText, phaseCountOf, phaseText, phaseCountOfMetrics, phaseCountOfAll } from './factsText.mjs'
@@ -752,7 +752,9 @@ let makeProject = (st = getSettings(), inject = {}) => {
         FD_ROOT,
         layerOfSpec,
         refsOf: (spec, nodeId = null) => {
-            let t = taskFor(spec, null, { nodeId }); return [...t.refs.filter((r) => r.nodeId).map((r) => r.nodeId), ...dirWorkIds(t.direction), ...dirNodeIds(t.direction)]
+            //輪內續跑(2026-12-11): 節點階段(該節點仍為 planned)之驗證排除同輪已入樹之節點(與派工時之參考相同; 改前同輪之節點於節點階段本不在樹上 ⇒ 逐字同改前)
+            let stub = rsi.store.getNode(nodeId || idOf(spec))
+            let t = taskFor(spec, null, { nodeId, excludeRound: stub && stub.status === 'planned' && Number.isInteger(stub.round) ? stub.round : null }); return [...t.refs.filter((r) => r.nodeId).map((r) => r.nodeId), ...dirWorkIds(t.direction), ...dirNodeIds(t.direction)]
         }
     })
     //maxPercent: 訂閱之用量守門之門檻, 與起跑前之額度檢查同一個設定(settings.rsi.preflight.quotaMaxPercent; 未設取 95; 規則 R-RUN-8); 各角色另可設 agents.<role>.quotaMaxPercent(優先)
@@ -829,7 +831,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 let round = protocol && protocol.round ? protocol.round : peekRound(rsi.paths) - 1
                 //混用之序號(agents.node.mix 設了才帶; 見 slotFor): 本節點於該輪之計畫內之位置
                 let slot = slotFor(nodeId, round)
-                let { raw } = await arsi.runNode({ nodeId, spec, round, task: taskFor(spec, round, { prepare: true }), ...(slot !== null ? { slot } : {}) })
+                let { raw } = await arsi.runNode({ nodeId, spec, round, task: taskFor(spec, round, { prepare: true, excludeRound: round, ...(protocol && protocol.add && typeof protocol.add.brief === 'string' && protocol.add.brief ? { addBrief: protocol.add.brief } : {}) }), ...(slot !== null ? { slot } : {}) })
                 return raw
             },
         },
@@ -917,7 +919,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
 
     //taskFor(spec, round, { prepare, nodeId }): 節點任務之內容; prepare = true(派工 / 重做時)另把參考節點之成品複製進節點之工作夾
     //  nodeId: 本節點之 id(工作夾、參考清單之「不含自己」、隨機對照之組別皆依之); 重做與驗證時由呼叫端給樹上之 id(評估環境之鍵改變後與 idOf(spec) 不同); 未給 = idOf(spec)(首次派工)
-    let taskFor = (spec, round = null, { prepare = false, nodeId = null } = {}) => {
+    //  excludeRound(2026-12-11; 輪內續跑): 較佳節點之參考不含該輪之節點(節點一完成即入樹 ⇒ 節點階段中同輪先完成者不作參考, 與改前「同輪之節點於節點階段不在樹上」相同); addBrief: 主控加派之額外提示文字(列於任務書)
+    let taskFor = (spec, round = null, { prepare = false, nodeId = null, excludeRound = null, addBrief = null } = {}) => {
         let selfId = nodeId || idOf(spec)
         //格點: 修訂移除格點者為空物件(引擎之修訂不能刪鍵)⇒ 視同無
         let arms = spec.arms.map((id) => {
@@ -948,7 +951,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             refs.push({ kind: 'dream', dream: d.round, path: rel(records.paths.dreamMd(d.round)), why: `做夢文件 ${roundName(d.round)}(審計、彙整與方向;**先讀開頭之「迴圈註記」(若有;與正文牴觸時以註記為準),再讀「整體研判」(若有)、「給下一輪之方向」與「避免」**)` })
         }
         //較佳節點: 不含自己(重做時)與起點; 不含被否決與不可信者; 已審(可信 / 部分可信)者優先於未審者, 同級依 S
-        let rows = rsi.store.listIndex().filter((r) => r.status === 'executed' && r.id !== spec.base && r.id !== selfId)
+        let rows = rsi.store.listIndex().filter((r) => r.status === 'executed' && r.id !== spec.base && r.id !== selfId && !(excludeRound !== null && r.round === excludeRound))
         //排序: 已審(可信 / 部分可信)→ 回測期之 S(評估期 = 回測期)
         let audited = (n) => (n.evidence && (n.evidence.trust === 'trusted' || n.evidence.trust === 'partial') ? 1 : 0)
         let excessOf = (n) => (n.raw && n.raw.metrics && n.raw.metrics.null ? n.raw.metrics.null.excess : -1e9)
@@ -1013,7 +1016,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         //任務類型: 出自做夢方向者依該方向之 type; 其餘(載體、算子所生)為探索
         let type = direction ? direction.type : 'explore'
         let claim = type === 'verify' && direction ? direction.claim : null
-        let t = { goal: `${type === 'verify' ? '〔驗證〕' : '〔探索〕'}以臂 ${spec.arms.join(' + ')} 為主軸${spec.base ? `, 於起點節點 ${String(spec.base).slice(0, 8)} 之成品上` : ', 從零'}寫出自適應挑選策略之挑選模組, 驗證並交付`, type, claim, arms, base, refs, direction, toolbox: toolboxInfo(), trial: trialFor(spec, round, selfId) }
+        let t = { goal: `${type === 'verify' ? '〔驗證〕' : '〔探索〕'}以臂 ${spec.arms.join(' + ')} 為主軸${spec.base ? `, 於起點節點 ${String(spec.base).slice(0, 8)} 之成品上` : ', 從零'}寫出自適應挑選策略之挑選模組, 驗證並交付`, type, claim, arms, base, refs, direction, toolbox: toolboxInfo(), trial: trialFor(spec, round, selfId), ...(typeof addBrief === 'string' && addBrief ? { addBrief } : {}) }
         //重做時通用層會先把工作夾內之檔移入 attempt{n} 夾、之後才寫任務書 ⇒ 給 prepare()(不可列舉, 不入紀錄), 由通用層於封存後呼叫, 把起點與參考成品之複本補回
         if (prepare && copies.length) {
             Object.defineProperty(t, 'prepare', {
@@ -1600,6 +1603,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
         gate: inject.gate === null ? null : (typeof inject.gate === 'function' ? inject.gate : (x) => monitor.wait(`${x.role} ${String(x.id).slice(0, 8)}`)),
         toolbox,
         log,
+        //派工進行中之標記夾(2026-12-11; 狀態根之 running/ —— 不在工作夾之根, agent 所見不變): 行程被殺而留下者, 下次派同一節點時其工作夾之殘留移入 interrupted_{k}
+        runningDir: path.join(st.rsi.root, 'running'),
         hooks: {
             onNodeDone: (doc) => setStatus({ lastNode: { nodeId: doc.nodeId, status: doc.status, S: doc.harness && doc.harness.score ? doc.harness.score.S : null } }),
         },
@@ -2007,6 +2012,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
         //基底; 引擎組裝時套上狀態根之擴充(與上方之 catalog 同一份生效目錄); cfg.governance 未設 = 起跑不因待審之提案而擋(主控逐輪審定)
         arms: { catalog: baseCatalog },
         strictDomain: true,
+        //輪內續跑(2026-12-11; 引擎 w-recursi 之 cfg.resume; 相依為 ^1.0.56 ⇒ 一律開啟, 不留舊引擎之分支): 每個節點一完成即入樹並寫完成紀錄; 暫停(PAUSE)或行程中斷後再起 ⇒ 接續同一輪(同輪號、已完成之節點不再派)
+        resume: true,
     })
 
     //migrateDocs, 把舊版(arsi.node/1)之節點文件轉為 /2: 補 harness.summary / notes / fingerprint / raw 與 code.artifact(數字取自原文件, 不重算)
@@ -2706,11 +2713,17 @@ let makeProject = (st = getSettings(), inject = {}) => {
         //  輪末之附算(source 'round')不檢: 停止檔之語意是「跑完本輪後停下」, 輪末之附算屬該輪(下一輪開始前才檢查)
         let stopCheck = src === 'cli'
         let stopHit = false
+        //暫停檔(2026-12-11; PAUSE = 停在下一個安全點): 命令列之補算同停止檔之時點檢查(取下一個成品之前); 回傳之 stopped 指暫停檔、摘要寫「因暫停檔提前結束」
+        let pauseHit = false
         await Promise.all(Array.from({ length: Math.min(nPar, tasks.length) }, async (_, w) => {
             while (next < tasks.length && !capped0()) {
                 //資源閘之等待之前先檢查(停止檔已存在者不必再等閘)
                 if (stopCheck && stopFileExists(st.rsi.root)) {
                     stopHit = true
+                    break
+                }
+                if (stopCheck && pauseFileExists(st.rsi.root)) {
+                    pauseHit = true
                     break
                 }
                 if (w > 0) {
@@ -2725,6 +2738,10 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 //取下一個成品之前再檢查(資源閘之等待之後、取用之前: 等待期間才建立之停止檔亦擋得住)
                 if (stopCheck && stopFileExists(st.rsi.root)) {
                     stopHit = true
+                    break
+                }
+                if (stopCheck && pauseFileExists(st.rsi.root)) {
+                    pauseHit = true
                     break
                 }
                 let i = next++
@@ -2944,10 +2961,13 @@ let makeProject = (st = getSettings(), inject = {}) => {
         let nFailBl = results.filter((x) => blDone.has(x.nodeId) && (x.postfit === 'failed' || (x.ext && x.ext.failed.length > 0))).length
         //  成員穩健性之待補算(規則 R-REC-51; 有者才帶)一併處理不取 ⇒ 照列
         let backlog = blDone.size ? { postfit: plan.backlog.postfit.filter((id) => !blDone.has(id)), ext: Object.fromEntries(Object.entries(plan.backlog.ext).map(([nm, ids]) => [nm, ids.filter((id) => !blDone.has(id))])), ...(plan.backlog.member ? { member: plan.backlog.member } : {}) } : plan.backlog
-        let out = { evaluator, source: src, par: nPar, plan: { nTasks: nMain + blDone.size, nCurrent: plan.nCurrent }, results: results.map(({ order, ...x }) => x), ...(preRun ? { tasks } : {}), backlog, skipped, retry, retryInfo, capped, blocked, ...(fsr.note ? { stateNote: fsr.note } : {}), ...(stateError ? { stateError } : {}), ...(stopHit ? { stopped: { file: rel(stopFileOf(st.rsi.root)), done: next, rest: tasks.length - next } } : {}), sec, ...(blTasks.length || nSkipBl ? { backlogRun: { n: blDone.size, rest: blTasks.length - blDone.size, capSec: backlogSec, ...(nSkipBl ? { skipped: nSkipBl } : {}), ...(nFailBl ? { failed: nFailBl } : {}) } } : {}) }
+        let out = { evaluator, source: src, par: nPar, plan: { nTasks: nMain + blDone.size, nCurrent: plan.nCurrent }, results: results.map(({ order, ...x }) => x), ...(preRun ? { tasks } : {}), backlog, skipped, retry, retryInfo, capped, blocked, ...(fsr.note ? { stateNote: fsr.note } : {}), ...(stateError ? { stateError } : {}), ...(stopHit ? { stopped: { file: rel(stopFileOf(st.rsi.root)), done: next, rest: tasks.length - next } } : {}), ...(pauseHit && !stopHit ? { stopped: { file: rel(pauseFileOf(st.rsi.root)), done: next, rest: tasks.length - next, pause: true } } : {}), sec, ...(blTasks.length || nSkipBl ? { backlogRun: { n: blDone.size, rest: blTasks.length - blDone.size, capSec: backlogSec, ...(nSkipBl ? { skipped: nSkipBl } : {}), ...(nFailBl ? { failed: nFailBl } : {}) } } : {}) }
         out.lines = fillLinesOf(out, stage === 'preDream' ? { stage } : {})
         //因停止檔提前結束(排程第 545 項): 摘要寫明停止檔之位置與已完成 / 未完成之成品數(未完成者留為待補算; 刪除停止檔後重跑 --mode fill 即續)
         if (stopHit) {
+            out.lines.push(stopLineOf(out.stopped))
+        }
+        else if (pauseHit) {
             out.lines.push(stopLineOf(out.stopped))
         }
         //其餘之摘要: 待重試已達上限者(只列、不再於輪末自動重試; 派做夢之前之一次不列 —— 由同一輪做夢之後之一次列出)、不入待重試之失敗、狀態檔之重建與未寫成
@@ -3149,6 +3169,21 @@ let makeProject = (st = getSettings(), inject = {}) => {
         return k
     }
 
+    //addNode, 對開著之輪加派一個節點(2026-12-11; 引擎之 rsi.addToRound; 引擎之錯誤碼見 addFailOf):
+    //  req = { arms(臂 id 陣列), base(起點節點 id; 省略 = 從零), reason, brief(額外之任務提示文字; 列於該節點之任務書), by } ⇒ 規格 = { arms(去重排序), base }(同方向入前緣之規格)
+    //  閘門(規格之驗證、起點須已執行且未否決等)由引擎以領域之 validateSpec / gates.pre 判; 執行中之輪次於節點之間受理, 暫停中者於接續時受理; 回 { round, file, id }
+    //  arms 不合 ⇒ 拋 code RSI_ADD_REJECTED、reason badRequest(與引擎之請求不合同一結果碼; 訊息為固定字樣)
+    //  round 未給(undefined、null)= 末輪; 給了者原樣轉交引擎, 非正整數由引擎拒收(code RSI_BAD_ARG ⇒ addFailOf 離開碼 2; 主控裁示 2026-12-12; 原: 視為未給而改投末輪)
+    let addNode = (req, { round = null } = {}) => {
+        let arms = req && Array.isArray(req.arms) && req.arms.length && req.arms.every((a) => typeof a === 'string' && a) ? normArms(req.arms) : null
+        if (!arms) {
+            throw Object.assign(new Error('invalid arms: must be a non-empty array of arm ids'), { code: 'RSI_ADD_REJECTED', reason: 'badRequest' })
+        }
+        let base = typeof req.base === 'string' && req.base ? req.base : null
+        let str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
+        return rsi.addToRound({ spec: { arms, base }, parentId: base || 'root', reason: str(req.reason) || '主控加派', ...(str(req.brief) ? { brief: str(req.brief) } : {}), by: str(req.by) || 'main' }, { round })
+    }
+
     //pendingDream / redream, 補做夢(規則 R-RUN-6): 某輪之節點已入樹而做夢未交付(額度用盡、派工失敗、行程中斷)者, 該輪之節點維持未審、下一輪也無新方向;
     //  起跑時先以同一個輪末鉤子對該輪補做, 補成才起新的一輪(g_rsi.mjs 之 round 模式)
     //  pendingDream() → null | { round, nodeIds }: 樹上最新一輪(有已執行之節點者)無做夢文件, 或其做夢文件無任何審計(未交付 dream.json)
@@ -3167,7 +3202,46 @@ let makeProject = (st = getSettings(), inject = {}) => {
         if (dd && Array.isArray(dd.audits) && dd.audits.length > 0) {
             return null
         }
+        //該輪仍開著(2026-12-11; 引擎之輪內續跑: 節點階段暫停或中斷 ⇒ 部分節點已入樹而輪未結束)⇒ 不是補做夢, 由起輪接續該輪之節點(節點齊後照常做夢)
+        //  開著 = 輪之開 / 結檔(openRoundOf; 2026-12-12), 不以「可接手」判: 持有者判為存活而不可接手者亦開著(原: 只在可接手時跳過 ⇒ 對未完成之輪補做夢並隨即開新輪)
+        //  plan.json 讀不到或損毀 ⇒ 拋 code RSI_ROUND_UNREADABLE(呼叫端記為失敗; 不當作已結束而補做夢)
+        if (openRoundOf(last)) {
+            return null
+        }
         return { round: last, nodeIds: nodes.filter((n) => n.round === last).map((n) => n.id) }
+    }
+    //openRoundOf, 該輪是否仍開著(2026-12-12; 引擎 w-recursi 之輪內續跑之開輪檔): 輪夾有 plan.json(帶 resumable v1 與 items)而無 summary.json ⇒ { round }; 否則 null
+    //  與引擎之開輪判定(loop/resume.mjs 之 openRoundOf; 未匯出)同一條件 ⇒ 引擎接手與結案之對象即此; 未以 cfg.resume 開之舊輪(plan.json 無 resumable)不算開著(其補做夢照 R-RUN-6)
+    //  嚴格讀(讀不到不等於無): plan.json 不存在 ⇒ null; 讀不到(非不存在)或非 JSON ⇒ 拋 code RSI_ROUND_UNREADABLE(訊息只帶輪夾與檔名, 同引擎之口徑)
+    //  round 非正整數 ⇒ null(尚無輪次)
+    let openRoundOf = (round) => {
+        if (!Number.isSafeInteger(round) || round <= 0) {
+            return null
+        }
+        let fd = path.join(rsi.paths.rounds, roundName(round))
+        if (fs.existsSync(path.join(fd, 'summary.json'))) {
+            return null
+        }
+        let where = `${roundName(round)}/plan.json`
+        let text = null
+        try {
+            text = fs.readFileSync(path.join(fd, 'plan.json'), 'utf8')
+        }
+        catch (err) {
+            if (err && err.code === 'ENOENT') {
+                return null
+            }
+            throw Object.assign(new Error(`輪之開結判定:讀不到 ${where}(${(err && err.code) || 'error'})`), { code: 'RSI_ROUND_UNREADABLE' })
+        }
+        let pj = null
+        try {
+            pj = JSON.parse(text)
+        }
+        catch (err) {
+            throw Object.assign(new Error(`輪之開結判定:${where} 非 JSON(檔已損毀;不當作已結束)`), { code: 'RSI_ROUND_UNREADABLE' })
+        }
+        let ok = pj && typeof pj === 'object' && pj.resumable && typeof pj.resumable === 'object' && pj.resumable.v === 1 && Array.isArray(pj.items)
+        return ok ? { round } : null
     }
     let redream = async (round) => {
         let nodes = rsi.store.listIndex().map((r) => rsi.store.getNode(r.id)).filter((n) => n && n.round === round)
@@ -3501,12 +3575,54 @@ let makeProject = (st = getSettings(), inject = {}) => {
         return { ok: true }
     }
 
-    return { st, rsi, arsi, records, toolbox, typeOf, setDirectionTypes, domain, catalog, selectable, run, monitor, idOf, taskFor, writeBoard, writeCatalogFile, writeSearchMap, validatePending, reverifyAll, extFill, fill, fillPlanOf, fillParOf, rescanTraces, refreshEvalHints, rescanSideFlow, pendingDream, redream, requestDreamOnly, pendingReauditIds, claimedNodeIds, inactiveArmsOf, offDefArmsOf, migrateDocs, annotateDream, closeFrontier, rearmFrontier, proposeDirection, exposureOf: exposureOfNode, exposureOn: expCfg !== null, memberCheck: mcfg, hasContent: hasContentNode, rankBy, gaugeDualOf: formGate ? gaugeMainOf : gaugeDualOf, gaugeClueOf, formOf, formGate, backfill, sideReadOfTree, pickStore: () => buildPickStore(st), setStatus, getState, setState, log, envKey, layerOfSpec }
+    return { st, rsi, arsi, records, toolbox, typeOf, setDirectionTypes, domain, catalog, selectable, run, monitor, idOf, taskFor, writeBoard, writeCatalogFile, writeSearchMap, validatePending, reverifyAll, extFill, fill, fillPlanOf, fillParOf, rescanTraces, refreshEvalHints, rescanSideFlow, pendingDream, redream, addNode, openRoundOf, requestDreamOnly, pendingReauditIds, claimedNodeIds, inactiveArmsOf, offDefArmsOf, migrateDocs, annotateDream, closeFrontier, rearmFrontier, proposeDirection, exposureOf: exposureOfNode, exposureOn: expCfg !== null, memberCheck: mcfg, hasContent: hasContentNode, rankBy, gaugeDualOf: formGate ? gaugeMainOf : gaugeDualOf, gaugeClueOf, formOf, formGate, backfill, sideReadOfTree, pickStore: () => buildPickStore(st), setStatus, getState, setState, log, envKey, layerOfSpec }
 }
 
 
 //stopLineOf, 補算因停止檔提前結束之摘要句(fill 與經 fill 執行之 extFill 共用; 排程第 545 項): stp = fill 回傳之 stopped { file, done(已取之成品數: 皆已做完, 含失敗者), rest(未取之成品數) }
-let stopLineOf = (stp) => `因停止檔提前結束(停止檔 ${stp.file} 存在): 本次待算 ${stp.done + stp.rest} 個成品, 已完成 ${stp.done} 個(已取者皆做完, 含失敗者)、未完成 ${stp.rest} 個(未完成者留為待補算; 刪除停止檔後重跑即續)`
+//  暫停檔(stp.pause 為 true; 2026-12-11)者以「暫停檔」稱之; 停止檔者逐字不變
+let stopLineOf = (stp) => (stp.pause === true ? `因暫停檔提前結束(暫停檔 ${stp.file} 存在): 本次待算 ${stp.done + stp.rest} 個成品, 已完成 ${stp.done} 個(已取者皆做完, 含失敗者)、未完成 ${stp.rest} 個(未完成者留為待補算; 刪除暫停檔後重跑即續)` : `因停止檔提前結束(停止檔 ${stp.file} 存在): 本次待算 ${stp.done + stp.rest} 個成品, 已完成 ${stp.done} 個(已取者皆做完, 含失敗者)、未完成 ${stp.rest} 個(未完成者留為待補算; 刪除停止檔後重跑即續)`)
+
+//ADD_REASON_TEXT, 加派被拒之結果碼(引擎 w-recursi 之 ADD_CODES; loop/resume.mjs 匯出、未自引擎之進入檔匯出, 2026-12-12 時為 12 個)之固定說明(2026-12-12; dspec〈輸入參數之檢測機制〉V20: 不回顯輸入之值 ⇒ 不印引擎之 why —— 領域之 validateSpec 訊息含臂 id)
+let ADD_REASON_TEXT = Object.freeze({
+    badRequest: '請求不合(arms 須為臂 id 之非空陣列)',
+    invalidSpec: '規格不合(臂不存在、不可選,或臂之組合不合)',
+    preGate: '起點之閘門不過(起點須為已執行且未否決之節點)',
+    armsRestricted: '不在本輪所選之臂之內',
+    armsUnavailable: '本輪之臂限制無法重建(臂目錄於開輪後已變)',
+    childBlock: '展開之限制擋下(由起點展開之子不受理)',
+    occupied: '樹上已有同規格之節點',
+    inPlan: '已在本輪之計畫內',
+    excludeArm: '生成端排除此臂',
+    admitError: '受理時出錯',
+    roundClosed: '本輪之節點階段已結束',
+    roundAbandoned: '本輪已結案',
+})
+
+/**
+ * 加派(g_rsi.mjs --mode add)之失敗之處置:依錯誤碼回固定說明與離開碼;不認得者回 null(由呼叫端經遮罩印出原訊息、離開碼 1)
+ *
+ * RSI_ADD_REJECTED(reason 為 ADD_REASON_TEXT 之鍵)⇒ 離開碼 2、`不受理(<reason>):<說明>`(不含引擎之 why);RSI_BAD_ARG ⇒ 2;RSI_ROUND_CLOSED(無開著之輪、非末輪、輪已結束)⇒ 3;其餘(含 RSI_ROUND_UNREADABLE 輪之狀態檔讀不到或損毀)⇒ null。
+ *
+ * @param {*} err 輸入 addNode 所拋之錯誤
+ * @returns {Object|null} 回傳 { exit, text } 或 null
+ * @example
+ * addFailOf(Object.assign(new Error('x'), { code: 'RSI_ROUND_CLOSED' })).exit
+ * // => 3
+ */
+let addFailOf = (err) => {
+    let code = err && typeof err === 'object' ? err.code : null
+    if (code === 'RSI_ADD_REJECTED' && typeof err.reason === 'string' && Object.prototype.hasOwnProperty.call(ADD_REASON_TEXT, err.reason)) {
+        return { exit: 2, text: `不受理(${err.reason}):${ADD_REASON_TEXT[err.reason]}` }
+    }
+    if (code === 'RSI_BAD_ARG') {
+        return { exit: 2, text: '--round 須為正整數(省略 = 末輪)' }
+    }
+    if (code === 'RSI_ROUND_CLOSED') {
+        return { exit: 3, text: '無開著之輪(節點階段已結束,或 --round 所指不是末輪);下一輪請改以前緣之提案' }
+    }
+    return null
+}
 
 //makeProjectOrExit, 命令列與工具之入口用(g_rsi.mjs 與 tools/ 之 searchMap、briefPreview、armInactive、armDecide、fakeRound; 規則 R-EV-44):
 //  組裝時之設定預檢不合(invalid eval.… / invalid periods.…)、帳本夾之策略側寫檔非 JSON(PROFILE_MSG.read; R-EV-60)
@@ -3526,5 +3642,5 @@ let makeProjectOrExit = (st, inject = {}) => {
     }
 }
 
-export { makeProject, makeProjectOrExit, outwardNoteOf, saturatedLineOf, unproposedNoteOf, rebasedNoteOf, prevDirectionOf, signsMentionOf, rankKeyOf, contentOf, formOf, OUT_CHECK_MIN }
+export { makeProject, makeProjectOrExit, ADD_REASON_TEXT, addFailOf, outwardNoteOf, saturatedLineOf, unproposedNoteOf, rebasedNoteOf, prevDirectionOf, signsMentionOf, rankKeyOf, contentOf, formOf, OUT_CHECK_MIN }
 export default makeProject

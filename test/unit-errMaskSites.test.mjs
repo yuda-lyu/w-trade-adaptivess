@@ -313,7 +313,7 @@ describe('遮罩函數只一處定義、新增未遮之 .message 輸出即紅(�
         ],
         'src/tools/quota.mjs': [],
     }
-    let COUNT = { 'src/arsi/dispatchers.mjs': { masked: 1, allowed: 2 },'src/cli/rsi.mjs': { masked: 5, allowed: 5 }, 'src/tools/quota.mjs': { masked: 1, allowed: 0 } }
+    let COUNT = { 'src/arsi/dispatchers.mjs': { masked: 1, allowed: 2 },'src/cli/rsi.mjs': { masked: 6, allowed: 5 }, 'src/tools/quota.mjs': { masked: 1, allowed: 0 } }
 
     for (let [rel, allow] of Object.entries(FILES)) {
         it(`${rel}: 每一處錯誤文字之取得(.message、.stack、String(err)、\${err})皆經 errText / errTextOf 或列於允許表(附理由); 允許表無失效之項; 已遮 ${COUNT[rel].masked} 處、允許 ${COUNT[rel].allowed} 處`, () => {

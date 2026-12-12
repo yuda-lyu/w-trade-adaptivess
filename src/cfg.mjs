@@ -199,7 +199,7 @@ let CLI_FLAGS = {
     backtest: { 'pick': '<module.mjs>', 'name': '<result-name>', 'dir': '<result-dir>', 'seed': '<N>', 'match-sides': '<0|1>', 'show': null },
     build: { limit: '<N>', train: null, profile: null },
     rsi: {
-        'mode': '<status|init|dry|round|board|validate|reverify|extfill|fill|frontier|annotate|dirtype>',
+        'mode': '<status|init|dry|round|board|validate|reverify|extfill|fill|frontier|annotate|dirtype|add>',
         'nodes': '<N>',
         'arms': '<N>',
         'parallel': '<K>',
@@ -268,7 +268,7 @@ let eqFlagMsgOf = (flags, argv = process.argv.slice(2), first = []) => {
 let CLI_ENUMS = {
     eval: { mode: ['quick', 'full'], period: ['backtest', 'train', 'postfit'] },
     backtest: { 'match-sides': ['0', '1'] },
-    rsi: { mode: ['status', 'init', 'dry', 'round', 'board', 'validate', 'reverify', 'extfill', 'fill', 'frontier', 'annotate', 'dirtype'] },
+    rsi: { mode: ['status', 'init', 'dry', 'round', 'board', 'validate', 'reverify', 'extfill', 'fill', 'frontier', 'annotate', 'dirtype', 'add'] },
 }
 
 //CLI_VALUES, 帶值旗標之「值」之種類(單一定義; 進入檔名或工具名 → 旗標名 → 種類; 排程第 607 項、R-EV-54): 值給了而無效 ⇒ 拒收(同 cliMsgOf 之檢查點、離開碼 2、固定訊息 `invalid --<旗標>: must be <描述>`、不帶輸入值)
@@ -380,6 +380,8 @@ let CLI_MODE_FLAGS = {
         frontier: ['close', 'rearm', 'to', 'why', 'base', 'claim'],
         annotate: ['round', 'file'],
         dirtype: ['round', 'file'],
+        //加派(2026-12-11; R4): --file <請求.json>(必給)、--round N(省略 = 末輪)
+        add: ['round', 'file'],
     },
 }
 

@@ -3,9 +3,9 @@ import path from 'path'
 import { spawnSync } from 'child_process'
 import { settingsOrExit, argOf, argStrOf, argNumOf, cliMsgOf, writeJson } from '../cfg.mjs'
 import { peekRound } from '../engineApi.mjs'
-import { makeProjectOrExit } from '../domain/domain.mjs'
+import { makeProjectOrExit, addFailOf } from '../domain/domain.mjs'
 import { roundName, armKeyOf } from '../arsi/records.mjs'
-import { runRounds, acquireRunLock, appendEvent, readEvents, trailingFailures, planGateOf, roundOkOf, stopFileOf, stopFileExists } from '../arsi/runner.mjs'
+import { runRounds, acquireRunLock, appendEvent, readEvents, trailingFailures, planGateOf, roundOkOf, stopFileOf, stopFileExists, pauseFileOf, pauseFileExists } from '../arsi/runner.mjs'
 import { takeRoundLockOrExit, roundLockPathOf } from '../arsi/roundLock.mjs'
 import { checkQuota, makeErrText, nodeAgentDescOf } from '../arsi/dispatchers.mjs'
 import { armListMsgOf } from '../domain/armCatalog.mjs'
@@ -38,8 +38,8 @@ guardEntry('rsi')
     //  --dream-only 只用於 --mode round; --file 只用於 --mode annotate、--mode dirtype 與 --mode round --dream-only; 不合 ⇒ 離開碼 2(同上之時點)
     //  --dream-only 與 --claim 之模式相容已由上之 cliMsgOf(模式 × 旗標: CLI_MODE_FLAGS; 訊息與原有者逐字相同)一併判定; --file 取決於 --dream-only ⇒ 留於此(CLI_MODE_OWN)
     let hasDream = process.argv.includes('--dream-only')
-    if (process.argv.includes('--file') && !(md === 'annotate' || md === 'dirtype' || (md === 'round' && hasDream))) {
-        console.log('invalid --file: must be used with --mode annotate, --mode dirtype or --mode round --dream-only')
+    if (process.argv.includes('--file') && !(md === 'annotate' || md === 'dirtype' || md === 'add' || (md === 'round' && hasDream))) {
+        console.log('invalid --file: must be used with --mode annotate, --mode dirtype, --mode add or --mode round --dream-only')
         process.exit(2)
     }
     //--claim(主張鍵; 只用於 --mode frontier 之 --close / --rearm): 只用於 frontier、且須為 8 個十六進位字(取原字串; 同上之時點)
@@ -87,6 +87,8 @@ let FP_DIGEST = fileURLToPath(new URL('../tools/roundDigest.mjs', import.meta.ur
 //                                             主控通過新臂後, 把做夢暫掛於既有臂之未執行方向改掛新臂(規則 R-ARM-4; 只改臂之歸屬)
 //  node g_rsi.mjs --mode annotate --round N --file <文字檔>      於該輪做夢文件加「迴圈註記」(文件完成後之更正)
 //  node g_rsi.mjs --mode dirtype --round N --file <JSON 檔>      補記該輪做夢文件之方向之任務類型([{ index, type: 'explore' | 'verify', claim }]; 舊做夢文件無此欄時用)
+//  node g_rsi.mjs --mode add --file <請求.json> [--round N]   加派: 對開著之輪(節點階段未結束)加一個節點({ arms, base, reason, brief }; 執行中者於節點之間受理, 暫停中者於接續時受理)
+//  暫停: 於狀態根建空檔 PAUSE ⇒ 停在下一個安全點(節點之間〔已派者做完〕、節點已齊而輪末鉤子之前、輪與輪之間); 刪除後再起即接續(STOP 之「跑完本輪才停」不變)
 //  一輪可能歷時數小時: 請以 g_launch.mjs 脫離執行, 進度看 rsi/STATUS.json 與 rsi/logs/
 let mode = argOf('mode', 'status')
 //只做夢輪次(規則 R-RUN-9): --dream-only --file <文字檔>; 於組裝專案之前先檢查(專案組裝之錯誤不得搶先於輸入錯誤)
@@ -107,6 +109,54 @@ if (mode === 'round' && process.argv.includes('--dream-only')) {
     }
     dreamOnly = { why }
 }
+//加派之請求檔(--mode add --file; 2026-12-12 D10): 於組裝專案之前讀(同只做夢輪次: 輸入錯誤先於專案之組裝, 且不經 rsi.init 之寫入)
+//  錯誤依原因分訊息(不存在 / 讀不到 / 非 UTF-8 / 非 JSON / 非物件; 不帶路徑, V19)、離開碼 2; 未給 --file 或無值 ⇒ 只印用法(離開碼 2)
+//  原: 五種原因同一句用法, 且讀檔之錯被空 catch 吞下(看不出是檔名打錯還是內容不合)
+//  檔名依命令列原字串(argStrOf; 全數字之檔名不得被轉成數值)
+//  寫成函數而於檔首呼叫(同只做夢輪次之檢查, 屬檔首之前置檢查; 模式之區塊仍只一個 —— unit-cliModeFlags 之原始碼盤點以此為準)
+let addReqOrExit = () => {
+    let addReq = null
+    let fpReq = argStrOf('file', '')
+    let bad = typeof fpReq === 'string' && fpReq ? null : ''
+    let buf = null
+    if (bad === null) {
+        try {
+            buf = fs.readFileSync(fpReq)
+        }
+        catch (err) {
+            bad = err && err.code === 'ENOENT' ? 'must be an existing file (the add request)' : 'must be a readable file (the add request)'
+        }
+    }
+    let text = null
+    if (bad === null) {
+        try {
+            text = new TextDecoder('utf-8', { fatal: true }).decode(buf)
+        }
+        catch (err) {
+            bad = 'must be UTF-8 text (the add request)'
+        }
+    }
+    if (bad === null) {
+        try {
+            addReq = JSON.parse(text)
+        }
+        catch (err) {
+            bad = 'must be JSON (the add request)'
+        }
+    }
+    if (bad === null && (!addReq || typeof addReq !== 'object' || Array.isArray(addReq))) {
+        bad = 'must be a JSON object { arms, base, reason, brief } (the add request)'
+    }
+    if (bad !== null) {
+        if (bad) {
+            console.log(`invalid --file: ${bad}`)
+        }
+        console.log('用法: node g_rsi.mjs --mode add --file <請求.json: { arms: [臂 id], base, reason, brief }> [--round N]')
+        process.exit(2)
+    }
+    return addReq
+}
+let addReq = mode === 'add' ? addReqOrExit() : null
 //執行規模之命令列覆寫(未給則用 settings.rsi 之 nodesPerRound / parallelNodes / roundsPerRun; --arms、--workers 為舊名)
 //  規模旗標(--nodes、--arms、--parallel、--workers、--rounds)給了而不是正整數(0、小數、非數字、空值)⇒ 已於上之 cliMsgOf(CLI_VALUES.rsi)拒收(離開碼 2; 排程第 607 項; 原: 靜默退回設定之值); 此處之值為檢查合格之轉換值(數字字串轉為數值; K4)
 let cliInt = (k) => argNumOf(k, 'posInt', null)
@@ -142,6 +192,11 @@ let stopAtStart = () => {
         console.log(`未執行: 停止檔 ${path.relative(st.FD_ROOT, stopFileOf(st.rsi.root)).replace(/\\/g, '/')} 存在;刪除後再補算`)
         process.exit(3)
     }
+    //暫停檔(2026-12-11; PAUSE = 停在下一個安全點; 補算之安全點 = 開始前與取下一個成品前, 同停止檔): 開始前已有 ⇒ 本次不補算(離開碼 3)
+    if (pauseFileExists(st.rsi.root)) {
+        console.log(`未執行: 暫停檔 ${path.relative(st.FD_ROOT, pauseFileOf(st.rsi.root)).replace(/\\/g, '/')} 存在;刪除後再補算`)
+        process.exit(3)
+    }
 }
 //lockOrExit, 寫入型模式(init、board、validate、annotate、dirtype)寫入前取輪次鎖(排程第 622 項 ②; R-RUN-15; 與輪次、reverify、extfill、fill、frontier 之結案與改掛同一把):
 //  取不到(另有輪次或重算執行中 / 鎖疑似卡住)⇒ 本次不執行、離開碼 3(同 reverify 等之慣例: 訊息印於標準輸出); 取得後持有至行程結束(含 process.exit); 引數之檢查皆須先於本函數(用法之錯不因鎖而改變)
@@ -150,6 +205,9 @@ let lockOrExit = (doing) => takeRoundLockOrExit(st.rsi.root, (lk) => {
     console.log(`未執行: 有輪次或另一次重算執行中(pid ${lk.pid};自 ${lk.startedAt});等它結束再${doing}`)
 })
 let { rsi } = P
+//errText, 失敗之訊息(額度查詢失敗、補做夢失敗與輪次失敗之事件 error;加派之失敗)印出或記入事件檔前之遮罩(排程第 655 項 ②; R-RUN-8 ⑨): 與 error 欄同一個 errTextOf 與同一組秘密清單(金鑰檔所列之全部金鑰), 先遮再截
+//  (2026-12-11: 由 --mode round 之區塊移至此, 供 --mode add 共用; makeErrText 只於失敗之路徑讀金鑰檔 ⇒ 他模式無副作用)
+let errText = makeErrText({ skillsRoot: st.dispatch.skillsRoot, envFile: st.dispatch.envFile })
 //--mode init: rsi.init()(建狀態根、當前策略檔)本身即寫入 ⇒ 於其前取鎖(其餘寫入型模式於各自之區塊內、引數檢查之後取)
 let lockBeforeInit = mode === 'init'
 if (lockBeforeInit) {
@@ -196,6 +254,9 @@ else if (mode === 'round') {
     }
     //停止檔: 檔名與檢查函數與補算(--mode fill; domain.mjs 之 fill)共用(runner.mjs 之 stopFileOf、stopFileExists; 排程第 545 項)
     let fpStop = stopFileOf(st.rsi.root)
+    //暫停檔(2026-12-11; runner.mjs 之 pauseFileOf、pauseFileExists): 停在下一個安全點(起跑前、每輪開始前、節點之間、節點已齊而輪末鉤子之前)
+    let fpPause = pauseFileOf(st.rsi.root)
+    let pauseWhy = () => (pauseFileExists(st.rsi.root) ? `暫停檔 ${relOf(fpPause)} 存在` : null)
     //無人值守之三件事(排程器定時觸發同一道指令即可; 規則 R-RUN-4): 單一執行之鎖、起跑前自檢、事件檔
     //  未啟動(已有執行中 / 鎖逾時 / 停止檔 / 連續失敗達上限)⇒ 事件 skipped、離開碼 3; 其餘事件: run-start、round-done(每輪)、run-done、run-failed
     //  監看端只須等事件檔 rsi/logs/events.jsonl 出現新的結束類事件(run-done / run-failed / skipped); 可用 node tools/waitEvent.mjs
@@ -219,8 +280,6 @@ else if (mode === 'round') {
     let quota = null
     //額度之查詢參數、快照(只留角色、視窗名與百分比)與前後對照之文字(每輪之耗用; 供估「還能跑幾輪」)
     let quotaArgs = () => ({ agents: st.agents || {}, skillsRoot: st.dispatch.skillsRoot, envFile: st.dispatch.envFile, maxPercent: preNum.quotaMaxPercent })
-    //errText, 失敗之訊息(額度查詢失敗、補做夢失敗與輪次失敗之事件 error)印出或記入事件檔前之遮罩(排程第 655 項 ②; R-RUN-8 ⑨): 與 error 欄同一個 errTextOf 與同一組秘密清單(金鑰檔所列之全部金鑰), 先遮再截
-    let errText = makeErrText({ skillsRoot: st.dispatch.skillsRoot, envFile: st.dispatch.envFile })
     let snapOf = (q) => (q ? q.rows.map((r) => ({ role: r.role, windows: r.windows.map((w) => ({ label: w.label, percent: w.percent })) })) : null)
     let quotaLine = (a, b) => {
         if (!a || !b) {
@@ -242,6 +301,10 @@ else if (mode === 'round') {
         let why = null
         if (stopFileExists(st.rsi.root)) {
             why = ['stop-file', `停止檔 ${relOf(fpStop)} 存在`]
+        }
+        //暫停檔(2026-12-11): 起跑前即為安全點 ⇒ 不啟動(skipped、reason pause-file); 刪除後再起即接續(節點未齊 ⇒ 接續; 已齊 ⇒ 補做夢)
+        else if (pauseFileExists(st.rsi.root)) {
+            why = ['pause-file', `暫停檔 ${relOf(fpPause)} 存在;刪除後再起即接續`]
         }
         else if (argOf('force', false) !== true) {
             let mx = preNum.maxConsecutiveFailures
@@ -273,18 +336,50 @@ else if (mode === 'round') {
             process.exit(3)
         }
     }
+    //failRun, 本次執行失敗(輪次拋錯; 2026-12-12 起另含起輪前之輪狀態之讀取 —— 引擎之 resumableRound、開輪之判定、補做夢之判定: 狀態檔讀不到或損毀 RSI_ROUND_UNREADABLE):
+    //  同一個 err 之三處輸出(狀態檔之 error、日誌、事件)一律經 errText; 事件 run-failed(連續失敗之計數計入)、離開碼 1(原: 起輪前之讀取拋錯為未處理之拒絕, 事件檔只留 run-start、狀態檔不更新)
+    let failRun = (err, round) => {
+        P.setStatus({ stage: 'error', done: true, error: errText(String((err && err.stack) || err), { max: 2000 }) })
+        P.log(`輪次失敗: ${errText(String((err && err.stack) || err), { max: Infinity })}`)
+        ev({ event: 'run-failed', ...(round ? { round } : {}), error: errText(String((err && err.message) || err), { max: 300, firstLine: true }) })
+        process.exit(1)
+    }
+    //skipBusy, 末輪開著而其持有者判為存活(2026-12-12; 主控裁示 Q1 甲): 不起輪、事件 skipped(reason round-busy; 不計連續失敗)、離開碼 3; 訊息為固定字樣(只帶輪名)
+    //  兩個時點: 起跑時(末輪開著而引擎判不可接手)與起輪時(帶 expectRound 而引擎拋 RSI_ROUND_MISMATCH: 兩次詢問之間該輪變為不可接手; 引擎未開新輪、未寫任何檔)
+    //  nDone = 本次執行已完成之輪數(起跑時為 0); 狀態檔 stage done、run.reason round-busy(本次執行已 run-start ⇒ 狀態檔記其結束)
+    let skipBusy = (round, nDone) => {
+        let msg = `輪 ${roundName(round)} 開著而其持有者判為存活;確認無他行程後再起`
+        console.log(`本次不啟動: ${msg}`)
+        P.log(`本次不啟動: ${msg}`)
+        P.setStatus({ stage: 'done', done: true, error: null, run: { done: nDone, total: roundsPerRun, stopped: msg, reason: 'round-busy' } })
+        ev({ event: 'skipped', reason: 'round-busy', round, detail: msg })
+        process.exit(3)
+    }
     ev({ event: 'run-start', pid: process.pid, rounds: roundsPerRun, nodesPerRound, parallelNodes, ...(dreamOnly ? { dreamOnly: true } : {}), ...(quota ? { quota: snapOf(quota) } : {}) })
     let quotaPrev = snapOf(quota)
     //補做夢(規則 R-RUN-6): 上一輪之節點已入樹而做夢未交付(額度用盡、派工失敗、行程中斷)⇒ 先以同一個輪末鉤子對該輪補做夢, 補成才起新的一輪
     //  補成: 更新該輪之 ROUND.json(hook、redream)與一頁摘要; 事件 round-done(recovered: true)—— 事件檔末尾之連續失敗計數隨之歸零
     //  補不成(仍未交付): 事件 run-failed(reason: redream)、離開碼 1, 不起新輪(再起只會多出未審之節點)
     //  已交付並套用而輪末回調另有失敗(例: 做夢未更新專案文件)⇒ 與一般輪次相同: 記 round-done(ok: false)後停止
+    //起跑時之輪狀態(2026-12-12): 末輪開著(openRoundOf)而引擎判不可接手(持有者判為存活)⇒ skipBusy(不補做夢、不起輪; 原: 對未完成之輪補做夢並隨即開新輪);
+    //  可接手者由 runOne 接續; 讀不到或損毀(RSI_ROUND_UNREADABLE)⇒ failRun
     {
-        let pd = P.pendingDream()
+        let pd = null
+        let busy = null
+        try {
+            busy = rsi.resumableRound() ? null : P.openRoundOf(peekRound(rsi.paths) - 1)
+            pd = busy ? null : P.pendingDream()
+        }
+        catch (err) {
+            failRun(err, null)
+        }
+        if (busy) {
+            skipBusy(busy.round, 0)
+        }
         if (pd) {
             let t0 = Date.now()
             lock.beat()
-            P.setStatus({ round: pd.round, stage: 'dream', startedAt: new Date().toISOString(), done: false, error: null, run: { index: 0, total: roundsPerRun, nodesPerRound, parallelNodes }, redream: true })
+            P.setStatus({ round: pd.round, stage: 'dream', startedAt: new Date().toISOString(), done: false, error: null, run: { index: 0, total: roundsPerRun, nodesPerRound, parallelNodes }, redream: true, paused: undefined })
             P.log(`===== 補做夢: ${roundName(pd.round)} 之 ${pd.nodeIds.length} 個節點已入樹而做夢未交付, 先對該輪補做 =====`)
             P.monitor.reset()
             P.monitor.start()
@@ -352,30 +447,61 @@ else if (mode === 'round') {
         }
     }
     let runOne = async ({ index }) => {
-        let round = peekRound(rsi.paths)
+        //輪內續跑(2026-12-11; 引擎 w-recursi 之 cfg.resume): 末輪已開而未完成且可接手(暫停於節點之間、或行程中斷)⇒ 本輪即接續該輪(同輪號、已完成之節點不再派); 否則照舊取下一個輪號
+        //  協定所帶之輪號須與引擎實際所跑之輪相同(節點之任務書、混用之序號、節點文件皆依此輪號)⇒ 於起輪之前先問引擎, 起輪時帶 expectRound(2026-12-12):
+        //  兩次詢問之間該輪變為不可接手(心跳或認領判為存活)⇒ 引擎拋 RSI_ROUND_MISMATCH(未開新輪、未寫任何檔)⇒ skipBusy(原: 不帶 ⇒ 引擎開新輪而協定仍帶舊輪號)
+        //  詢問拋錯(輪之狀態檔讀不到或損毀)⇒ failRun
+        let resumable = null
+        try {
+            resumable = rsi.resumableRound()
+        }
+        catch (err) {
+            failRun(err, null)
+        }
+        let round = resumable ? resumable.round : peekRound(rsi.paths)
         let t0 = Date.now()
         lock.beat()
         P.monitor.reset()
         P.monitor.start()
         //輪次層之欄位於每輪開始時重設(狀態檔以合併寫入; 不重設則做夢期間仍看到上一輪之資源、採納數與重做中之節點)
-        P.setStatus({ round, stage: 'explore', startedAt: new Date().toISOString(), done: false, error: null, run: { index: index + 1, total: roundsPerRun, nodesPerRound, parallelNodes }, lastNode: null, dreamNodes: null, reworking: null, sgud: null, applied: null, wallMin: null, hookFailed: null, resources: null, dreamOnly: dreamOnly ? true : undefined })
+        //  paused(暫停之紀錄)於每輪開始時移除; resumed(接續之輪才有)
+        P.setStatus({ round, stage: 'explore', startedAt: new Date().toISOString(), done: false, error: null, run: { index: index + 1, total: roundsPerRun, nodesPerRound, parallelNodes }, lastNode: null, dreamNodes: null, reworking: null, sgud: null, applied: null, wallMin: null, hookFailed: null, resources: null, dreamOnly: dreamOnly ? true : undefined, paused: undefined, resumed: resumable ? { nDone: resumable.nDone, nPending: resumable.nPending } : undefined })
         //節點 agent: 主條目(opencode 為條目 id; codex / antigravity 為 kind:model)與混用之各項(agents.node.mix; 未設者與既有之 `${st.agents.node.id}` 相同)
         P.log(`===== ${roundName(round)} 開始(本次執行第 ${index + 1} / ${roundsPerRun} 輪;節點 ${nodesPerRound} 個、同時 ${parallelNodes} 個;節點 agent ${nodeAgentDescOf(st.agents.node)};做夢 agent ${st.agents.dream.model}${dreamOnly ? ';只做夢輪次(主控要求)' : ''})=====`)
+        if (resumable) {
+            P.log(`接續已開而未完成之輪 ${roundName(round)}:計畫 ${resumable.nItems} 個節點、已完成 ${resumable.nDone} 個(沿用, 不再派)、待跑 ${resumable.nPending} 個`)
+        }
         //只做夢輪次(規則 R-RUN-9): 登記主控之要求, 輪末鉤子於 0 個可審計之節點時仍派做夢(取用即清除)
         if (dreamOnly) {
             P.requestDreamOnly({ why: dreamOnly.why })
         }
         let res
         try {
-            res = await rsi.auto({ by: 'main', protocol: { round }, ...planOpt, workers: parallelNodes, noDream: st.rsi.mechanicalDream !== true })
+            //shouldPause(2026-12-11): 引擎於節點之間(stage 'nodes'; 不再派新節點)與節點已齊而做夢 / 輪末鉤子之前(stage 'dream')詢問; 暫停檔不存在 ⇒ null(行為與改前相同)
+            //  機械做夢(settings.rsi.mechanicalDream)開啟者不停在做夢之前(其補做夢之判定 pendingDream 不適用 ⇒ 停了即無人補做), 只停在節點之間與輪之間
+            res = await rsi.auto({ by: 'main', protocol: { round }, ...planOpt, workers: parallelNodes, noDream: st.rsi.mechanicalDream !== true, shouldPause: (stage) => (stage === 'dream' && st.rsi.mechanicalDream === true ? null : pauseWhy()), ...(resumable ? { expectRound: resumable.round } : {}) })
         }
         catch (err) {
             P.monitor.stop()
+            //帶 expectRound 而未接手該輪(2026-12-12; Q1): 本次不起輪(skipped round-busy、離開碼 3、不計連續失敗)
+            if (resumable && err && err.code === 'RSI_ROUND_MISMATCH') {
+                skipBusy(round, index)
+            }
             //同一個 err 之三處輸出(狀態檔之 error、日誌、事件)一律經 errText(原: 狀態檔與日誌原樣寫入堆疊, 其首列即事件所記之訊息)
-            P.setStatus({ stage: 'error', done: true, error: errText(String((err && err.stack) || err), { max: 2000 }) })
-            P.log(`輪次失敗: ${errText(String((err && err.stack) || err), { max: Infinity })}`)
-            ev({ event: 'run-failed', round, error: errText(String((err && err.message) || err), { max: 300, firstLine: true }) })
-            process.exit(1)
+            failRun(err, round)
+        }
+        //暫停於節點之間(2026-12-11; 引擎回 paused.at = 'nodes'): 已完成之節點皆已入樹(各自之完成紀錄在輪夾之 nodes/), 未派者留待接續; 本輪仍開著 ⇒ 不寫 ROUND.json 與一頁摘要
+        //  事件 round-paused(不是 round-done: 本輪未結束; 連續失敗之計數不計也不打斷)、狀態檔 stage paused 與 paused 之紀錄; 本次執行即停(reason pause-file)
+        if (res.paused && res.paused.at === 'nodes') {
+            P.monitor.stop()
+            let wallMin = Number(((Date.now() - t0) / 60000).toFixed(1))
+            let paused = { round: res.round, at: 'nodes', why: res.paused.why, done: res.paused.done, pending: (res.paused.pending || []).length, pausedAt: new Date().toISOString() }
+            stopReason = 'pause-file'
+            lock.beat()
+            P.setStatus({ stage: 'paused', wallMin, paused })
+            ev({ event: 'round-paused', round: res.round, at: 'nodes', done: paused.done, pending: paused.pending, wallMin })
+            P.log(`===== ${roundName(res.round)} 暫停於節點之間(${res.paused.why}):已完成 ${paused.done} 個節點(已入樹)、未派 ${paused.pending} 個;刪除暫停檔後再起即接續本輪 =====`)
+            return { round: res.round, paused, halt: `暫停於節點之間(${res.paused.why})` }
         }
         let resources = P.monitor.stats()
         P.monitor.stop()
@@ -426,6 +552,8 @@ else if (mode === 'round') {
             summary: { nExecuted: sm.nExecuted, nError: sm.nError, nRejected: sm.nRejected, ladders: sm.ladders, period: 'backtest', best },
             hook: res.hook ? { failed: res.hook.failed === true, errors: res.hook.errors || [], lines: res.hook.lines || [], dream: res.hook.dream || null, ...(res.hook.fill ? { fill: res.hook.fill } : {}) } : null,
             resources,
+            //暫停於節點已齊、輪末鉤子之前(2026-12-11; 引擎回 paused.at = 'beforeDream'): hook 為 null, 另帶 paused(未暫停者無此鍵 ⇒ 與改前相同); 補做夢時以 hook、redream 併入
+            ...(res.paused ? { paused: { at: res.paused.at, why: res.paused.why } } : {}),
         }
         //額度之輪末快照(規則 R-RUN-5): 與本輪開始時對照 = 本輪之耗用; 查詢失敗即略過
         let quotaNow = null
@@ -451,6 +579,16 @@ else if (mode === 'round') {
             spawnSync(process.execPath, [FP_DIGEST, String(res.round), '--out'], { cwd: st.FD_ROOT, windowsHide: true, timeout: 120000, stdio: 'ignore' })
         }
         catch (err) {}
+        //暫停於節點已齊、輪末鉤子之前(2026-12-11): 事件 round-paused(at beforeDream; 不是 round-done: 本輪之做夢未做)、狀態檔 stage paused; 下次起跑由補做夢(R-RUN-6)接續
+        if (res.paused) {
+            let paused = { round: res.round, at: res.paused.at, why: res.paused.why, pausedAt: new Date().toISOString() }
+            stopReason = 'pause-file'
+            ev({ event: 'round-paused', round: res.round, at: res.paused.at, wallMin: out.wallMin, nExecuted: sm.nExecuted || 0, nError: sm.nError || 0, summary: res.fd ? relOf(path.join(res.fd, 'ROUND.json')) : null })
+            lock.beat()
+            P.setStatus({ stage: 'paused', wallMin: out.wallMin, hookFailed: null, resources, paused })
+            P.log(`===== ${roundName(res.round)} 暫停於節點入樹後、輪末鉤子之前(${res.paused.why}):執行 ${sm.nExecuted} / 錯誤 ${sm.nError};附算與做夢待下次起跑時補做(刪除暫停檔後再起)=====`)
+            return { ...out, halt: `暫停於節點入樹後、輪末鉤子之前(${res.paused.why})` }
+        }
         //事件: 本輪結束(ok = 有節點執行成功且輪末回調未失敗; 只做夢輪次 = 做夢已交付且輪末回調未失敗 —— runner.mjs 之 roundOkOf)
         ev({ event: 'round-done', round: res.round, ok: roundOkOf({ dreamOnly: !!dreamOnly, nExecuted: sm.nExecuted || 0, hookFailed: !!(out.hook && out.hook.failed), delivered: !!(out.hook && out.hook.dream) }), ...(dreamOnly ? { dreamOnly: true } : {}), wallMin: out.wallMin, nExecuted: sm.nExecuted || 0, nError: sm.nError || 0, hookFailed: out.hook ? out.hook.failed === true : null, best: best ? { id: best.id, S: best.S } : null, summary: res.fd ? relOf(path.join(res.fd, 'ROUND.json')) : null, ...(out.hook && out.hook.fill ? { fill: out.hook.fill } : {}), ...(quotaNow ? { quota: quotaNow } : {}) })
         lock.beat()
@@ -473,6 +611,11 @@ else if (mode === 'round') {
             if (stopFileExists(st.rsi.root)) {
                 return `停止檔 ${path.relative(st.FD_ROOT, fpStop).replace(/\\/g, '/')} 存在`
             }
+            //暫停檔(2026-12-11): 輪與輪之間亦為安全點
+            if (pauseWhy()) {
+                stopReason = 'pause-file'
+                return pauseWhy()
+            }
             //起跑前之計畫判斷(規則 R-RUN-9; 每輪開始前): 一般輪次於前緣為空時不起空輪; 只做夢輪次只在計畫為 0 個節點且無待重審之節點時起
             //  乾跑不寫任何檔; 乾跑本身拋錯者不擋(由正式之探索照原樣報錯)
             //  認領中之節點(planned / running)乾跑視為已占用, 而正式之探索先回收遺留者 ⇒ 有者照起(nClaimed)
@@ -481,7 +624,9 @@ else if (mode === 'round') {
                 let g = null
                 try {
                     let dryPlan = await rsi.explore({ dry: true, ...planOpt })
-                    g = planGateOf({ dreamOnly: !!dreamOnly, nItems: (dryPlan.items || []).length, nRejected: (dryPlan.rejected || []).length, nReaudit: P.pendingReauditIds().length, nClaimed: P.claimedNodeIds().length })
+                    //nResume(2026-12-11): 已開而未完成之輪(暫停或中斷; 引擎之 resumableRound)⇒ 照起(由正式之探索接續)
+                    let nResume = rsi.resumableRound() ? 1 : 0
+                    g = planGateOf({ dreamOnly: !!dreamOnly, nItems: (dryPlan.items || []).length, nRejected: (dryPlan.rejected || []).length, nReaudit: P.pendingReauditIds().length, nClaimed: P.claimedNodeIds().length, ...(nResume ? { nResume } : {}) })
                 }
                 catch (err) {}
                 if (g && !g.go) {
@@ -802,12 +947,32 @@ else if (mode === 'dirtype') {
     let r = argsOk ? P.setDirectionTypes(rd, items) : { ok: false, why: '用法: --mode dirtype --round N --file <JSON 檔: [{ index, type, claim }]>' }
     console.log(r.ok ? `已補記 ${roundName(rd)} 之 ${items.length} 條方向之任務類型` : `未補記(${r.why})`)
 }
+else if (mode === 'add') {
+    //加派(2026-12-11; R4): node g_rsi.mjs --mode add --file <請求.json> [--round N]
+    //  請求(UTF-8 之 JSON)= { arms: [臂 id], base: 起點節點 id(省略 = 從零), reason, brief: 額外之任務提示文字(列於該節點之任務書) }
+    //  對象 = 開著之輪(節點階段未結束: 執行中或暫停中; 省略 --round = 末輪); 不取輪次鎖(執行中之輪次持有之; 請求檔以原子寫入, 由其於節點之間受理)
+    //  離開碼: 0 = 已寫入請求; 2 = 用法 / 請求檔不合(於組裝專案之前, 見上之 addReq)/ 不受理(引擎之結果碼: 規格、起點、樹上已占用等); 3 = 無開著之輪(節點階段已結束 ⇒ 下一輪請改以前緣之提案);
+    //    1 = 其他錯誤(輪之狀態檔讀不到或損毀 RSI_ROUND_UNREADABLE 等; 2026-12-12 D5: 原一律 2, 與「請求不合」混同)
+    //  不取輪次鎖 = 規則 R-RUN-15 之永久例外(2026-12-12 Q2): 執行中之輪次持有該鎖; 請求為原子寫入之獨立檔、受理在引擎之樹鎖內
+    let rd = argNumOf('round', 'posInt', null)
+    let r
+    try {
+        r = P.addNode(addReq, rd ? { round: rd } : {})
+    }
+    catch (err) {
+        //拒收(2026-12-12 Q3/D5): 只印結果碼與其固定說明(V20; 不印引擎之 why —— 其含臂 id、節點 id 與內部之判斷文字); 其餘錯誤之文字經 errText(排程第 655 項 ②; 先遮再截)
+        let f = addFailOf(err)
+        console.log(`未加派: ${f ? f.text : errText(String((err && err.message) || err), { max: 300, firstLine: true })}`)
+        process.exit(f ? f.exit : 1)
+    }
+    console.log(`已加派: ${roundName(r.round)} 之請求 ${r.file}(節點 ${r.id.slice(0, 8)});執行中之輪次於節點之間受理,暫停中者於接續時受理;受理結果見 rounds/${roundName(r.round)}/add/ 之 .result.json`)
+}
 else if (mode === 'status') {
     let s = await rsi.status({ print: false })
     let stt = fs.existsSync(path.join(st.rsi.root, 'STATUS.json')) ? JSON.parse(fs.readFileSync(path.join(st.rsi.root, 'STATUS.json'), 'utf8')) : null
     console.log(JSON.stringify({ nNodes: s.nNodes, top: (s.top || []).slice(0, 5), status: stt, frontier: rsi.store.listFrontier().filter((f) => f.status === 'proposed').length }, null, 1))
 }
 else {
-    console.log('用法: node g_rsi.mjs --mode init|dry|round|status|board|validate|reverify|extfill|fill|frontier|annotate|dirtype')
+    console.log('用法: node g_rsi.mjs --mode init|dry|round|status|board|validate|reverify|extfill|fill|frontier|annotate|dirtype|add')
     process.exit(2)
 }

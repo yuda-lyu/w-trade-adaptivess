@@ -45,6 +45,31 @@ let stopFileOf = (stateRoot) => path.join(stateRoot, STOP_FILE)
  */
 let stopFileExists = (stateRoot) => fs.existsSync(stopFileOf(stateRoot))
 
+//暫停檔(2026-12-11): 狀態根之直下之空檔 PAUSE = 停在下一個安全點(STOP 之「跑完本輪才停」語意不變):
+//  輪次起跑前與每輪開始前(同 STOP)、節點階段之節點之間(不再派新節點; 已派者做完並入樹)、節點已齊而輪末鉤子(附算、做夢)之前; 補算(--mode fill / extfill)之工作者於取下一個成品前(同 STOP)
+//  下次起跑(刪除暫停檔後)時接續: 節點未齊 ⇒ 接續該輪之節點(引擎之輪內續跑; 同輪號、已完成之節點不再派); 節點已齊而做夢未做 ⇒ 補做夢(R-RUN-6); 本套件不代刪
+let PAUSE_FILE = 'PAUSE'
+
+/**
+ * 暫停檔之路徑(狀態根之直下之 PAUSE; 輪次與補算共用)
+ *
+ * @param {String} stateRoot 輸入狀態根(settings.rsi.root)
+ * @returns {String} 回傳暫停檔之路徑
+ * @example
+ * pauseFileOf('rsi') // => 'rsi/PAUSE'(依平台之分隔字元)
+ */
+let pauseFileOf = (stateRoot) => path.join(stateRoot, PAUSE_FILE)
+
+/**
+ * 暫停檔是否存在(輪次與補算共用之唯一檢查函數)
+ *
+ * @param {String} stateRoot 輸入狀態根(settings.rsi.root)
+ * @returns {Boolean} 回傳暫停檔是否存在
+ * @example
+ * pauseFileExists('rsi') // => false
+ */
+let pauseFileExists = (stateRoot) => fs.existsSync(pauseFileOf(stateRoot))
+
 /**
  * 解析每輪節點數、同時節點數與每次執行輪數(命令列優先於設定檔,皆須為正整數〔數字字串轉為數值〕,否則用預設;cfg、cli 為 null 或非物件者視為未給)
  *
@@ -379,6 +404,7 @@ let trailingFailures = (events) => {
  * @param {Number} [opt.nRejected=0] 輸入乾跑時被閘門拒絕之計畫項數,非正整數視為 0,預設0
  * @param {Number} [opt.nReaudit=0] 輸入待重審(上一輪判重做後之新交付)之節點數,非正整數視為 0,預設0
  * @param {Number} [opt.nClaimed=0] 輸入認領中(planned / running)之節點數,非正整數視為 0,預設0
+ * @param {Number} [opt.nResume=0] 輸入可接續之輪數(引擎之輪內續跑:已開而未完成之輪,含節點皆已完成而未結輪者),非正整數視為 0,預設0;一般輪次有者照起(接續該輪),只做夢輪次不受理
  * @returns {Object} 可起跑回傳 { go: true };不起回傳 { go: false, reason: 'frontier-empty' 或 'dream-only-busy', detail: 說明文字 }
  * @example
  * let g = planGateOf({ nItems: 0 })
@@ -394,13 +420,18 @@ let planGateOf = (opt = {}) => {
     let nRejected = cnt(o.nRejected)
     let nReaudit = cnt(o.nReaudit)
     let nClaimed = cnt(o.nClaimed)
+    //可接續之輪(2026-12-11; 未給 = 0 ⇒ 判定與改前逐字相同): 一般輪次照起(由正式之探索接續該輪); 只做夢輪次不受理(先接續)
+    let nResume = cnt(o.nResume)
     if (o.dreamOnly === true) {
+        if (nResume > 0) {
+            return { go: false, reason: 'dream-only-busy', detail: `不受理只做夢輪次:有 ${nResume} 個已開而未完成之輪(暫停或中斷)—— 先起一般輪次接續之` }
+        }
         if (nItems > 0 || nReaudit > 0 || nClaimed > 0) {
             return { go: false, reason: 'dream-only-busy', detail: `不受理只做夢輪次:下一輪之計畫有 ${nItems} 個節點、待重審之節點 ${nReaudit} 個、認領中之節點 ${nClaimed} 個 —— 起一般輪次即可(做夢照常;認領中者由正式之探索先回收);要先讓做夢重新彙整者,先把前緣之提案結案` }
         }
         return { go: true }
     }
-    if (nItems === 0 && nRejected === 0 && nReaudit === 0 && nClaimed === 0) {
+    if (nItems === 0 && nRejected === 0 && nReaudit === 0 && nClaimed === 0 && nResume === 0) {
         return { go: false, reason: 'frontier-empty', detail: '前緣為空:下一輪之計畫為 0 個節點,亦無待重審之節點、認領中之節點' }
     }
     return { go: true }
@@ -436,5 +467,5 @@ let roundOkOf = (opt = {}) => {
 }
 
 
-export { runRounds, resolveRunConfig, acquireRunLock, peekRunLock, appendEvent, readEvents, trailingFailures, pidAlive, planGateOf, roundOkOf, STOP_FILE, stopFileOf, stopFileExists }
+export { runRounds, resolveRunConfig, acquireRunLock, peekRunLock, appendEvent, readEvents, trailingFailures, pidAlive, planGateOf, roundOkOf, STOP_FILE, stopFileOf, stopFileExists, PAUSE_FILE, pauseFileOf, pauseFileExists }
 export default runRounds
