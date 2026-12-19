@@ -6,11 +6,10 @@ import { makeProject } from '../src/domain/domain.mjs'
 import { specHash } from '../src/engineApi.mjs'
 import * as FP from '../src/domain/fillPlan.mjs'
 import * as FK from '../src/domain/fillKeys.mjs'
-import { makeTmp } from './tools/synthLedger.mjs'
+import { NO_PID, makeTmp } from './tools/synthLedger.mjs'
 import { fakeClock } from './tools/fakeClock.mjs'
 import { runNodeProc } from '../src/domain/proc.mjs'
 import { pathToFileURL, fileURLToPath } from 'url'
-import { spawnSync } from 'child_process'
 
 
 //附算與補算之強健性: 接縫不用替身 —— 真之樹、節點文件、補算檔、共同儲存區與輪末鉤子; 只有評估之執行本身(runEval)為替身
@@ -984,8 +983,9 @@ describe('附算與補算之採信條件與邊界', function () {
 
     it('中斷留下之暫存檔:檔名所帶之行程代號已不存在者於附算起跑時清除;存活之行程之暫存檔與其他檔不動', async () => {
         let { P, st, ids, runEval } = mk2()
-        let dead = Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8', windowsHide: true }).stdout)
-        assert(Number.isInteger(dead) && dead > 0, '已結束之行程之代號(鑑別前提)')
+        //已不存在之行程: 不用「剛結束之行程之 pid」—— 該 pid 可配給他行程, 其暫存檔即被視為存活者之物而不清(第 1396 項)
+        let dead = NO_PID
+        assert.throws(() => process.kill(dead, 0), { code: 'ESRCH' }, '此代號查無行程(鑑別前提)')
         let dir = path.join(st.rsi.root, FP.FILL_DIR)
         fs.mkdirSync(dir, { recursive: true })
         let gone = [path.join(dir, `${ids[0]}.postfit.tmp-${dead}.json`), path.join(dir, `${ids[0]}.extfill.tmp-${dead}.json`), path.join(dir, `${ids[0]}.json.tmp-${dead}`), path.join(st.rsi.root, `fill_state.json.tmp-${dead}`)]

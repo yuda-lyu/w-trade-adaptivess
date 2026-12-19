@@ -10,6 +10,10 @@ export const FD_TEST = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 export const FD_ROOT = path.resolve(FD_TEST, '..')
 export const FD_TMP = path.join(FD_TEST, '_tmp')
 
+//NO_PID, 查無行程之行程代號(「紀錄之持有者已不存在」之替身): 超過 Linux 之 pid 上限(4194304)與 Windows 控制代碼表可配之值 ⇒ 不會被配發
+//  不要以「剛結束之行程之 pid」代替: 該 pid 可配給他行程, 存活探測即回存活
+export const NO_PID = 99999999
+
 export let makeTmp = (name) => {
     let dir = path.join(FD_TMP, `${name}_${process.pid}_${Math.random().toString(36).slice(2, 8)}`)
     fs.mkdirSync(dir, { recursive: true })

@@ -12,7 +12,7 @@ import { createFileRecords } from '../src/arsi/records.mjs'
 import { PAUSE_FILE, pauseFileOf, pauseFileExists, STOP_FILE, planGateOf, trailingFailures, pidAlive } from '../src/arsi/runner.mjs'
 //新增之具名匯出(ADD_REASON_TEXT、addFailOf;2026-12-12)以命名空間取得(修前之複本無此匯出時, 本檔仍可載入, 各案以斷言失敗呈現)
 import * as DOM from '../src/domain/domain.mjs'
-import { FD_ROOT, makeTmp, writeSynthLedger } from './tools/synthLedger.mjs'
+import { FD_ROOT, NO_PID, makeTmp, writeSynthLedger } from './tools/synthLedger.mjs'
 import { WDA_PURE_CJS } from './tools/wdaPure.mjs'
 
 
@@ -33,6 +33,7 @@ import { WDA_PURE_CJS } from './tools/wdaPure.mjs'
 //        D5 加派之拒收只印結果碼與固定說明(不印引擎之 why;V20);RSI_ROUND_UNREADABLE ⇒ 離開碼 1
 //        D10 加派之請求檔之錯誤依原因分訊息(不存在 / 讀不到 / 非 UTF-8 / 非 JSON / 非物件)、離開碼 2、於組裝專案之前(不寫狀態根)
 //        另鎖住現行正確之行為:輪與輪之間之暫停、同輪先完成者不作參考(excludeRound)、重開機後 pid 被重用、接續前已被回收
+//  第 1396 項(2026-12-20):替身行程已否結束以 exit 事件判定, 不以 pid 查存活(pid 可配給他行程)
 describe('輪內之暫停(PAUSE)與跨行程接續', function () {
 
     describe('純函數', function () {
@@ -317,12 +318,12 @@ describe('輪內之暫停(PAUSE)與跨行程接續', function () {
             return { ok: true, agent: { kind: 'fake', model: 'fake' } }
         }
         //節點 n1 之重做之派工中斷(行程被殺之替身: 寫半成品後永不返回 ⇒ 標記留下、節點文件不寫); 回傳之 promise 於進入派工時落定(派工前即拋錯 ⇒ 拒絕)
-        let hangRework = (seen, spec, content) => new Promise((entered, fail) => {
+        let hangRework = (seen, spec, content) => new Promise((resolve, reject) => {
             mkD(seen, (wd) => {
                 fs.writeFileSync(path.join(wd, 'x.mjs'), content)
-                entered()
+                resolve()
                 return new Promise(() => {})
-            }).runNode({ nodeId: 'n1', spec, round: 1, task: {}, rework: '重做說明' }).catch(fail)
+            }).runNode({ nodeId: 'n1', spec, round: 1, task: {}, rework: '重做說明' }).catch(reject)
         })
         //D4: 任務書寫「成品另留一份在工作夾供你修改」(重做之起點);中斷之重做之殘留(含該副本)移入 interrupted_{k} 後, 須自前一次之封存夾補回
         it('D4 重做之派工中斷後再派:殘留(含半成品)移入 interrupted_1、工作夾補回前一次交付之成品副本(內容 = attempt1 之版);新一次為第 2 次(原: 工作夾無成品副本)', async () => {
@@ -523,19 +524,41 @@ module.exports = {
             })
             return p
         }
+        //行程是否已結束: 以本行程收到之 exit 事件為準(exitCode / signalCode 非 null;該事件依行程之控制代碼而發, 與 pid 無關)
+        //  不以 pid 查存活: 行程結束後其 pid 可配給他行程, 查到的是別人(第 1396 項: 高負載下清理之回驗誤紅)
+        let hasExited = (p) => p.exitCode !== null || p.signalCode !== null
         let killProc = async (p) => {
-            if (p.exitCode !== null || p.signalCode !== null) {
+            if (hasExited(p)) {
                 return
             }
             let exited = new Promise((resolve) => p.once('exit', resolve))
             spawnSync('taskkill', ['/T', '/F', '/PID', String(p.pid)], { windowsHide: true })
             await exited
         }
-        after(async () => {
-            for (let p of sleepers) {
+        let assertEnded = (list) => assert.ok(list.every(hasExited), '代替用之存活行程皆已結束')
+        let endSleepers = async (list) => {
+            for (let p of list) {
                 await killProc(p)
             }
-            assert.ok(sleepers.every((p) => !pidAlive(p.pid)), '代替用之存活行程皆已結束')
+            assertEnded(list)
+        }
+        after(async () => {
+            await endSleepers(sleepers)
+        })
+        it('替身行程已結束而其 pid 被他行程重用 ⇒ 清理之回驗仍過;仍在跑者回驗仍紅(第 1396 項: 不以 pid 查存活)', async () => {
+            let s = await sleeper()
+            //回驗不得放寬: 仍在跑之替身行程須判為未結束
+            assert.throws(() => assertEnded([s]), /代替用之存活行程皆已結束/)
+            //模擬 pid 重用: 該 pid 之存活探測(訊號 0)恆回存活, 其他 pid 與訊號照原樣
+            let origKill = process.kill
+            process.kill = (pid, sig) => (pid === s.pid && sig === 0 ? true : origKill.call(process, pid, sig))
+            try {
+                await endSleepers([s])
+                assert.equal(pidAlive(s.pid), true, '前提: 模擬生效(結束後以 pid 查仍回存活)')
+            }
+            finally {
+                process.kill = origKill
+            }
         })
         //killAt2: 起 --mode round(3 個節點)、第 2 個節點之派工懸置時殺行程(模擬中斷)⇒ { done1: 已完成之節點 id, hung: 中斷之節點 id }
         let killAt2 = async (dir) => {
@@ -543,13 +566,13 @@ module.exports = {
             let exited = new Promise((resolve) => p.on('exit', resolve))
             let t0 = Date.now()
             while (!readOut(dir).calls.some((c) => c.hang) && Date.now() - t0 < 60000) {
-                await new Promise((r) => setTimeout(r, 200))
+                await new Promise((resolve) => setTimeout(resolve, 200))
             }
             let c0 = readOut(dir).calls
             assert.ok(c0.some((c) => c.hang), '前提: 第 2 個節點已開始')
             spawnSync('taskkill', ['/T', '/F', '/PID', String(p.pid)], { windowsHide: true })
             await exited
-            assert.ok(!pidAlive(p.pid), '前提: 被殺之行程已不在')
+            assert.ok(hasExited(p), '前提: 被殺之行程已不在')
             return { done1: c0.filter((c) => c.fn === 'node' && !c.hang).map((c) => c.id), hung: c0.find((c) => c.hang).id }
         }
         //rewriteLiveness: 把 r001 之心跳(.alive.json)與遺留認領(節點檔 <id>.json.gz 與索引)之 pid / 時刻改寫 ⇒ { hadHeartbeat, claimsRewritten }(呼叫端斷言改寫筆數 > 0, 前提自驗)
@@ -588,7 +611,10 @@ module.exports = {
         let roundDirs = (dir) => (fs.existsSync(path.join(dir, 'rsi', 'rounds')) ? fs.readdirSync(path.join(dir, 'rsi', 'rounds')).filter((d) => /^r\d+$/.test(d)) : [])
         let statusOf = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'rsi', 'STATUS.json'), 'utf8'))
         let roundJsonOf = (dir, n) => JSON.parse(fs.readFileSync(path.join(dir, 'rsi', 'rounds', `r00${n}`, 'ROUND.json'), 'utf8'))
-        let recsOf = (dir, n) => { let fd = path.join(dir, 'rsi', 'rounds', `r00${n}`, 'nodes'); return fs.existsSync(fd) ? fs.readdirSync(fd).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)) : [] }
+        let recsOf = (dir, n) => {
+            let fd = path.join(dir, 'rsi', 'rounds', `r00${n}`, 'nodes')
+            return fs.existsSync(fd) ? fs.readdirSync(fd).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)) : []
+        }
 
         it('⑤ 無暫停檔:事件 run-start → round-done → run-done、ROUND.json 與狀態檔不帶 paused / resumed;各節點之完成紀錄於輪夾之 nodes/', () => {
             let dir = mkProject('plain', { nodes: 2 })
@@ -863,7 +889,8 @@ module.exports = {
             let nodes1 = pauseAt1(dir)
             let s = await sleeper()
             //暫停時引擎已移除心跳檔 ⇒ 寫一份「存活之他行程」之心跳(紀錄時刻 = 現在)
-            rewriteLiveness(dir, { pid: s.pid, beatAt: new Date().toISOString() })
+            let beatAt = new Date().toISOString()
+            rewriteLiveness(dir, { pid: s.pid, beatAt })
             let r = runCli(dir, ['--mode', 'round'])
             assert.equal(r.status, 3, r.out)
             let evs = r.events.slice(3)
@@ -877,7 +904,9 @@ module.exports = {
             let stt = statusOf(dir)
             assert.deepEqual([stt.stage, stt.done, stt.error, stt.run.reason, stt.run.stopped], ['done', true, null, 'round-busy', BUSY_MSG])
             //持有者結束 ⇒ 可接手 ⇒ 再起即接續 r001
+            //  心跳之 pid 改為查無行程之代號: 剛結束之 pid 可能已配給他行程而判為仍存活(第 1396 項)
             await killProc(s)
+            rewriteLiveness(dir, { pid: NO_PID, beatAt })
             let r2 = runCli(dir, ['--mode', 'round'])
             assert.equal(r2.status, 0, r2.out)
             assert.deepEqual(r2.events.slice(5).map((e) => [e.event, e.round]), [['run-start', undefined], ['round-done', 1], ['run-done', undefined]], r2.out)

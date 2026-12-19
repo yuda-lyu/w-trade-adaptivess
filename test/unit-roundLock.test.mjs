@@ -4,7 +4,7 @@ import path from 'path'
 import { spawn } from 'child_process'
 import { acquireRunLock } from '../src/arsi/runner.mjs'
 import { roundLockPathOf, takeRoundLockOrExit } from '../src/arsi/roundLock.mjs'
-import { FD_ROOT, makeTmp } from './tools/synthLedger.mjs'
+import { FD_ROOT, NO_PID, makeTmp } from './tools/synthLedger.mjs'
 import { makeSynthProject, runEntry, holdEntry } from './tools/synthProject.mjs'
 
 
@@ -144,13 +144,11 @@ describe('寫入型入口取輪次鎖(R-RUN-15;排程第 622 項 ②)', function
         }
     })
 
-    it('殘留之鎖(行程已不在)⇒ 與輪次相同之接手: 工具與模式皆執行、結束後鎖檔不殘留', async () => {
+    it('殘留之鎖(行程已不在)⇒ 與輪次相同之接手: 工具與模式皆執行、結束後鎖檔不殘留', () => {
         let { root, lockFp } = mk({ args: () => [] })
-        //已結束之行程之 pid
-        let dead = await new Promise((resolve) => {
-            let c = spawn(process.execPath, ['-e', ''], { windowsHide: true, stdio: 'ignore' })
-            c.on('exit', () => resolve(c.pid))
-        })
+        //持有者查無行程: 不用「剛結束之行程之 pid」—— 六個入口依序執行期間該 pid 可配給他行程(為 node 行程時判為執行中而誤紅;第 1396 項)
+        let dead = NO_PID
+        assert.throws(() => process.kill(dead, 0), { code: 'ESRCH' }, '前提: 此代號查無行程')
         for (let [rel, args, code] of [
             [['src', 'tools', 'formSet.mjs'], ['--node', 'zzzzzz', '--form', 'none', '--why', '測試'], 2],
             [['src', 'tools', 'exposure.mjs'], ['--node', 'zzzzzz', '--why', '測試'], 2],
