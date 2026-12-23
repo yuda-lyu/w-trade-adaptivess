@@ -135,8 +135,10 @@ let unwrapShellOf = (cmd) => {
 let CODEX_ITEM_EVENTS = ['item.started', 'item.updated', 'item.completed']
 //codexSeenOf, 一份派工紀錄之 codex 去重狀態(lines: 全文之各列): { ids: 本 thread 內已計之 item.id, th: thread 之序號(段首與 thread.started 各使其加 1), declined: 事件流中任一事件為 declined 之 item(鍵 `${th}:${id}`), reset() }
 //  item.id 為「每個 thread 內」自 item_0 起算之序號, 跨 thread(派工套件之內部重試、同一紀錄內之第二個 codex 段)會重複 ⇒ 每個 thread 與每個段首各自重新計(reset: ids 清空、th 加 1), 否則第二份事件流內同 id 之呼叫被當成已計而漏掃
+//  claudeDenied: claude 之 stream-json 中被權限拒絕而未執行之工具呼叫之 id(claudeDeniedOf; 供 callsOf ② 標示)
 let codexSeenOf = (lines) => {
     let st = {
+        claudeDenied: claudeDeniedOf(lines),
         ids: new Set(),
         th: 0,
         declined: new Set(),
@@ -171,6 +173,49 @@ let codexSeenOf = (lines) => {
     st.th = 0
     st.ids.clear()
     return st
+}
+//CLAUDE_DENY_TEXT, claude 之工具結果(is_error)之內容「開頭」為權限拒絕(規則拒絕、尚未核准、PreToolUse hook 擋下)或工具不存在者; 指令自身失敗者以 Exit code 開頭(其後可含 Permission denied)⇒ 不合, 仍算已執行
+let CLAUDE_DENY_TEXT = /^\s*(?:<tool_use_error>)?\s*(?:Error:\s*)?(?:Permission to use\b[^\n]{0,400}?\bdenied\b|Claude requested permissions? to\b|PreToolUse:\S+ hook error:|No such tool available\b|Permission denied\b)/i
+//claudeDeniedOf, claude 之 stream-json 紀錄中被權限拒絕(或工具不存在)而未執行之工具呼叫之 id ⇒ Set; 三個來源取聯集(Claude Code 2.1.354 實測: 尚未核准與 hook 擋下者三者皆有):
+//  result 事件之 permission_denials[*].tool_use_id(逾時被中止之紀錄沒有 result 事件); user 事件之 tool_result_meta[*](permission_decision.decision 為 'reject')之 id(較舊之 CLI 沒有此欄);
+//  tool_result 之 is_error 為 true 且內容開頭合 CLAUDE_DENY_TEXT
+//  只剖析含相關字樣之列(紀錄檔可達數 MB; 新版 CLI 之每一筆工具結果皆帶 permission_decision, 故以 reject 為準)
+let claudeDeniedOf = (lines) => {
+    let ids = new Set()
+    let add = (id) => {
+        if (typeof id === 'string' && id !== '') {
+            ids.add(id)
+        }
+    }
+    for (let line of lines) {
+        if (!line.startsWith('{') || !/"permission_denials"|"decision"\s*:\s*"reject"|"is_error"\s*:\s*true/.test(line)) {
+            continue
+        }
+        let j = null
+        try {
+            j = JSON.parse(line)
+        }
+        catch (err) {
+            continue
+        }
+        for (let x of j && Array.isArray(j.permission_denials) ? j.permission_denials : []) {
+            add(x && x.tool_use_id)
+        }
+        for (let x of j && Array.isArray(j.tool_result_meta) ? j.tool_result_meta : []) {
+            if (x && x.permission_decision && x.permission_decision.decision === 'reject') {
+                add(x.id)
+            }
+        }
+        for (let c of j && j.message && Array.isArray(j.message.content) ? j.message.content : []) {
+            if (c && c.type === 'tool_result' && c.is_error === true) {
+                let t = typeof c.content === 'string' ? c.content : (Array.isArray(c.content) ? c.content.map((x) => (x && typeof x.text === 'string' ? x.text : '')).join('\n') : '')
+                if (CLAUDE_DENY_TEXT.test(t)) {
+                    add(c.tool_use_id)
+                }
+            }
+        }
+    }
+    return ids
 }
 let codexCallsOf = (j, seen) => {
     //thread.started = 一次 codex exec 之起點(派工套件之內部重試、同一紀錄內之第二個 codex 段皆各有一個): 見 codexSeenOf
@@ -224,7 +269,9 @@ let callsOf = (j, seen = null) => {
     let cs = j && j.message && Array.isArray(j.message.content) ? j.message.content : []
     for (let c of cs) {
         if (c && c.type === 'tool_use' && c.input && typeof c.input === 'object') {
-            out.push({ tool: String(c.name || '').toLowerCase(), input: c.input })
+            //被權限拒絕而未執行者標為被拒(同 opencode、codex 之形)
+            let denied = !!seen && !!seen.claudeDenied && seen.claudeDenied.has(c.id)
+            out.push({ tool: String(c.name || '').toLowerCase(), input: c.input, ...(denied ? { status: 'error', error: 'permission denied (claude)' } : {}) })
         }
     }
     return out
@@ -234,6 +281,7 @@ let callsOf = (j, seen = null) => {
 //  節點因此未交付成品; 派工設定已帶 continue_loop_on_deny, 本函式供失敗訊息標明原因(該設定失效時之警示)
 //  判法: 最後一步(最後一個 step_start 之後)內有被拒之工具呼叫 —— 同一步並行發出數個呼叫時, 被拒者不一定是最後一筆;
 //    紀錄無 step_start 者(其他格式)只看最後一筆工具呼叫。被拒後續做而以文字收尾者, 最後一步無工具呼叫 ⇒ null
+//  claude 不判: 其被拒後工作階段照常續行(實測: 被拒後仍以文字收尾而離開碼 0), 最後一筆呼叫被拒不是未交付之原因 ⇒ 清空 seen.claudeDenied
 //  回 null | { tool, target }(target = 該呼叫之路徑或指令, 前 120 字元)
 let deniedHalt = (logFile) => {
     let cur = []
@@ -241,6 +289,7 @@ let deniedHalt = (logFile) => {
     try {
         let lines = fs.readFileSync(logFile, 'utf8').split('\n')
         let seen = codexSeenOf(lines)
+        seen.claudeDenied.clear()
         for (let line of lines) {
             //段首 = 新的一次派工(codex 之 item.id 於每次派工內重新自 item_0 起算): 重新計已見之 item;
             //  codex、antigravity 之段另使「結尾之呼叫」自該段重新算(前一段之被拒之呼叫不是本段之結尾; opencode、claude 之段沿用既有判法)

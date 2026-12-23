@@ -268,7 +268,7 @@ let infoOf = (c) => {
 }
 
 /**
- * 節點之派工設定之描述(輪首之日誌用):主條目(opencode = 條目 id、claude = id 欄(既有之形)、codex / antigravity = kind:model)與 mix 之各項
+ * 節點之派工設定之描述(輪首之日誌用):主條目(opencode = 條目 id、claude = id 欄,未給者為 claude:<model>(effort <effort>)、codex / antigravity = kind:model)與 mix 之各項
  *
  * @param {Object} cfg 輸入 agents.node
  * @returns {String} 回傳描述;未設 mix 者與既有之 `${cfg.id}` 相同
@@ -277,7 +277,9 @@ let infoOf = (c) => {
  * // => 'ocgo:opencode-go/m(混用: 第 1 個 codex:gpt-6.2-sol)'
  */
 let nodeAgentDescOf = (cfg) => {
-    let main = cfg.kind === 'codex' || cfg.kind === 'antigravity' ? entryLabelOf(infoOf(cfg)) : cfg.id
+    //claude 之條目不需 id(派工以 model 與 effort): 有給 id 者照印, 否則印 claude:<model>(effort <effort>)
+    let info = infoOf(cfg)
+    let main = cfg.kind === 'codex' || cfg.kind === 'antigravity' ? entryLabelOf(info) : cfg.kind === 'claude' && !cfg.id ? `claude:${info.model}(effort ${info.effort})` : cfg.id
     let mix = Array.isArray(cfg.mix) ? cfg.mix.filter((x) => isPlain(x)) : []
     return mix.length ? `${main}(混用: ${mix.map((x, i) => `第 ${i + 1} 個 ${entryLabelOf(infoOf(x))}`).join('、')})` : `${main}`
 }

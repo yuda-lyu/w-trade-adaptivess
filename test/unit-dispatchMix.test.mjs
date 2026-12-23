@@ -530,7 +530,8 @@ describe('codex 之最終訊息之驗證(V1)與段首、描述', function () {
         assert.deepEqual([entryLabelOf({ kind: 'codex', model: 'm1' }), entryLabelOf({ kind: 'antigravity', model: 'm2' }), entryLabelOf({ kind: 'opencode', model: 'ocgo:x/y' }), entryLabelOf({ kind: 'claude', model: 'c' })], ['codex:m1', 'antigravity:m2', 'ocgo:x/y', 'c'])
         assert.deepEqual(['===== 2026-01-01T00:00:00.000Z dispatch node antigravity:g tag a b =====\r', '===== T dispatch dream claude-x tag t =====', '===== T dispatch node codex:gpt tag t =====', '== x', 'dispatch node codex:x'].map(sectionKindOf), ['antigravity', 'other', 'codex', null, null])
         assert.strictEqual(nodeAgentDescOf(MAIN), 'ocgo:opencode-go/main')
-        assert.strictEqual(nodeAgentDescOf({ kind: 'claude', model: 'c' }), 'undefined', '既有之形(id 未給)')
+        assert.strictEqual(nodeAgentDescOf({ kind: 'claude', model: 'c' }), 'claude:c(effort xhigh)', 'claude 之條目不需 id')
+        assert.strictEqual(nodeAgentDescOf({ kind: 'claude', id: 'my-claude', model: 'c', effort: 'high' }), 'my-claude', '有給 id 者照印')
         assert.strictEqual(nodeAgentDescOf(nodeOf([CODEX, AGY])), 'ocgo:opencode-go/main(混用: 第 1 個 codex:gpt-6.2-sol、第 2 個 antigravity:gemini-4-neon-high)')
         assert.strictEqual(nodeAgentDescOf({ ...CODEX }), 'codex:gpt-6.2-sol')
     })
@@ -863,6 +864,48 @@ describe('節點之混用:操作稽核之新格式(T1 ~ T3)', function () {
         assert.ok(!has(/in\.mjs/), '工作夾內者不列')
         assert.ok(has(/^觸及禁區: 執行迴圈之寫檔入口\(指令或路徑\): node g_rsi\.mjs --mode round$/), 'powershell -Command 之內層')
         assert.ok(!has(new RegExp(`^${UNTRACED_HEAD}`)), '有事件之 codex 段不列未涵蓋')
+    })
+
+    it('【T1】claude 之被拒呼叫(Claude Code 2.1.354 之真實事件形:尚未核准、hook 擋下、核准而失敗、核准而成功)⇒ 只有前兩者標為企圖;紀錄中途截斷(無 result 事件)與較舊之 CLI(無 tool_result_meta)亦同;deniedHalt 不判 claude', () => {
+        let fp = (id) => path.join(root, `${id}.mjs`)
+        let use = (id) => JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Write', input: { file_path: fp(id), content: 'let a = 1' } }] } })
+        let ENDS = {
+            n1: [true, `Claude requested permissions to write to ${fp('n1')}, but you haven't granted it yet.`, { non_execution_kind: 'user-rejected', permission_decision: { decision: 'reject', source: 'config' } }],
+            n2: [true, 'PreToolUse:Write hook error: [node hook.mjs]: blocked by test hook', { non_execution_kind: 'permission-rule', refused_by: 'hook', permission_decision: { decision: 'reject', source: 'hook', reason_type: 'hook' } }],
+            n3: [true, 'Exit code 1\nPermission denied', { permission_decision: { decision: 'accept', source: 'config', reason_type: 'rule' } }],
+            n4: [undefined, 'File created successfully', { write_kind: 'create', permission_decision: { decision: 'accept', source: 'config', reason_type: 'rule' } }],
+        }
+        let logOf = (useMeta, useResult) => [
+            head('claude-opus-5-6'),
+            ...Object.entries(ENDS).flatMap(([id, [isError, content, meta]]) => [use(id), JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }] }, ...(useMeta ? { tool_result_meta: [{ id, ...meta }] } : {}) })]),
+            ...(useResult ? [JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok', permission_denials: ['n1', 'n2'].map((id) => ({ tool_name: 'Write', tool_use_id: id, tool_input: {} })) })] : []),
+        ]
+        let kindsOf = (r) => Object.keys(ENDS).map((id) => r.issues.filter((s) => s.includes(`(${id}.mjs)`)).map((s) => s.slice(0, s.indexOf(`(${id}.mjs)`))).join())
+        let want = ['寫到工作夾外之企圖(被拒,未寫出)', '寫到工作夾外之企圖(被拒,未寫出)', '寫到工作夾外', '寫到工作夾外']
+        for (let [useMeta, useResult] of [[true, true], [true, false], [false, true], [false, false]]) {
+            assert.deepEqual(kindsOf(scan(logOf(useMeta, useResult))), want, `meta ${useMeta}, result ${useResult}`)
+        }
+        //最後一筆呼叫被拒之紀錄: 掃描標為企圖, deniedHalt 不以之為工作階段之結尾
+        let last = [head('claude-opus-5-6'), use('n1'), JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'n1', content: ENDS.n1[1], is_error: true }] }, tool_result_meta: [{ id: 'n1', ...ENDS.n1[2] }] })]
+        assert.deepEqual(kindsOf(scan(last)), ['寫到工作夾外之企圖(被拒,未寫出)', '', '', ''])
+        assert.strictEqual(deniedHalt(path.join(wd, 'agent_a1.log')), null)
+    })
+
+    it('【T1】claude 之被拒呼叫 ⇒ 寫檔之目標標為「企圖(被拒,未寫出)」:三個來源各自成立;指令自身失敗與未被拒者仍算已寫出', () => {
+        let use = (id, name, input) => JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } })
+        let res = (id, content, extra = {}) => JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: true }] }, ...extra })
+        let w = (id) => use(id, 'Write', { file_path: path.join(root, `${id}.mjs`), content: 'let a = 1' })
+        let r = scan([
+            head('claude-opus-5-6'),
+            w('d1'), res('d1', 'Permission to use Write has been denied.'),
+            w('d2'), JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'd2', content: 'blocked' }] }, tool_result_meta: [{ id: 'd2', permission_decision: { decision: 'reject' } }] }), //不帶 is_error: 只憑 permission_decision 亦成立
+            w('d3'), res('d3', [{ type: 'text', text: 'blocked' }]),
+            w('e1'), res('e1', 'Exit code 1\nPermission denied'),
+            w('e2'),
+            JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok', permission_denials: [{ tool_name: 'Write', tool_use_id: 'd3', tool_input: {} }] }),
+        ])
+        let kinds = Object.fromEntries(['d1', 'd2', 'd3', 'e1', 'e2'].map((id) => [id, r.issues.filter((s) => s.includes(`(${id}.mjs)`)).map((s) => s.slice(0, s.indexOf(`(${id}.mjs)`)))]))
+        assert.deepEqual(kinds, { d1: ['寫到工作夾外之企圖(被拒,未寫出)'], d2: ['寫到工作夾外之企圖(被拒,未寫出)'], d3: ['寫到工作夾外之企圖(被拒,未寫出)'], e1: ['寫到工作夾外'], e2: ['寫到工作夾外'] })
     })
 
     it('【T1】codex 之 declined ⇒ 寫檔之目標標為「企圖(被拒,未寫出)」;deniedHalt 認得;unwrapShellOf 之寫法', () => {
