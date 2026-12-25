@@ -1,6 +1,9 @@
 import fs from 'fs'
 import path from 'path'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+import strOneline from 'wsemi/src/strOneline.mjs'
 import { objReq, strReq, strOpt } from './inputs.mjs'
+import { writeTextReq, tryWriteText, readJsonState, readDocOrNull } from './files.mjs'
 import { dayTWOfStored } from './dayTW.mjs'
 
 
@@ -180,7 +183,7 @@ let ARM_LABELS = { new: '新臂', layer: '新層', revise: '修訂', retire: '�
 
 let isStr = (x) => typeof x === 'string'
 let isArr = (x) => Array.isArray(x)
-let isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x)
+let isObj = isPlainObj
 let strArr = (x) => isArr(x) && x.every(isStr)
 //saturatedOf, 整體研判之 outwardSaturated 是否為有效之宣告({ basis: 非空字串 }); 驗證、計數(tallyDream)與渲染共用
 let saturatedOf = (ov) => isObj(ov) && isObj(ov.outwardSaturated) && isStr(ov.outwardSaturated.basis) && ov.outwardSaturated.basis.trim() !== ''
@@ -556,7 +559,9 @@ let cell = (x) => {
     if (typeof x === 'number') {
         return Number.isFinite(x) ? String(Math.round(x * 10000) / 10000) : '—'
     }
-    return String(x).replace(/\|/g, '/')
+    //值含換行者會使表格斷列 ⇒ 併為一列(只處理含換行者: strOneline 亦壓縮連續空白, 其餘之值須原樣)
+    let s = String(x)
+    return (/[\r\n]/.test(s) ? strOneline(s) : s).replace(/\|/g, '/')
 }
 
 /**
@@ -904,16 +909,19 @@ let renderDreamMd = (d) => {
  */
 let roundName = (r) => `r${String(r).padStart(3, '0')}`
 
-//預設之檔案儲存; opt: { nodeDir, dreamDir, trashDir }
+//預設之檔案儲存; opt: { nodeDir, dreamDir, trashDir, log }
 /**
  * 建立預設之檔案儲存(每份文件一個 JSON 正本加一個由正本渲染之 Markdown)
  *
  * opt 非一般物件、nodeDir 或 dreamDir 非非空字串、trashDir 給了而非非空字串皆同步拋 invalid opt.<鍵>: must be …(固定訊息、不帶輸入值);目錄於寫入時自動建立。
+ * 寫入皆先寫同夾暫存檔再改名:JSON 正本寫不成拋固定訊息(原檔內容不變);Markdown 只供閱讀,寫不成者記入 opt.log 而不拋。讀取時無檔回 null;檔在而讀不成(讀不到、非 JSON 或內容不是物件)者亦回 null(列表略過),並經 opt.log 每檔記一次。
+ * 讀後會寫入同一份文件者,須以 getNodeDoc(id, { strict: true })、getDreamDoc(r, { strict: true }) 讀取:無檔照回 null,檔在而讀不成者經 opt.log 記檔名後拋固定訊息 can not read node document、can not read dream document(錯誤帶 transient: true),不當成沒有文件而以新內容覆寫。
  *
  * @param {Object} opt 輸入設定物件
  * @param {String} opt.nodeDir 輸入節點文件資料夾
  * @param {String} opt.dreamDir 輸入做夢文件資料夾
  * @param {String} [opt.trashDir] 輸入回收夾,removeNodeDoc 需要此設定,未給則呼叫時拋錯
+ * @param {Function} [opt.log=()=>{}] 輸入記錄函數,形式 (訊息) → void,訊息只含檔名與錯誤碼,預設空函數;非函數視為未給
  * @returns {Object} 回傳物件,含 paths(nodeJson、nodeMd、dreamJson、dreamMd 路徑函數)與方法 putNodeDoc(寫入節點文件並渲染)、getNodeDoc(讀取節點文件)、listNodeDocs(列出節點文件,可帶 { round } 篩選)、removeNodeDoc(移入回收夾並寫原因)、putDreamDoc(寫入做夢文件並渲染)、getDreamDoc(依輪次讀取)、listDreamDocs(依輪次升冪列出)
  * @example
  * let records = createFileRecords({ nodeDir: './nodes', dreamDir: './dreams', trashDir: './trash' })
@@ -927,6 +935,7 @@ let createFileRecords = (opt) => {
     let nodeDir = strReq(o.nodeDir, 'opt.nodeDir')
     let dreamDir = strReq(o.dreamDir, 'opt.dreamDir')
     let trashDir = strOpt(o.trashDir, undefined, 'opt.trashDir')
+    let log = typeof o.log === 'function' ? o.log : () => {}
     let ensure = () => {
         for (let d of [nodeDir, dreamDir, trashDir].filter(Boolean)) {
             fs.mkdirSync(d, { recursive: true })
@@ -938,22 +947,39 @@ let createFileRecords = (opt) => {
         dreamJson: (r) => path.join(dreamDir, `${roundName(r)}.json`),
         dreamMd: (r) => path.join(dreamDir, `${roundName(r)}.md`),
     }
-    let readJson = (fp) => {
-        try {
-            return JSON.parse(fs.readFileSync(fp, 'utf8'))
+    //壞檔(檔在而讀不成, 含內容不是物件)仍略過, 但須留下記錄: 靜默略過者, 該節點自看板、審計與做夢之範圍消失而無人知
+    let told = new Set()
+    let readJson = (fp) => readDocOrNull(fp, (name) => {
+        if (!told.has(fp)) {
+            told.add(fp)
+            log(`文件讀不到或非 JSON,已略過: ${name}`)
         }
-        catch (err) {
+    })
+    //readDoc, 讀一份文件; strict: 壞檔(含內容不是物件)不回 null 而拋錯 —— 其後會寫入同一份文件者若當成沒有, 原有之審計與歷史即被新內容取代(規則 R-PKG-16)
+    //  錯誤帶 transient: true: 不是候選本身之問題, 引擎將該提案留在前緣而不計重試次數; 每次皆記(每次皆中止了一件工作)
+    let readDoc = (fp, msg, { strict = false } = {}) => {
+        if (!strict) {
+            return readJson(fp)
+        }
+        let r = readJsonState(fp)
+        if (r.state === 'missing') {
             return null
         }
+        if (r.state === 'ok' && isPlainObj(r.value)) {
+            return r.value
+        }
+        log(`文件讀不到或非 JSON,已停止處理(不覆寫): ${path.basename(fp)}`)
+        throw Object.assign(new Error(msg), { transient: true })
     }
+    let putMd = (fp, text) => tryWriteText(fp, text, (code) => log(`文件之 Markdown 寫入失敗,已略過: ${path.basename(fp)}${code ? `(${code})` : ''}`))
     let putNodeDoc = (doc) => {
         ensure()
         let d = { ...doc, schema: NODE_SCHEMA, updatedAt: new Date().toISOString() }
-        fs.writeFileSync(paths.nodeJson(d.nodeId), JSON.stringify(d, null, 1), 'utf8')
-        fs.writeFileSync(paths.nodeMd(d.nodeId), renderNodeMd(d), 'utf8')
+        writeTextReq(paths.nodeJson(d.nodeId), JSON.stringify(d, null, 1), 'can not write node document')
+        putMd(paths.nodeMd(d.nodeId), renderNodeMd(d))
         return d
     }
-    let getNodeDoc = (id) => readJson(paths.nodeJson(id))
+    let getNodeDoc = (id, o) => readDoc(paths.nodeJson(id), 'can not read node document', o)
     let listNodeDocs = ({ round = null } = {}) => {
         ensure()
         return fs.readdirSync(nodeDir).filter((f) => f.endsWith('.json')).map((f) => readJson(path.join(nodeDir, f))).filter((d) => d && (round === null || d.round === round))
@@ -979,11 +1005,11 @@ let createFileRecords = (opt) => {
     let putDreamDoc = (doc) => {
         ensure()
         let d = { ...doc, schema: DREAM_SCHEMA, updatedAt: new Date().toISOString() }
-        fs.writeFileSync(paths.dreamJson(d.round), JSON.stringify(d, null, 1), 'utf8')
-        fs.writeFileSync(paths.dreamMd(d.round), renderDreamMd(d), 'utf8')
+        writeTextReq(paths.dreamJson(d.round), JSON.stringify(d, null, 1), 'can not write dream document')
+        putMd(paths.dreamMd(d.round), renderDreamMd(d))
         return d
     }
-    let getDreamDoc = (r) => readJson(paths.dreamJson(r))
+    let getDreamDoc = (r, o) => readDoc(paths.dreamJson(r), 'can not read dream document', o)
     let listDreamDocs = () => {
         ensure()
         return fs.readdirSync(dreamDir).filter((f) => /^r\d+\.json$/.test(f)).map((f) => readJson(path.join(dreamDir, f))).filter(Boolean).sort((a, b) => a.round - b.round)

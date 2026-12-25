@@ -1,4 +1,5 @@
 import isenum from 'wsemi/src/isenum.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 
 
 //settings.rsi / settings.agents 之數值鍵之取值(排程第 595 項; 跨套件規格〈輸入參數之檢測機制〉K3、K4、K7): 檢測之值即使用之值
@@ -6,7 +7,7 @@ import isenum from 'wsemi/src/isenum.mjs'
 //  依 K3 之分類: 給了而無效 ⇒ 視為未給、改用預設(不拋錯、不當 0); 數字字串(去頭尾空白之十進位寫法, wsemi isenum)轉為數值後才使用(K7; 原: 多數處以 Number.isInteger / typeof number 判定而數字字串被靜默當成未給,
 //  或以 `||`、原值比較而字串與 0 被當成不同之值)
 //  同一物件內一致: settings.rsi.memberCheck、exposure(R-REC-48、R-REC-51)早已用同一口徑(無效即用預設、數字字串轉數值)
-//  只匯入 wsemi 之 isenum
+//  只匯入 wsemi 之判斷函數
 
 //RSI_NUM_KINDS, 數值之種類: [說明, 值域之判定]
 let RSI_NUM_KINDS = {
@@ -82,8 +83,8 @@ let orOf = (v, kind, def) => {
     return x === null ? def : x
 }
 
-//objOf, 非物件(含陣列、null)視為空物件
-let objOf = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
+//objOf, 非一般物件(含陣列、null)視為空物件
+let objOf = (v) => (isPlainObj(v) ? v : {})
 
 /**
  * 每個節點至多幾個臂(settings.rsi.maxArmsPerNode; 正整數, 預設 4): 領域之閘門與任務書之說明共用此函數(檢測之值即使用之值)

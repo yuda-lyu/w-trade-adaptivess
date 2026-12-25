@@ -698,6 +698,14 @@ describe('成員穩健性之附算與「成員依賴」之提示(規則 R-REC-51
         assert(!P.fillPlanOf({ member: true }).tasks.some((x) => x.nodeId === ids[0] && x.member), '節點 0 之新成品已有現行之讀數')
     })
 
+    it('附算之 skip 只收一般物件(wsemi isPlainObj):類別實例視為未給 ⇒ 所列之項目照常執行', async () => {
+        for (let [name, wrap, nRun] of [['一般物件', (o) => o, 0], ['類別實例', (o) => Object.assign(new (class Skip {})(), o), 1]]) {
+            let { P, ids, runEval } = mk()
+            let r = await P.fill({ targets: [ids[0]], ext: false, storeAfter: false, source: 'round', skip: wrap({ postfit: [ids[0]], member: [] }), runEval })
+            assert.equal(r.results.length, nRun, name)
+        }
+    })
+
     it('輪末鉤子:關閉(memberCheck false、salts 為空陣列)、autoFill false、無合格之成品者不算成員穩健性;一併處理待補算不取(只列);做夢未交付時仍回傳派做夢之前之 fill', async () => {
         for (let [name, rsiExtra] of [['memberCheck false', { memberCheck: false }], ['salts []', { memberCheck: { salts: [] } }], ['無合格之成品', { memberCheck: { minLadder: 9 } }]]) {
             let { P, ids, calls } = mk({ rsiExtra })

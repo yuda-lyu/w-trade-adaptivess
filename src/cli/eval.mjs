@@ -14,6 +14,7 @@ import { P as PI, pushOwn, safeJson, assertIntrinsics, isIntegrityError } from '
 import { scoreOf } from '../eval/score.mjs'
 import { createResourceMonitor } from '../arsi/resources.mjs'
 import { resourceCfgOf } from '../arsi/rsiNums.mjs'
+import { appendLine } from '../engineProtocol.mjs'
 
 
 //評估一個挑選模組(節點 agent、做夢 agent 與人共用之唯一驗證入口)
@@ -196,31 +197,53 @@ if (isPostfit) {
 let memberInfo = () => ({ ...(member ? { member: { tag: memberTag, salt: member.salt, half: member.half } } : {}), ...(subset ? { subset: { rule: subset.rule } } : {}) })
 let fpOut = argOf('out', '')
 let t0 = Date.now()
+//--ref 可給多個參考模組(逗號分隔): 一次評估即得對各參考之重疊率(不必為每個參考各跑一次)
+let refArg = argOf('ref', null)
+let refList = typeof refArg === 'string' && refArg.length > 0 ? refArg.split(',').map((x) => x.trim()).filter((x) => x.length > 0) : []
+let hasRef = refList.length > 0
+let refNames = refList.map((x) => path.basename(x)).join(',')
 //評估紀錄: 挑選模組位於節點 / 做夢之工作夾內時, 每次執行於其所在資料夾之 .evals.log 附加一列(時間、檔名、模式、結果), 供迴圈計數「交付前評估了幾次」
 //  (不靠解析 agent 之指令字串: shell 迴圈與 && 串接會漏數); --no-log 不記, **只在迴圈之重跑(環境變數 ARSI_HARNESS=1)時生效**;
 //  其他呼叫者帶 --no-log 照樣記錄並標記 noLogIgnored(節點不得以此繞過評估次數之記錄)
 //  每列另記 h(模組內容之雜湊; 迴圈據以查「已評估之版本是否仍有檔可重現」)與 waitedSec(資源閘之等待秒數; 有等才記)
+//  不記者: 設定、帳本或策略屬性檔不合而不評估(離開碼 2)、--ext-test、成品不在工作夾內、行程未走到寫入處即結束、檔案寫不進
 let pickHash = null
 try {
     pickHash = crypto.createHash('sha1').update(fs.readFileSync(path.resolve(String(fpPick)))).digest('hex').slice(0, 12)
 }
 catch (err) {}
 let waitedSec = 0
-let logEval = (o) => {
+//appendRow, 附寫一列: 前一次執行中止而檔尾缺換行者, appendLine 先補換行(否則新舊兩列皆不可讀而少計)
+//  appendLine 讀檔尾須用內建物件(Buffer.alloc、定型陣列之 byteLength 等), 其被挑選模組改掉時會拋錯 ⇒ 退為直接附寫: 不讀檔尾, 該列前後各一個換行(多出之空行由各讀取端略過)
+//  所用之 appendFileSync 於本檔載入時擷取(早於任何挑選模組; 同 intrinsics.mjs 之作法)
+let { appendFileSync } = fs
+let appendRow = (fp, row) => {
     try {
-        let noLog = argOf('no-log', false) === true
-        if (noLog && process.env.ARSI_HARNESS === '1') {
-            return
-        }
-        if (noLog) {
-            o = { ...o, noLogIgnored: true }
-        }
-        let dir = path.dirname(path.resolve(String(fpPick)))
-        let relToWork = path.relative(st.records.workDir, dir)
-        if (relToWork.startsWith('..') || path.isAbsolute(relToWork)) {
-            return
-        }
-        fs.appendFileSync(path.join(dir, '.evals.log'), safeJson({ at: new Date().toISOString(), pick: path.basename(String(fpPick)), mode, ...(periodArg !== 'backtest' ? { period: periodArg } : {}), h: pickHash, ...(memberTag ? { member: memberTag } : {}), ...(subset ? { subset: subset.rule } : {}), ...(waitedSec > 0 ? { waitedSec } : {}), ...o }) + '\n')
+        appendLine(fp, row)
+    }
+    catch (err) {
+        appendFileSync(fp, `\n${row}\n`)
+    }
+}
+//evalsLog, 是否要記(null = 不記)、紀錄檔與挑選模組之檔名: 皆於載入任何模組之前算好 —— path.join 等經由原型之方法, 模組改寫後才算者會拋錯而漏記; 時刻亦只用此時擷取之建構子與方法(各欄之其餘值於此前算好)
+let evalsLog = null
+try {
+    let noLog = argOf('no-log', false) === true
+    let dir = path.dirname(path.resolve(String(fpPick)))
+    let relToWork = path.relative(st.records.workDir, dir)
+    if (!(noLog && process.env.ARSI_HARNESS === '1') && !relToWork.startsWith('..') && !path.isAbsolute(relToWork)) {
+        evalsLog = { fp: path.join(dir, '.evals.log'), pick: path.basename(String(fpPick)), noLog }
+    }
+}
+catch (err) {}
+let DateCtor = Date
+let toISOString = Function.prototype.call.bind(Date.prototype.toISOString)
+let logEval = (o) => {
+    if (evalsLog === null) {
+        return
+    }
+    try {
+        appendRow(evalsLog.fp, safeJson({ at: toISOString(new DateCtor()), pick: evalsLog.pick, mode, ...(periodArg !== 'backtest' ? { period: periodArg } : {}), h: pickHash, ...(memberTag ? { member: memberTag } : {}), ...(subset ? { subset: subset.rule } : {}), ...(waitedSec > 0 ? { waitedSec } : {}), ...o, ...(evalsLog.noLog ? { noLogIgnored: true } : {}) }))
     }
     catch (err) {}
 }
@@ -577,10 +600,6 @@ else if (mode === 'full' && opt.nullDraws > 0 && periodArg === 'backtest') {
         }
     }
 }
-//--ref 可給多個參考模組(逗號分隔): 一次評估即得對各參考之重疊率(不必為每個參考各跑一次)
-let refArg = argOf('ref', null)
-let refList = typeof refArg === 'string' && refArg.length > 0 ? refArg.split(',').map((x) => x.trim()).filter((x) => x.length > 0) : []
-let hasRef = refList.length > 0
 let runsMain = null
 let m
 try {
@@ -806,7 +825,7 @@ if (m.afterFit) {
 if (!postfit) {
     console.log(`判讀${periodArg === 'train' ? '(訓練期之診斷;不是成績)' : '(回測期)'}: S ${sc.S} 階梯 ${sc.ladder}${sc.flags.vetoed ? ' 否決' : ''} | 各相位之等效年化 ${m.op.eqYr.byPhase.map((v) => f1(v)).join(' / ')}${sc.flags.why.length ? ` | ${sc.flags.why.join('; ')}` : ''}`)
 }
-logEval({ ok: true, S: sc ? sc.S : null, selHash: m.selHash, ...(hasRef ? { ref: refList.map((x) => path.basename(x)).join(',') } : {}) })
+logEval({ ok: true, S: sc ? sc.S : null, selHash: m.selHash, ...(hasRef ? { ref: refNames } : {}) })
 console.log(`selHash ${m.selHash} | 耗時 挑選 ${m.ms.pick}ms 指標 ${m.ms.metrics}ms 虛無 ${m.ms.null}ms(載入 ${out.loadMs}ms)`)
 if (fpOut && fpOut !== true) {
     writeJson(path.resolve(fpOut), out)

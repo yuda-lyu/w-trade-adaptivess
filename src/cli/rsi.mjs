@@ -1,12 +1,14 @@
 import fs from 'fs'
 import path from 'path'
 import { spawnSync } from 'child_process'
-import { settingsOrExit, argOf, argStrOf, argNumOf, cliMsgOf, writeJson } from '../cfg.mjs'
+import { settingsOrExit, argOf, argStrOf, argNumOf, cliMsgOf, readJson, writeJson } from '../cfg.mjs'
 import { peekRound } from '../engineApi.mjs'
 import { makeProjectOrExit, addFailOf } from '../domain/domain.mjs'
 import { roundName, armKeyOf } from '../arsi/records.mjs'
-import { runRounds, acquireRunLock, appendEvent, readEvents, trailingFailures, planGateOf, roundOkOf, stopFileOf, stopFileExists, pauseFileOf, pauseFileExists } from '../arsi/runner.mjs'
+import { appendEvent } from '../events.mjs'
+import { runRounds, acquireRunLock, readEvents, trailingFailures, planGateOf, roundOkOf, stopFileOf, stopFileExists, pauseFileOf, pauseFileExists } from '../arsi/runner.mjs'
 import { takeRoundLockOrExit, roundLockPathOf } from '../arsi/roundLock.mjs'
+import { readJsonState } from '../arsi/files.mjs'
 import { checkQuota, makeErrText, nodeAgentDescOf } from '../arsi/dispatchers.mjs'
 import { armListMsgOf } from '../domain/armCatalog.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
@@ -205,6 +207,13 @@ let lockOrExit = (doing) => takeRoundLockOrExit(st.rsi.root, (lk) => {
     console.log(`未執行: 有輪次或另一次重算執行中(pid ${lk.pid};自 ${lk.startedAt});等它結束再${doing}`)
 })
 let { rsi } = P
+//endBoard, 補算旗標與重跑之末步(於結果皆已寫入並印出之後呼叫): 其內重產之看板寫不成 ⇒ 離開碼 1(只設 exitCode, 不截斷尚未送出之輸出)
+let endBoard = () => {
+    if (P.isBoardFailed()) {
+        console.log('ERROR 臂看板寫入失敗(原因見上);以上之結果已寫入,排除後執行 node g_rsi.mjs --mode board 重產')
+        process.exitCode = 1
+    }
+}
 //errText, 失敗之訊息(額度查詢失敗、補做夢失敗與輪次失敗之事件 error;加派之失敗)印出或記入事件檔前之遮罩(排程第 655 項 ②; R-RUN-8 ⑨): 與 error 欄同一個 errTextOf 與同一組秘密清單(金鑰檔所列之全部金鑰), 先遮再截
 //  (2026-12-11: 由 --mode round 之區塊移至此, 供 --mode add 共用; makeErrText 只於失敗之路徑讀金鑰檔 ⇒ 他模式無副作用)
 let errText = makeErrText({ skillsRoot: st.dispatch.skillsRoot, envFile: st.dispatch.envFile })
@@ -217,11 +226,20 @@ rsi.init()
 
 if (mode === 'init') {
     let b = P.writeBoard()
+    if (b.boardFailed) {
+        console.log('ERROR init 未完成: 臂看板寫入失敗(原因見上一列)')
+        process.exit(1)
+    }
     console.log(`init 完成: 狀態根 ${st.rsi.root};可選臂 ${P.selectable.length};樹上節點 ${b.nNodes};未試之臂 ${b.untried}`)
 }
 else if (mode === 'board') {
     lockOrExit('重產看板')
-    console.log(JSON.stringify(P.writeBoard()))
+    let b = P.writeBoard()
+    console.log(JSON.stringify(b))
+    if (b.boardFailed) {
+        console.log('ERROR 臂看板寫入失敗(原因見上)')
+        process.exit(1)
+    }
     //共同儲存「自適應挑選策略」區亦一併重產(規則 R-REC-25; 主控審定或補記保留期之正負號後)
     let ps = await P.pickStore()
     console.log(`共同儲存區: ${ps.n} 個策略;已有保留期正負號者 ${ps.holdoutSigned} 個`)
@@ -362,7 +380,7 @@ else if (mode === 'round') {
     //  補不成(仍未交付): 事件 run-failed(reason: redream)、離開碼 1, 不起新輪(再起只會多出未審之節點)
     //  已交付並套用而輪末回調另有失敗(例: 做夢未更新專案文件)⇒ 與一般輪次相同: 記 round-done(ok: false)後停止
     //起跑時之輪狀態(2026-12-12): 末輪開著(openRoundOf)而引擎判不可接手(持有者判為存活)⇒ skipBusy(不補做夢、不起輪; 原: 對未完成之輪補做夢並隨即開新輪);
-    //  可接手者由 runOne 接續; 讀不到或損毀(RSI_ROUND_UNREADABLE)⇒ failRun
+    //  可接手者由 runOne 接續; 輪之狀態檔讀不到或損毀(RSI_ROUND_UNREADABLE)、末輪之做夢文件在而讀不成 ⇒ failRun
     {
         let pd = null
         let busy = null
@@ -408,11 +426,11 @@ else if (mode === 'round') {
                 lines.push(qLine)
             }
             let fpRound = path.join(st.rsi.root, 'rounds', roundName(pd.round), 'ROUND.json')
-            let old = null
-            try {
-                old = JSON.parse(fs.readFileSync(fpRound, 'utf8'))
+            let rs = readJsonState(fpRound)
+            let old = rs.state === 'ok' ? rs.value : null
+            if (rs.state === 'broken') {
+                P.log(`${roundName(pd.round)} 之 ROUND.json 讀不到或非 JSON,補做夢之結果未併入該檔`)
             }
-            catch (err) {}
             if (old) {
                 //補做夢之輪末鉤子之附算(規則 R-REC-34): 與一般輪次同, 有附算者記於 hook.fill 與事件
                 writeJson(fpRound, { ...old, hook: { failed: hookFailed, errors: (hk && hk.errors) || [], lines, dream: (hk && hk.dream) || null, ...(hk && hk.fill ? { fill: hk.fill } : {}) }, redream: { at: new Date().toISOString(), wallMin, delivered }, ...(quotaNow ? { quota: { before: quotaPrev, after: quotaNow } } : {}) })
@@ -685,6 +703,7 @@ else if (mode === 'validate') {
     console.log(`依現行判讀重算分數: ${rsi.rescoreAll()} 個節點;依現行規則重掃操作紀錄而有變動之節點文件: ${P.rescanTraces()} 份;以既有之重放結果檔補算「下單流量偏一側」而有變動之節點: ${P.rescanSideFlow()} 個`)
     let r = await P.validatePending({ force: argOf('force', false) === true })
     console.log(r.ok ? `補算回測期旗標: ${r.done.length} 個節點${r.done.length ? `(${r.done.map((x) => `${x.nodeId.slice(0, 8)} ${x.flag || `失敗:${x.error}`}`).join(';')})` : ''};前緣結案 ${r.frontierClosed} 條` : `未執行: ${r.why}`)
+    endBoard()
 }
 else if (mode === 'reverify') {
     //評估器改版後, 以現行評估器重跑樹上全部已執行節點之成品(含回測期旗標): node g_rsi.mjs --mode reverify --why "<改了什麼>" [--keep-flags]
@@ -707,6 +726,7 @@ else if (mode === 'reverify') {
     console.log(`依現行規則重掃操作紀錄而有變動之節點文件: ${P.rescanTraces()} 份`)
     let r = await P.reverifyAll({ why, keepFlags: argOf('keep-flags', false) === true, only })
     console.log(`重跑 ${r.length} 個節點:${r.map((x) => `${x.nodeId.slice(0, 8)} ${x.ok ? `S ${x.before} → ${x.S}、階梯 ${x.ladderBefore} → ${x.ladder}${x.flag ? `、檢定旗標 ${x.flag}` : ''}` : `失敗`}`).join(';')}`)
+    endBoard()
 }
 else if (mode === 'extfill') {
     //擴充診斷之補算(規則 R-REC-27): 共用工具區新增或改寫擴充診斷後, 為既有節點補上其值(看板值、提示、量尺之子集隨之生效); 只併入該診斷之輸出, 不動數字與分數
@@ -801,8 +821,10 @@ else if (mode === 'fill') {
         process.exit(2)
     }
     let bad = r.results.filter((x) => x.postfit === 'failed' || x.ext.failed.length > 0 || x.member === 'failed')
+    //storeLineOf, 看板寫不成者只列看板未能重產與共同儲存區之個數(不寫「已重產」: 兩者於同一步重產, 易被讀成皆已重產)
+    let storeLineOf = (s) => (!s.ok ? `;共同儲存區 **未能重產**(${s.error})` : (s.boardFailed ? `;**臂看板未能重產**(原因見上;排除後執行 node g_rsi.mjs --mode board);共同儲存區 ${s.n} 個` : `;共同儲存區 已重產(${s.n} 個)`))
     console.log(`${optLine}${memberLine(r.results.some((x) => x.member !== undefined))}`)
-    console.log(`附算與補算:待算 ${r.plan.nTasks} 個成品、現行 ${r.plan.nCurrent} 個;併行 ${r.par};${Math.round(r.sec)} 秒${r.store ? `;共同儲存區 ${r.store.ok ? `已重產(${r.store.n} 個)` : `**未能重產**(${r.store.error})`}` : ''}`)
+    console.log(`附算與補算:待算 ${r.plan.nTasks} 個成品、現行 ${r.plan.nCurrent} 個;併行 ${r.par};${Math.round(r.sec)} 秒${r.store ? storeLineOf(r.store) : ''}`)
     for (let l of r.lines) {
         console.log(l)
     }
@@ -934,11 +956,7 @@ else if (mode === 'dirtype') {
     //補記某輪做夢文件之方向之任務類型(/3 以前之做夢文件無此欄): node g_rsi.mjs --mode dirtype --round 6 --file <JSON 檔: [{ index, type, claim }]>
     let rd = argNumOf('round', 'posInt', 0)
     let fpJs = argOf('file', '')
-    let items = null
-    try {
-        items = JSON.parse(fs.readFileSync(String(fpJs), 'utf8'))
-    }
-    catch (err) {}
+    let items = readJson(String(fpJs))
     //引數合格才取鎖與寫入(用法之錯照舊印用法、不取鎖); 與輪次共用同一把鎖(R-RUN-15)
     let argsOk = rd > 0 && Array.isArray(items) && items.length
     if (argsOk) {
@@ -969,7 +987,7 @@ else if (mode === 'add') {
 }
 else if (mode === 'status') {
     let s = await rsi.status({ print: false })
-    let stt = fs.existsSync(path.join(st.rsi.root, 'STATUS.json')) ? JSON.parse(fs.readFileSync(path.join(st.rsi.root, 'STATUS.json'), 'utf8')) : null
+    let stt = readJson(path.join(st.rsi.root, 'STATUS.json'))
     console.log(JSON.stringify({ nNodes: s.nNodes, top: (s.top || []).slice(0, 5), status: stt, frontier: rsi.store.listFrontier().filter((f) => f.status === 'proposed').length }, null, 1))
 }
 else {

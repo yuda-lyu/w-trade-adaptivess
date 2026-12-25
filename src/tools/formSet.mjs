@@ -70,4 +70,8 @@ if (doc) {
     P.records.putNodeDoc(doc)
 }
 let b = P.writeBoard()
-console.log(`已記 ${n.id.slice(0, 8)} 之形式: ${formLabelOf(before.form)} → ${formLabelOf(fv)}(S ${before.S}、階梯 ${before.ladder} 不變);${doc ? '節點文件已同步;' : ''}看板與搜尋地圖已重產(節點 ${b.nNodes})`)
+if (b.boardFailed) {
+    console.log(`ERROR 已記入樹${doc ? '與節點文件' : ',節點文件未同步(無此文件或讀不成)'},但臂看板寫入失敗(原因見上);排除後執行 node g_rsi.mjs --mode board 重產`)
+    process.exit(1)
+}
+console.log(`已記 ${n.id.slice(0, 8)} 之形式: ${formLabelOf(before.form)} → ${formLabelOf(fv)}(S ${before.S}、階梯 ${before.ladder} 不變);節點文件${doc ? '已同步' : '未同步(無此文件或讀不成)'};看板與搜尋地圖已重產(節點 ${b.nNodes})`)

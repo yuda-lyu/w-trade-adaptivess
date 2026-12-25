@@ -1,3 +1,4 @@
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import { rsiNumOf, RSI_NUM_KINDS } from './rsiNums.mjs'
 
 
@@ -9,10 +10,10 @@ import { rsiNumOf, RSI_NUM_KINDS } from './rsiNums.mjs'
 //    ④ 其餘選填 opt ⇒ K3(無效視為未給、用預設)
 //    ⑤ 必給件(opt 本身、必給之鍵、函數)⇒ §5.1 固定訊息(不拋原生 TypeError)
 //  失敗通道依入口類別(§5.1): 同步且有副作用者與工廠 ⇒ 同步拋 Error(先於任何副作用); 回傳 Promise 者 ⇒ reject; 回傳結果物件者 ⇒ 回失敗之結果物件
-//  只匯入同層之 rsiNums.mjs(wsemi isenum)
+//  只匯入同層之 rsiNums.mjs 與 wsemi 之判斷函數
 
 /**
- * 一般物件(跨套件規格 O1): 原型為 Object.prototype 或 null; 陣列、Date、Map、類別實例、函數、null 皆非; 讀取拋錯之值(已撤銷之 Proxy)視為否
+ * 一般物件(跨套件規格 O1; 即 wsemi isPlainObj): 原型為 Object.prototype(含其他 realm 者, 如 vm 內之物件)或 null; 陣列、Date、Map、類別實例、函數、null 皆非; 讀取拋錯之值(已撤銷之 Proxy)視為否
  *
  * @param {*} v 輸入任意值
  * @returns {Boolean} 回傳是否為一般物件
@@ -20,18 +21,7 @@ import { rsiNumOf, RSI_NUM_KINDS } from './rsiNums.mjs'
  * isPlain({}) // => true
  * isPlain([]) // => false
  */
-let isPlain = (v) => {
-    try {
-        if (v === null || typeof v !== 'object') {
-            return false
-        }
-        let p = Object.getPrototypeOf(v)
-        return p === Object.prototype || p === null
-    }
-    catch (err) {
-        return false
-    }
-}
+let isPlain = isPlainObj
 
 /**
  * 注入之元件(records、texts、hooks、toolbox 等; 可為類別實例): 非 null 之物件(非陣列、非函數)為真

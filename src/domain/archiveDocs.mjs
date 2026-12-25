@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { objReq, strReq, numOrDef } from '../arsi/inputs.mjs'
 import { dayTWOfMs, todayTW } from '../arsi/dayTW.mjs'
+import { writeTextReq } from '../arsi/files.mjs'
 
 //ymdOf, 抽出檔之檔名與檔頭所用之日期(YYYYMMDD; 台北日期, 不依主機時區; 規則 R-PKG-14), 只取一次(檢測之值即使用之值):
 //  有效之 Date(其台北日期之年份在 0000 ~ 9999)取其時點; 其餘(未給、字串、數字、無效或超出範圍之 Date)取現在(K3)
@@ -22,6 +23,21 @@ let freeName = (dir, base, ymd) => {
     return name
 }
 let bytes = (s) => Buffer.byteLength(s, 'utf8')
+
+//writePair, 先寫抽出檔再寫主檔(皆原子寫入, 失敗拋錯): 主檔寫不成者刪除本次所建之抽出檔(原文仍在主檔, 留著即重複; 下次整理會再抽出)
+let writePair = (fpArchive, archive, fp, next) => {
+    writeTextReq(fpArchive, archive, 'can not write archive file')
+    try {
+        writeTextReq(fp, next, 'can not write guide file')
+    }
+    catch (err) {
+        try {
+            fs.rmSync(fpArchive, { force: true })
+        }
+        catch (e2) {}
+        throw err
+    }
+}
 let INDEX_TITLE = '## 已抽出之舊經驗(原文在所列之檔;條號與標題不變,需要時再調閱)'
 
 /**
@@ -89,7 +105,6 @@ let archiveExperience = (opt) => {
     let from = entries.length ? Math.min(...entries.map((e) => e.n)) : null
     let to = entries.length ? Math.max(...entries.map((e) => e.n)) : null
     let archive = [`# ${base}(${ymd} 抽出之舊條目;原文照搬,條號與標題不變)`, '', `> 自 \`${path.basename(fp)}\` 抽出${from === null ? '' : `:第 ${from} ~ ${to} 條`}。主檔留有各條之條號與標題。`, '', ...moved.flatMap((s) => s.lines)].join('\n')
-    fs.writeFileSync(path.join(dir, name), archive.endsWith('\n') ? archive : `${archive}\n`, 'utf8')
     let idxLines = idx.length ? idx[0].lines.slice() : [INDEX_TITLE, '']
     while (idxLines.length && idxLines[idxLines.length - 1].trim() === '') {
         idxLines.pop()
@@ -100,7 +115,7 @@ let archiveExperience = (opt) => {
     }
     idxLines.push('')
     let next = [...head, ...idxLines, ...kept.flatMap((s) => s.lines)].join('\n')
-    fs.writeFileSync(fp, next, 'utf8')
+    writePair(path.join(dir, name), archive.endsWith('\n') ? archive : `${archive}\n`, fp, next)
     return { moved: entries.length, from, to, file: name, before, after: bytes(next) }
 }
 
@@ -149,13 +164,13 @@ let archiveFeedback = (opt) => {
     let dir = path.dirname(fp)
     let base = path.basename(fp, '.md')
     let name = freeName(dir, base, ymd)
-    fs.writeFileSync(path.join(dir, name), [`# ${base}(${ymd} 抽出之舊列;原文照搬)`, '', `> 自 \`${path.basename(fp)}\` 抽出 ${moved.length} 列。`, '', ...th, ...moved, ''].join('\n'), 'utf8')
+    let archive = [`# ${base}(${ymd} 抽出之舊列;原文照搬)`, '', `> 自 \`${path.basename(fp)}\` 抽出 ${moved.length} 列。`, '', ...th, ...moved, ''].join('\n')
     let note = `> 較早之 ${moved.length} 列已抽出至 \`${name}\`(原文照搬;需要時再調閱)。`
     while (head.length && head[head.length - 1].trim() === '') {
         head.pop()
     }
     let next = [...head, note, '', ...th, ...kept, ...tail, ''].join('\n')
-    fs.writeFileSync(fp, next, 'utf8')
+    writePair(path.join(dir, name), archive, fp, next)
     return { moved: moved.length, file: name, before, after: bytes(next) }
 }
 

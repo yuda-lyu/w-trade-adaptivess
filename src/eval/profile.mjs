@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 
 
 //策略之側寫與行為群之檔(規則 R-EV-60): 評估帳本夾內之 profile.json(由 src/profile/profileBuild.mjs 之 buildProfile 寫出; node g_build.mjs --profile)
@@ -52,8 +53,7 @@ let profileKeyOfBody = (body) => {
     return crypto.createHash('sha256').update(JSON.stringify(o)).digest('hex').slice(0, 16)
 }
 
-//isObj, 一般物件(非陣列、非 null)
-let isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+let isObj = isPlainObj
 
 //colOf, 側寫檔之一欄轉為定型陣列: 須為長度 n 之陣列, 各值依 ok 判定(null 只在 nullOk 時收, 轉為 NaN); 不合回 null
 let colOf = (a, n, Ctor, ok, nullOk = false) => {

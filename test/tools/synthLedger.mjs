@@ -17,7 +17,8 @@ export const NO_PID = 99999999
 export let makeTmp = (name) => {
     let dir = path.join(FD_TMP, `${name}_${process.pid}_${Math.random().toString(36).slice(2, 8)}`)
     fs.mkdirSync(dir, { recursive: true })
-    return { dir, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) }
+    //Windows 上剛清空之夾可能一時仍被占用(防毒掃描、剛結束之子行程之工作目錄)⇒ 有上限之重試(合計約 5 秒), 否則收尾鉤子偶發失敗
+    return { dir, cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
 }
 
 //makeTrainEvaluator, 合成帳本即訓練期帳本(帳本全期 = 訓練期)時建評估器: 未給 L.ntStatic 者依帳本逐策略之進場數(全期)補上, 再呼叫 makeEvaluator

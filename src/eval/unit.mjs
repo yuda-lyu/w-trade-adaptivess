@@ -1,4 +1,5 @@
 import isenum from 'wsemi/src/isenum.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 
 
 //下單之基礎單位(規則 R-EV-43; 選配): 每張單 = 交易所之最小可下單數量(基礎單位)之整數倍, 單一策略之一張單 = 1 單位
@@ -12,12 +13,10 @@ import isenum from 'wsemi/src/isenum.mjs'
 //numOf, 數字或數字字串 ⇒ 轉換後之數值(未通過 ⇒ null); opt 同 wsemi isenum(gt: 大於、min: 不小於); '-0' 與 -0 一律為 0(存檔與比對不分正負零)
 let numOf = (v, opt) => (isenum(v, opt) ? Number(v) + 0 : null)
 
-let isPlainObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
-
 /**
  * 檢查並正規化基礎單位之設定: 未給(undefined / null)回 null(不啟用); 給了而不合即拋錯(不靜默當成未給)
  * 數值收數字與數字字串(通過即轉為數值, 回傳與其後之使用皆為轉換後之數值; 非數字、非有限、不合範圍者拋錯); rule 之 asOf、source 為選配之字串(記錄用, 不入計算與帳本鍵)
- * 每個欄位只讀取一次(檢查之值即使用之值); 錯誤訊息依 invalid <位置>: must be …(不帶輸入值)
+ * u 與 rule 只收一般物件(Map、Date、類別實例等拋錯); 每個欄位只讀取一次(檢查之值即使用之值); 錯誤訊息依 invalid <位置>: must be …(不帶輸入值)
  *
  * @param {*} u 輸入設定物件 { rule: { stepSize, minQty, minNotional, asOf?, source? }, buffer?, uIni }
  * @param {String} [where='unit'] 輸入錯誤訊息所用之位置名稱,預設'unit'

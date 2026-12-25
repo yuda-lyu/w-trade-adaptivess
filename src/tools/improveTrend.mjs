@@ -3,21 +3,17 @@
 //        各類之筆數逐輪下降 = 該層趨於穩定; 方向之判定(成立 / 不成立 / 無法判定 / 方向有錯 / 未執行)= 做夢品質之量測
 //  舊格式(arsi.dream/1)之做夢文件只有未分類之 toolRequests: 其人工分類記於 rsi/records/improveLegacy.json({ "r001": ["score", …](依 toolRequests 之順序), … , "extra": { "r003": ["external"] }(回饋檔內而不在 toolRequests 者) })
 //  用法: node tools/improveTrend.mjs [--json]
-import fs from 'fs'
 import path from 'path'
-import { settingsOrExit, cliGuard } from '../cfg.mjs'
+import { settingsOrExit, cliGuard, readJson } from '../cfg.mjs'
 import { createFileRecords, tallyDream, roundName, IMPROVE_KINDS, IMPROVE_LABELS, DIR_VERDICTS, DIR_LABELS } from '../arsi/records.mjs'
 
 //命令列之旗標只認 --json(TOOL_FLAGS.improveTrend): 等號、未列、重複、多餘之值一律拒收(離開碼 2; 於讀設定之前; 訊息固定、不帶輸入值)
 cliGuard('improveTrend')
 let st = settingsOrExit()
-let records = createFileRecords(st.records)
+//讀不成之文件不列入, 於標準錯誤各印一列檔名(標準輸出可能為 --json)
+let records = createFileRecords({ ...st.records, log: (s) => console.error(s) })
 let fpLegacy = path.join(path.dirname(st.records.dreamDir), 'improveLegacy.json')
-let legacy = {}
-try {
-    legacy = JSON.parse(fs.readFileSync(fpLegacy, 'utf8'))
-}
-catch (err) {}
+let legacy = readJson(fpLegacy, {})
 
 let rows = []
 for (let d of records.listDreamDocs()) {

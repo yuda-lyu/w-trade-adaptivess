@@ -228,9 +228,10 @@ describe('共同儲存區:其他標的之正負號(規則 R-REC-30)', function (
         assert.deepStrictEqual(c2.signsOf('b'), ALL_NULL)
         assert.deepStrictEqual(c2.signsOf('zz'), ALL_NULL)
         assert.deepEqual([c2.ignored(), c2.signed()], [0, 0])
-        //原型上之鍵不當作策略(只認自有屬性)
-        let c3 = PS.crossOf({ items: Object.create({ inherited: { backtest: { perf: '+', content: '+' } } }) })
-        assert.deepStrictEqual(c3.signsOf('inherited').backtest, { perf: null, content: null })
+        //原型上之鍵不當作策略(只認自有屬性): items 帶自訂原型者不是一般物件 ⇒ 形狀不合(null); 一般物件之原型鍵亦不取
+        assert.strictEqual(PS.crossOf({ items: Object.create({ inherited: { backtest: { perf: '+', content: '+' } } }) }), null)
+        let c3 = PS.crossOf({ items: { a: { backtest: { perf: '+' } } } })
+        assert.deepStrictEqual(c3.signsOf('constructor'), ALL_NULL)
         //整段 / 整個策略為陣列(帶同名屬性)亦不取其值
         let c4 = PS.crossOf({ items: { a: Object.assign([], { backtest: { perf: '+', content: '+' } }), b: { backtest: Object.assign(['x'], { perf: '+' }) } } })
         assert.deepStrictEqual(c4.signsOf('a'), ALL_NULL)

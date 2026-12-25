@@ -7,7 +7,8 @@ import { resourceCfgOf } from '../arsi/rsiNums.mjs'
 import { phaseCountOf, phaseText, horizonsOf, periodLenText, dateOf } from '../domain/factsText.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 import { pkgRootOf } from '../domain/pkgRoot.mjs'
-import { cliGuard } from '../cfg.mjs'
+import { cliGuard, readJson } from '../cfg.mjs'
+import { isMainModule } from '../engineProtocol.mjs'
 import { optOf, strOpt, boolOpt } from '../arsi/inputs.mjs'
 
 
@@ -252,15 +253,7 @@ let initProject = (opt = {}) => {
     //合約之參考版與參考設定(規則 R-REC-36): 先於寫任何檔決定每根之時長(不合者拋錯, 未寫任何檔)
     let fpSt = path.join(fdRoot, 'settings.json')
     let hasSt = fs.existsSync(fpSt)
-    let projSt = null
-    if (hasSt) {
-        try {
-            projSt = JSON.parse(fs.readFileSync(fpSt, 'utf8'))
-        }
-        catch (err) {
-            projSt = null
-        }
-    }
+    let projSt = hasSt ? readJson(fpSt) : null
     let stSrc = projSt && typeof projSt === 'object' && projSt.source && typeof projSt.source === 'object' ? projSt.source : {}
     let hOpt = barHours === undefined || barHours === null ? null : normBarHours(barHours, 'barHours')
     let hSt = stSrc.barHours === undefined || stSrc.barHours === null ? null : normBarHours(stSrc.barHours, 'source.barHours')
@@ -334,7 +327,7 @@ let initProject = (opt = {}) => {
 }
 
 //直接執行時(非被匯入): 依命令列執行並列出結果
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
     //agent(ARSI_AGENT_ROLE = node / dream)⇒ 拒跑(離開碼 2; 於任何寫入之前; 規則 R-RUN-11); 被匯入時(initProject 函數)不受影響
     guardEntry('initProject')
     //命令列之旗標只認 --root <專案根>、--bar-hours <h>、--dry、--force(TOOL_FLAGS.initProject; 空白分隔): 等號、未列、重複、多餘之值與 --root 無值一律拒收(離開碼 2; 於任何寫入之前; 訊息固定、不帶輸入值;

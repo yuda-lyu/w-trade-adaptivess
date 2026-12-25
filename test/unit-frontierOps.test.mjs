@@ -170,6 +170,55 @@ describe('前緣之操作與來源方向(重複臂、改掛至已結案之同規
             assert.equal(P.rsi.store.listFrontier().filter((f) => f.specHash === specHash(target)).length, 1)
         })
 
+        it('日誌之來源方向一句:做夢文件讀不成 ⇒ 寫明讀不成並列檔名,不稱無來源方向(該文件不被覆寫);讀得者寫已更新;非做夢所提者才稱無來源方向', () => {
+            let mk = (dreams) => {
+                let { root, P } = mkProject()
+                let dir = { type: 'explore', arms: ARMS, base: null, rationale: '暫掛於既有臂', expect: 'e' }
+                assert(P.proposeDirection(dir, 1).ok === true)
+                dreams.forEach((n) => putDream(P, n, n === 1 ? [dir] : [], []))
+                return { root, P }
+            }
+            let lineOf = (root) => fs.readFileSync(path.join(root, 'rsi', 'logs', 'arsi.log'), 'utf8').split('\n').filter((l) => l.includes('前緣改掛(主控)')).at(-1)
+            let rearm = (P) => {
+                let r = P.rearmFrontier({ arms: ARMS, to: TO, why: '測試改掛' })
+                assert(r.ok === true, JSON.stringify(r))
+                assert.equal(statusOf(P, { arms: TO, base: null }), 'proposed')
+                return r.round
+            }
+            let HEAD = `前緣改掛(主控): ${ARMS.join('+')} → ${TO.join('+')}: 測試改掛`
+            //來源所在之文件只寫一半(另一份完好而無此方向)
+            let a = mk([1, 2])
+            let fp = a.P.records.paths.dreamJson(1)
+            let half = fs.readFileSync(fp, 'utf8').slice(0, 60)
+            fs.writeFileSync(fp, half)
+            assert.strictEqual(rearm(a.P), null)
+            assert(lineOf(a.root).endsWith(`${HEAD};來源方向未更新(做夢文件讀不成: r001.json)`), lineOf(a.root))
+            assert.equal(fs.readFileSync(fp, 'utf8'), half)
+            //找到來源之後、更新之前才讀不成
+            let b = mk([1])
+            b.P.records.getDreamDoc = () => null
+            assert.strictEqual(rearm(b.P), null)
+            assert(lineOf(b.root).endsWith(`${HEAD};來源方向未更新(做夢文件讀不成: r001.json)`), lineOf(b.root))
+            //對照
+            let c = mk([1])
+            assert.equal(rearm(c.P), 1)
+            assert(lineOf(c.root).endsWith(`${HEAD};已更新做夢 r001 之方向`), lineOf(c.root))
+            let d = mk([2])
+            assert.strictEqual(rearm(d.P), null)
+            assert(lineOf(d.root).endsWith(`${HEAD};無來源方向(非做夢所提)`), lineOf(d.root))
+        })
+
+        it('命令列 --mode frontier --rearm:做夢文件讀不成 ⇒ 改掛照行(離開碼 0),輸出列檔名而不稱無來源方向', () => {
+            let { root, P } = mkProject()
+            push(P, { arms: ARMS, base: null }, 'proposed')
+            putDream(P, 3, [], [])
+            fs.writeFileSync(P.records.paths.dreamJson(3), '{"round":3,')
+            let r = rsiCli(root, ['--mode', 'frontier', '--rearm', ARMS[0], '--to', TO[0], '--why', '測試改掛'])
+            assert.equal(r.status, 0, r.out.join('|') + r.err)
+            assert(r.out.some((l) => l.includes('前緣改掛(主控)') && l.endsWith(';來源方向未更新(做夢文件讀不成: r003.json)')), r.out.join('|'))
+            assert(!r.out.join('|').includes('無來源方向'))
+        })
+
         it('目的規格為其他非待執行之狀態(rejectedByGate)⇒ 拒,訊息註明該項之狀態;舊項維持待執行(不動)', () => {
             let P = setup()
             let target = { arms: TO, base: null }

@@ -10,6 +10,7 @@
 //    第一次建立登錄時 since 為 null = 既有之正本值皆視為現行); 正本之評估時刻早於 since 者視為過時(該診斷於其後被改寫)
 //  呼叫端(迴圈之輪末、補算工具)依 planFill 之 tasks 執行評估(以參數注入), 以 fillDocOf 產生補算檔之內容、以 postfitRowOf / postfitLineOf 產生共同儲存區與節點文件之值
 import iseint from 'wsemi/src/iseint.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 
 /**
  * 補算檔之結構版本字串
@@ -76,7 +77,7 @@ let fillBacklogSecOf = (rsiCfg) => {
  */
 let autoFillOf = (rsiCfg) => !(rsiCfg && rsiCfg.autoFill === false)
 
-let isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+let isObj = isPlainObj
 let isStr = (v) => typeof v === 'string' && v.length > 0
 let fin = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 

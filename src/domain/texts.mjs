@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { readJson } from '../cfg.mjs'
 import { roundName, armProposalLine, FORMS, armKeyOf } from '../arsi/records.mjs'
 import { TRIALS } from './briefTrials.mjs'
 import { libSizeText, periodLenText, cadenceOf, nullDrawsOf, phaseCountOf, phaseText, horizonsOf, dateOf } from './factsText.mjs'
@@ -55,7 +56,7 @@ let nStrategiesOf = (given, st) => {
         return given
     }
     try {
-        let m = JSON.parse(fs.readFileSync(path.join(st.eval.ledgerDir, 'meta.json'), 'utf8'))
+        let m = readJson(path.join(st.eval.ledgerDir, 'meta.json'))
         return Number.isInteger(m.nStrategies) && m.nStrategies > 0 ? m.nStrategies : null
     }
     catch (err) {

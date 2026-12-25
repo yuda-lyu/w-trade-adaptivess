@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
+import fsReadJson from 'wsemi/src/fsReadJson.mjs'
 import { fileURLToPath } from 'url'
 import { FILL_DIR } from './fillPlan.mjs'
 import { EVAL_VERSION } from './evalVersion.mjs'
@@ -169,7 +170,8 @@ let readFill = (stateRoot, nodeId) => {
         return null
     }
     try {
-        let o = JSON.parse(fs.readFileSync(fillFileOf(stateRoot, nodeId), 'utf8'))
+        let r = fsReadJson(fillFileOf(stateRoot, nodeId))
+        let o = r.error ? null : r.success
         return o && typeof o === 'object' && !Array.isArray(o) && o.nodeId === nodeId ? o : null
     }
     catch (err) {

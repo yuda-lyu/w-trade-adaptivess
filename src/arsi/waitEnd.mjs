@@ -4,7 +4,7 @@ import { readEvents as readEventsDef, peekRunLock as peekRunLockDef } from './ru
 
 
 //等待一次執行結束(tools/waitEvent.mjs 之本體; 抽出以便注入時間與讀取而測試): 等事件檔出現新的結束類事件(run-done / run-failed / skipped)、鎖檔之行程已不在(異常結束)或逾時
-//  waitRunEnd({ fpEvents, fpLock, since, timeoutMs, pollMs, sleep, now, readEvents, peekRunLock, existsSync, print, onTrace }) ⇒ 離開碼(0 = run-done; 1 = run-failed; 3 = skipped; 4 = 逾時; 5 = 鎖檔之行程已不在而無結束事件)
+//  waitRunEnd({ fpEvents, fpLock, since, timeoutMs, pollMs, sleep, now, readEvents, peekRunLock, existsSync, print, onTrace }) ⇒ 離開碼(0 = run-done; 1 = run-failed; 3 = skipped; 4 = 逾時; 5 = 鎖檔之行程已不在而無結束事件; 復查後再看一次鎖仍未執行才回, 執行中則續等)
 //    since 毫秒時間戳(只看此時間以後之事件)、timeoutMs 最長等待、pollMs 輪詢間隔; sleep / now / readEvents / peekRunLock / existsSync / print 為注入(預設 setTimeout 版、Date.now、runner.mjs 之同名函數、fs.existsSync、console.log)
 //    輸出(print): round-done 事件逐列印 `ROUND <JSON>`; 結束時印 `END <JSON>`(與原 tools/waitEvent.mjs 逐字相同)
 //    onTrace(選配; 跨套件規格〈計時器相關函數之觀察回調與測試〉, 沿用 wsemi 之 getTrace; 同步呼叫、拋錯與回傳之 rejection 忽略、未給時不組事件物件、回傳離開碼之後不再發出; 事件為凍結物件 { type, ... }):
@@ -61,7 +61,11 @@ let waitRunEnd = async ({ fpEvents, fpLock, since, timeoutMs, pollMs, sleep = nu
                 return finish(CODE[end.event], end.event, end)
             }
             if (sawLock) {
-                return finish(5, 'vanished', { event: 'vanished', detail: '執行之行程已不在而事件檔無結束事件(被外力終止、機器休眠或崩潰);請讀 rsi/logs 之最新日誌' })
+                //回報異常結束之前再看一次鎖: 前一次之「未執行」可能只是鎖檔之短暫狀態(舊鎖已釋放而下一次執行剛取得等)⇒ 執行中則續等
+                lk = peekRunLock(fpLock)
+                if (!lk.running) {
+                    return finish(5, 'vanished', { event: 'vanished', detail: '執行之行程已不在而事件檔無結束事件(被外力終止、機器休眠或崩潰);請讀 rsi/logs 之最新日誌' })
+                }
             }
         }
         if (now() - t0 > timeoutMs) {

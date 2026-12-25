@@ -1,10 +1,12 @@
 import fs from 'fs'
 import path from 'path'
-import { settingsOrExit, readJson, cliGuard } from '../cfg.mjs'
+import { settingsOrExit, cliGuard } from '../cfg.mjs'
 import { phaseCountOfMetrics, phaseCountOfAll, phaseText } from '../eval/cfgNum.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 import { rsiNumOf } from '../arsi/rsiNums.mjs'
 import { UNTRACED_HEAD } from '../arsi/agentLog.mjs'
+import { writeTextReq, readDocOrNull } from '../arsi/files.mjs'
+import { parseEvalRows } from '../domain/evalRows.mjs'
 
 //agent(ARSI_AGENT_ROLE = node / dream)⇒ 帶 --out(寫出 DIGEST.md)者拒跑(離開碼 2; 規則 R-RUN-11); 只印出者照常
 guardEntry('roundDigest')
@@ -18,16 +20,21 @@ let st = settingsOrExit()
 let rel = (p) => path.relative(st.FD_ROOT, p).replace(/\\/g, '/')
 let nd = st.records.nodeDir
 let dd = st.records.dreamDir || path.join(path.dirname(nd), 'dreams')
-let docs = fs.readdirSync(nd).filter((f) => f.endsWith('.json')).map((f) => readJson(path.join(nd, f))).filter(Boolean)
+//broken, 讀不成之文件之檔名: 不列入摘要, 於標題之下列出(否則該節點或該輪之做夢看似不存在)
+let broken = []
+let readDoc = (fp) => readDocOrNull(fp, (name) => broken.push(name))
+let docs = fs.readdirSync(nd).filter((f) => f.endsWith('.json')).map((f) => readDoc(path.join(nd, f))).filter(Boolean)
 //輪次(位置引數; 已於上之 cliGuard 檢查為正整數〔TOOL_FLAGS.roundDigest.pos〕, 此處取轉換值 —— K4): 給了而該輪不存在(無輪次結果檔、無做夢文件、無該輪之節點文件)⇒ 拒收(離開碼 2; 訊息固定、不帶輸入值; 排程第 607 項)
 //  原: 值不驗 —— `r003`、`abc` 等不是數字者被忽略而靜默改為最近一輪; 不存在之輪次印一份空摘要
 let argRound = process.argv.slice(2).find((a) => !a.startsWith('--'))
 let round = argRound !== undefined ? rsiNumOf(argRound, 'posInt') : Math.max(...docs.map((d) => d.round || 0))
 let rn = `r${String(round).padStart(3, '0')}`
 let fdRound = path.join(st.rsi.root, 'rounds', rn)
-let R = readJson(path.join(fdRound, 'ROUND.json'), null)
-let dream = readJson(path.join(dd, `${rn}.json`), null)
-if (argRound !== undefined && !R && !dream && !docs.some((d) => d.round === round)) {
+let R = readDoc(path.join(fdRound, 'ROUND.json'))
+let dream = readDoc(path.join(dd, `${rn}.json`))
+//該輪之輪次結果檔或做夢文件在而讀不成者, 該輪仍存在(照印, 列出檔名)
+let hasRound = R || dream || broken.some((name) => name === 'ROUND.json' || name === `${rn}.json`) || docs.some((d) => d.round === round)
+if (argRound !== undefined && !hasRound) {
     console.log('invalid round: must be a round that exists (a round result, a dream document or a node document of that round)')
     process.exit(2)
 }
@@ -35,6 +42,10 @@ let out = []
 let P = (s = '') => out.push(s)
 P(`# ${rn} 摘要${R ? `(${R.at};${R.wallMin} 分)` : '(輪次尚未結束或無 ROUND.json)'}`)
 P('')
+if (broken.length) {
+    P(`**讀不到或非 JSON 而未列入之文件 ${broken.length} 份**:${broken.join('、')}`)
+    P('')
+}
 //0. 白話摘要(做夢所寫, 給使用者; 規則 R-REC-16): 只讀這一段即知現況; 其後為迴圈之機械摘要
 {
     let plain = dream && dream.synthesis && typeof dream.synthesis.plain === 'string' ? dream.synthesis.plain.trim() : ''
@@ -72,13 +83,16 @@ P('|---|---|---|---|---|---|---|---|---|---|---|---|---|')
 let f1 = (x) => (typeof x === 'number' ? x.toFixed(1) : '—')
 let nFullAll = 0
 let nSelAll = 0
+let nBadAll = 0
 for (let d of rows) {
     let h = d.harness || {}
     let ck = h.checks || {}
     let wd = path.join(st.records.workDir, d.nodeId)
     let evs = []
     try {
-        evs = fs.readFileSync(path.join(wd, '.evals.log'), 'utf8').split('\n').filter((l) => l.trim().startsWith('{')).map((l) => JSON.parse(l))
+        let ev = parseEvalRows(fs.readFileSync(path.join(wd, '.evals.log'), 'utf8').split('\n'))
+        evs = ev.rows
+        nBadAll += ev.nBad
     }
     catch (err) {}
     let full = evs.filter((e) => e.ok === true && e.mode === 'full')
@@ -99,7 +113,7 @@ for (let d of rows) {
     P(`| \`${d.nodeId.slice(0, 8)}\` | ${d.task && d.task.type === 'verify' ? '驗證' : '探索'} | ${d.spec.arms.join(' + ')}${d.spec.base ? ` ←${d.spec.base.slice(0, 8)}` : ''} | ${h.score ? `**${h.score.S}** / ${h.score.ladder}` : '—'} | ${mm && mm.op ? `${f1(mm.op.eqYr.mean)} / ${f1(mm.op.eqYr.min)}` : '—'} | ${ns ? `${f1(ns.excess)} / ${ns.p} / ${typeof ns.share === 'number' ? `${Math.round(ns.share * 100)}%` : '—'}` : '—'} | ${sd} | ${d.agent && d.agent.durationSec} | ${evs.length}(${full.length} / ${sel.size}) | ${issues.length ? issues.map((s) => s.slice(0, 60)).join(';') : '無異常'} | ${want.length ? `${hit.length} / ${want.length} 個出現於評估紀錄` : '—'} | ${tb ? `引用 ${tb} 項` : '未引用'}${d.code && Array.isArray(d.code.shareable) && d.code.shareable.length ? `;自報 ${d.code.shareable.length}` : ''} | ${d.task && d.task.trial ? `${d.task.trial.id}/${d.task.trial.variant}` : '—'} |`)
 }
 P('')
-P(`完整評估 ${nFullAll} 次、相異選集 ${nSelAll} 個(比 ${nSelAll ? (nFullAll / nSelAll).toFixed(2) : '—'})。`)
+P(`完整評估 ${nFullAll} 次、相異選集 ${nSelAll} 個(比 ${nSelAll ? (nFullAll / nSelAll).toFixed(2) : '—'})。${nBadAll ? `(評估紀錄有 ${nBadAll} 列無法解析,已略過)` : ''}`)
 if (R && R.nodes) {
     let bad = R.nodes.filter((n) => n.status !== 'executed')
     if (bad.length) {
@@ -182,6 +196,6 @@ let text = out.join('\n') + '\n'
 console.log(text)
 if (process.argv.includes('--out')) {
     let fp = path.join(fdRound, 'DIGEST.md')
-    fs.writeFileSync(fp, text, 'utf8')
+    writeTextReq(fp, text, 'can not write DIGEST.md')
     console.log(`→ ${rel(fp)}`)
 }

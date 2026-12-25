@@ -1,7 +1,12 @@
 import fs from 'fs'
 import path from 'path'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
+import fsWriteBufferAtomic from 'wsemi/src/fsWriteBufferAtomic.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+import { readJson } from '../cfg.mjs'
+import { writeTextReq, readDocOrNull } from '../arsi/files.mjs'
 import { loadPick } from '../eval/pickLoader.mjs'
-import { isIntegrityError, integrityError, assertIntrinsics, pushOwn } from '../eval/intrinsics.mjs'
+import { P as PI, isIntegrityError, integrityError, assertIntrinsics, pushOwn } from '../eval/intrinsics.mjs'
 import { postfitInfoOf, memberInfoOf, FILL_DIR } from './fillPlan.mjs'
 import { pickHashOf, evaluatorFpOf, readFill } from './fillKeys.mjs'
 import { recentDiagOf } from './diagRead.mjs'
@@ -83,7 +88,6 @@ let CROSS_FIELD_DEFS = [
 //signOf, 只收正負號: 字串 "+" / "-" / "0"(逐字相符)照回, 其他值(數字、數字字串、前後有空白者、全形號、其他字串、布林、物件、陣列、未給)一律為 null
 //  保留期之 _holdout.json 與其他標的之 _cross.json 之資訊界線相同: 數字不入專案、只有號(以全等比較, 不經字串之方法)
 let signOf = (v) => (v === '+' || v === '-' || v === '0' ? v : null)
-let isPlainObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 let CROSS_PERIODS = ['backtest', 'holdout']
 let CROSS_KEYS = ['perf', 'content']
 
@@ -162,21 +166,26 @@ let crossOf = (file) => {
 
 let num = (v, d = 2) => (typeof v === 'number' && Number.isFinite(v) ? Number(v.toFixed(d)) : null)
 let clip = (s, n) => (typeof s === 'string' && s.trim() ? s.trim().replace(/\s+/g, ' ').slice(0, n) : null)
-let readJson = (fp) => {
+let WRITE_MSG = 'can not write shared store file'
+
+//writeStore, 寫入共同儲存區之一檔(write 為實際之寫入): 寫不成 ⇒ 先印一列檔名(拋出者為固定訊息, 看不出是哪一檔; 只印檔名與節點, 不印路徑)再拋原錯誤
+//  以擷取之 console.log 印出(成品可能已改 console)
+let writeStore = (name, id, write) => {
     try {
-        return JSON.parse(fs.readFileSync(fp, 'utf8'))
+        write()
     }
     catch (err) {
-        return null
+        PI.ConsoleLog(`共同儲存區之檔寫入失敗: ${name}${id ? `(節點 ${String(id).slice(0, 8)})` : ''}`)
+        throw err
     }
 }
 
-//familyMap, 節點 id(前 8 字)→ 家族名: 取最近一份含 synthesis.overview.families 之做夢文件
-let familyMap = (dreamDir) => {
+//familyMap, 節點 id(前 8 字)→ 家族名: 取最近一份含 synthesis.overview.families 之做夢文件; onBroken(選配): 所讀之文件讀不成時以檔名呼叫
+let familyMap = (dreamDir, onBroken = () => {}) => {
     let out = new Map()
     let files = fs.existsSync(dreamDir) ? fs.readdirSync(dreamDir).filter((f) => /^r\d+\.json$/.test(f)).sort().reverse() : []
     for (let f of files) {
-        let d = readJson(path.join(dreamDir, f))
+        let d = readDocOrNull(path.join(dreamDir, f), onBroken)
         let fams = d && d.synthesis && d.synthesis.overview && d.synthesis.overview.families
         if (Array.isArray(fams) && fams.length) {
             for (let x of fams) {
@@ -437,10 +446,11 @@ let readmeText = (storeRel, n, asOf, crossOn = false, fillOn = false, hoFrom = n
 /**
  * 產生或更新共同儲存「自適應挑選策略」區(<rsi.root>/picks/;會寫入 pick.mjs 複本、info.json、index.json、INDEX.md、README.md)
  * 先載入各節點之挑選模組取 meta(模組之頂層程式於本行程執行),全部載入後才寫檔;挑選模組改了內建物件(完整性錯誤)者中止本次更新: 不寫任何檔、拋出 code 為 EVAL_INTEGRITY 之錯誤(訊息指明節點與被改之項目)
+ * 儲存區之檔寫不成者先印一列檔名(不含路徑),再拋 can not write shared store file(系統錯誤者帶 code)
  * 入口與每個節點載入後亦比對受保護之內建物件(成品之延後執行之程式、前次更新留下之改動皆於寫檔前偵測); 其他載入錯誤(靜態檢查未過、匯入失敗)不中止: 該策略之 meta 為 null、仍收錄
  *
  * @param {Object} st 輸入設定物件(getSettings 之結果),讀取 st.records.nodeDir、st.records.workDir、st.records.dreamDir、st.rsi.root、st.FD_ROOT
- * @returns {Promise<Object>} 回傳 { dir, n, copied, skipped, holdoutSigned, cross }:儲存區路徑、策略數、新複製之程式碼數、略過清單、已有保留期正負號之數量、其他標的之正負號之統計(無 _cross.json 為 null;有而形狀不合為 { invalid: true, signed: 0, ignored: 0 };可用為 { invalid: false, signed, ignored }:至少有一個號之策略數、區內策略之檔內不是號而被忽略之值之數)
+ * @returns {Promise<Object>} 回傳 { dir, n, copied, skipped, holdoutSigned, cross }:儲存區路徑、策略數、新複製之程式碼數、略過清單(各帶原因;含讀不成之節點文件、做夢文件與 _holdout.json 之檔名)、已有保留期正負號之數量、其他標的之正負號之統計(無 _cross.json 為 null;有而形狀不合為 { invalid: true, signed: 0, ignored: 0 };可用為 { invalid: false, signed, ignored }:至少有一個號之策略數、區內策略之檔內不是號而被忽略之值之數)
  * @example
  * let r = await buildPickStore(st)
  */
@@ -450,8 +460,11 @@ let buildPickStore = async (st) => {
     let dir = path.join(st.rsi.root, 'picks')
     let rel = (p) => (p ? path.relative(st.FD_ROOT, p).replace(/\\/g, '/') : '')
     let storeRel = rel(dir)
-    let fams = familyMap(st.records.dreamDir)
-    let hoFile = readJson(path.join(dir, '_holdout.json'))
+    let skipped = []
+    //讀不成之文件不得靜默少列: 檔名併入略過清單(節點文件、所讀之做夢文件〔家族名〕、保留期之正負號檔)
+    let onBroken = (name) => skipped.push(`${name}(讀不到或非 JSON)`)
+    let fams = familyMap(st.records.dreamDir, onBroken)
+    let hoFile = readDocOrNull(path.join(dir, '_holdout.json'), onBroken)
     let hoItems = (hoFile && hoFile.items) || {}
     //hoAsOf, 保留期檢定所用資料之終點(_holdout.json 之 asOf; 排程第 510 項): 只收非空字串, 其他(數字、布林、物件、陣列、空字串)視為未給(null; 原: 任何真值照收 —— 數字會進 README.md 與 index.json)
     let hoAsOf = hoFile && typeof hoFile.asOf === 'string' && hoFile.asOf ? hoFile.asOf : null
@@ -460,7 +473,6 @@ let buildPickStore = async (st) => {
     let crExists = fs.existsSync(crFp)
     let cr = crExists ? crossOf(readJson(crFp)) : null
     let items = []
-    let skipped = []
     let copied = 0
     let docs = fs.existsSync(st.records.nodeDir) ? fs.readdirSync(st.records.nodeDir).filter((f) => /^[0-9a-f]{16}\.json$/.test(f)).sort() : []
     //第一段: 讀節點文件並載入各節點之成品取 meta(只讀; 不寫任何檔)
@@ -471,10 +483,10 @@ let buildPickStore = async (st) => {
     //  錯誤一律以 intrinsics.mjs 之 integrityError 建立(只用擷取之參照; 內建物件已被改時不經全域之 Error / String)
     let cands = []
     for (let f of docs) {
-        let d = readJson(path.join(st.records.nodeDir, f))
+        let d = readDocOrNull(path.join(st.records.nodeDir, f), onBroken)
         if (!d || !d.nodeId || !d.spec || !Array.isArray(d.spec.arms) || !d.harness || d.harness.ok !== true || !d.harness.score) {
-            if (d && d.nodeId) {
-                skipped.push(`${String(d.nodeId).slice(0, 8)}(無迴圈重跑之結果)`)
+            if (d) {
+                skipped.push(d.nodeId ? `${String(d.nodeId).slice(0, 8)}(無迴圈重跑之結果)` : `${f}(無節點 id)`)
             }
             continue
         }
@@ -522,21 +534,21 @@ let buildPickStore = async (st) => {
         let member = memberOn ? memberInfoOf(fills.get(d.nodeId), { pick: pickHashOf(code), evaluator }, canonSel) : undefined
         let dst = path.join(dir, d.nodeId, 'pick.mjs')
         if (!fs.existsSync(dst) || !fs.readFileSync(dst).equals(code)) {
-            fs.mkdirSync(path.dirname(dst), { recursive: true })
-            fs.writeFileSync(dst, code)
+            writeStore('pick.mjs', d.nodeId, () => chkFsResult(fsWriteBufferAtomic(dst, code, { retries: 10 }), WRITE_MSG))
             copied++
         }
         d.__docMd = path.join(st.records.nodeDir, `${d.nodeId}.md`)
         let ho = hoItems[d.nodeId] ? { ...hoItems[d.nodeId], asOf: hoAsOf } : null
         let info = infoOf(d, { meta, fam: fams.get(String(d.nodeId).slice(0, 8)) || null, ho, ...(cr ? { cross: cr.signsOf(d.nodeId) } : {}), ...(fillOn ? { postfit } : {}), ...(memberOn ? { member } : {}), rel, storeRel })
-        fs.writeFileSync(path.join(dir, d.nodeId, 'info.json'), JSON.stringify(info, null, 1), 'utf8')
+        writeStore('info.json', d.nodeId, () => writeTextReq(path.join(dir, d.nodeId, 'info.json'), JSON.stringify(info, null, 1), WRITE_MSG))
         items.push(info)
     }
     items.sort((p, q) => (q.backtest.S === null ? -Infinity : q.backtest.S) - (p.backtest.S === null ? -Infinity : p.backtest.S) || (p.id < q.id ? -1 : 1))
     let updatedAt = new Date().toISOString()
     let nPh = phaseCountOf(st.eval)
     let nPhBt = phaseCountOfAll(items.map((x) => (Array.isArray(x.backtest.eqYrByPhase) ? x.backtest.eqYrByPhase.length : null)), st.eval)
-    fs.writeFileSync(path.join(dir, 'index.json'), JSON.stringify({ schema: SCHEMA, updatedAt, holdoutAsOf: hoAsOf, fields: fieldDefsOf(!!cr, fillOn, memberOn).map(([key, note]) => ({ key, note: phSub(note, /^backtest\./.test(key) ? nPhBt : nPh) })), items }, null, 1), 'utf8')
+    let putTop = (name, text) => writeStore(name, null, () => writeTextReq(path.join(dir, name), text, WRITE_MSG))
+    putTop('index.json', JSON.stringify({ schema: SCHEMA, updatedAt, holdoutAsOf: hoAsOf, fields: fieldDefsOf(!!cr, fillOn, memberOn).map(([key, note]) => ({ key, note: phSub(note, /^backtest\./.test(key) ? nPhBt : nPh) })), items }, null, 1))
     let cols = columnsOf(!!cr).map(([t, fn]) => [phSub(t, nPhBt), fn])
     let L = []
     L.push('# 自適應挑選策略總表')
@@ -552,8 +564,8 @@ let buildPickStore = async (st) => {
         L.push(`| ${cols.map(([, fn]) => fn(x)).join(' | ')} |`)
     }
     L.push('')
-    fs.writeFileSync(path.join(dir, 'INDEX.md'), L.join('\n'), 'utf8')
-    fs.writeFileSync(path.join(dir, 'README.md'), phSub(readmeText(storeRel, items.length, hoAsOf, !!cr, fillOn, st.periods && typeof st.periods.holdoutFrom === 'string' && st.periods.holdoutFrom ? st.periods.holdoutFrom.slice(0, 10) : null, memberOn), nPh), 'utf8')
+    putTop('INDEX.md', L.join('\n'))
+    putTop('README.md', phSub(readmeText(storeRel, items.length, hoAsOf, !!cr, fillOn, st.periods && typeof st.periods.holdoutFrom === 'string' && st.periods.holdoutFrom ? st.periods.holdoutFrom.slice(0, 10) : null, memberOn), nPh))
     //cross: 無 _cross.json ⇒ null; 有而形狀不合 ⇒ { invalid: true, signed: 0, ignored: 0 }(總表不列其欄); 可用 ⇒ { invalid: false, signed〔至少有一個號之策略數〕, ignored〔區內策略之檔內不是號而被忽略之值之數〕}
     let cross = !crExists ? null : (cr ? { invalid: false, signed: cr.signed(), ignored: cr.ignored() } : { invalid: true, signed: 0, ignored: 0 })
     return { dir, n: items.length, copied, skipped, holdoutSigned: items.filter((x) => x.holdout.perf !== null).length, cross }

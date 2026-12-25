@@ -1,4 +1,5 @@
 import isenum from 'wsemi/src/isenum.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import { fixedSideOf, shortShareOf, sideFlowIssue, extSurfaceOf } from './verify.mjs'
 
 
@@ -36,7 +37,7 @@ let exposureCfgOf = (v) => {
     if (v === false) {
         return null
     }
-    let o = v && typeof v === 'object' && !Array.isArray(v) ? v : {}
+    let o = isPlainObj(v) ? v : {}
     let flags = Array.isArray(o.flags) && o.flags.every((s) => typeof s === 'string' && s.trim() !== '') ? o.flags.slice() : EXPOSURE_DEFAULT.flags.slice()
     let minShift = isenum(o.minShift, { gt: 0, max: 1 }) ? Number(o.minShift) : EXPOSURE_DEFAULT.minShift
     return { flags, minShift }

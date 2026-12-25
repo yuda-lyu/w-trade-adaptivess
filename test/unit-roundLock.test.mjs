@@ -211,7 +211,7 @@ describe('寫入型入口取輪次鎖(R-RUN-15;排程第 622 項 ②)', function
             return m.index
         }
         assert.ok(at(/lockOrExit\('建立'\)/) < at(/\n\s*rsi\.init\(\)/), 'init: 取鎖先於 rsi.init()')
-        assert.ok(at(/lockOrExit\('重產看板'\)/) < at(/JSON\.stringify\(P\.writeBoard\(\)\)/), 'board: 取鎖先於 writeBoard')
+        assert.ok(at(/lockOrExit\('重產看板'\)/) < at(/let b = P\.writeBoard\(\)\r?\n\s*console\.log\(JSON\.stringify\(b\)\)/), 'board: 取鎖先於 writeBoard')
         assert.ok(at(/lockOrExit\('補算旗標'\)/) < at(/let nMig = P\.migrateDocs\(\)\r?\n\s*if \(nMig\)/), 'validate: 取鎖先於 migrateDocs')
         assert.ok(at(/lockOrExit\('註記'\)/) < at(/P\.annotateDream\(rd,/), 'annotate: 取鎖先於寫入')
         assert.ok(at(/lockOrExit\('補記'\)/) < at(/P\.setDirectionTypes\(rd, items\)/), 'dirtype: 取鎖先於寫入')

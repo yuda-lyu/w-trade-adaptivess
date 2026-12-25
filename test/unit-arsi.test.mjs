@@ -15,12 +15,21 @@ let part = (claimed) => ({
     conclusion: { outcome: 'neutral', summary: 's' },
 })
 
+//snapOf, 資料夾內全部檔案之相對路徑與內容(資料夾記為 '/'), 供比對「未動任何檔」
+let snapOf = (dir) => Object.fromEntries(fs.readdirSync(dir, { recursive: true }).map(String).sort().map((f) => {
+    let fp = path.join(dir, f)
+    return [f, fs.statSync(fp).isDirectory() ? '/' : fs.readFileSync(fp, 'utf8')]
+}))
+
 let setup = (t, o = {}) => {
-    let records = createFileRecords({ nodeDir: path.join(t.dir, 'nodes'), dreamDir: path.join(t.dir, 'dreams'), trashDir: path.join(t.dir, 'trash') })
-    let calls = { dispatch: [], verify: [], hooks: [] }
+    let calls = { dispatch: [], verify: [], hooks: [], log: [] }
+    let log = (s) => calls.log.push(s)
+    let records = createFileRecords({ nodeDir: path.join(t.dir, 'nodes'), dreamDir: path.join(t.dir, 'dreams'), trashDir: path.join(t.dir, 'trash'), log })
     let arsi = createArsi({
         records,
+        log,
         workDir: path.join(t.dir, 'work'),
+        ...(o.runningDir ? { runningDir: o.runningDir } : {}),
         artifactFiles: ['x.mjs'],
         dispatch: async (role, a) => {
             calls.dispatch.push({ role, tag: a.tag })
@@ -28,6 +37,12 @@ let setup = (t, o = {}) => {
                 throw o.dispatchThrow
             }
             let wd = path.dirname(a.logFile)
+            if (o.onDispatch) {
+                return o.onDispatch(wd)
+            }
+            if (o.noDeliver) {
+                return { ok: true, agent: { kind: 'fake', model: `fake-${role}` } }
+            }
             if (role === 'node') {
                 fs.writeFileSync(path.join(wd, 'x.mjs'), `v${calls.dispatch.length}`)
                 fs.writeFileSync(path.join(wd, 'extra.txt'), 'e')
@@ -123,9 +138,11 @@ describe('arsi:節點(派工 → 迴圈重跑 → 節點文件)', function () {
         let a = setup(t, { verify: () => ({ ok: false, error: '成品無法評估', issues: [], checks: {} }) })
         await assert.rejects(() => a.arsi.runNode({ nodeId: 'n1', spec: {}, round: 1, task: {} }), (e) => /節點未交付可評估之成品/.test(e.message) && e.doc.status === 'failed' && e.transient === undefined && e.quota === undefined)
         //驗證本身拋錯: 原錯誤逕拋, 不被加上標記
-        let b = setup(t, { verify: () => {
-            throw new Error('驗證炸了')
-        } })
+        let b = setup(t, {
+            verify: () => {
+                throw new Error('驗證炸了')
+            }
+        })
         await assert.rejects(() => b.arsi.runNode({ nodeId: 'n2', spec: {}, round: 1, task: {} }), (e) => e.message === '驗證炸了' && e.transient === undefined && e.quota === undefined)
         //派工器拋例外: 原錯誤逕拋(引擎視為一般失敗)
         let c = setup(t, { dispatchThrow: new Error('派工炸了') })
@@ -181,6 +198,189 @@ describe('arsi:節點(派工 → 迴圈重跑 → 節點文件)', function () {
         assert.deepEqual(doc.history.map((h) => [h.attempt, h.S, h.fingerprint, h.audit.action]), [[1, 10, 'abc', 'rework']])
     })
 
+    //R-PKG-16 ②: 不存在才是首次; 檔在而讀不成者當成首次, 即以新文件取代原有之審計與歷史, 並把工作夾內前一次之交付當成本次之結果
+    it('節點文件存在而讀不成(只寫一半、空檔、內容不是物件、讀不到)⇒ 不派工、不覆寫、不動工作夾,拋固定訊息(帶 transient)並記一列檔名;文件還原後重做照常、歷史保留', async () => {
+        let { arsi, records, calls } = setup(t)
+        await arsi.runNode({ nodeId: 'n1', spec: {}, round: 1, task: {} })
+        let d1 = records.getNodeDoc('n1')
+        d1.audit = { round: 1, trust: 'partial', action: 'rework' }
+        records.putNodeDoc(d1)
+        let fp = records.paths.nodeJson('n1')
+        let good = fs.readFileSync(fp, 'utf8')
+        let put = (s) => () => fs.writeFileSync(fp, s, 'utf8')
+        for (let [name, spoil] of [
+            ['只寫一半', put(good.slice(0, -20))],
+            ['空檔', put('')],
+            ['null', put('null')],
+            ['陣列', put('[]')],
+            ['數字', put('1')],
+            ['讀不到(資料夾)', () => {
+                fs.rmSync(fp)
+                fs.mkdirSync(fp)
+            }],
+        ]) {
+            spoil()
+            let before = snapOf(t.dir)
+            let nPrepare = 0
+            let prepare = () => {
+                nPrepare++
+            }
+            let task = Object.defineProperty({}, 'prepare', { enumerable: false, value: prepare })
+            for (let rework of ['請補對照', null]) {
+                calls.log.length = 0
+                await assert.rejects(() => arsi.runNode({ nodeId: 'n1', spec: {}, round: 2, task, ...(rework ? { rework } : {}) }), (e) => e.message === 'can not read node document' && e.transient === true && e.quota === undefined, name)
+                assert.deepStrictEqual(snapOf(t.dir), before, `${name}: 文件與工作夾皆未變`)
+                assert.deepEqual([calls.dispatch.length, calls.verify.length, nPrepare, calls.hooks.length], [1, 1, 0, 1], `${name}: 未派工、未重跑驗證`)
+                assert.deepEqual(calls.log, ['文件讀不到或非 JSON,已停止處理(不覆寫): n1.json'], name)
+            }
+        }
+        fs.rmSync(fp, { recursive: true })
+        fs.writeFileSync(fp, good, 'utf8')
+        let { doc } = await arsi.runNode({ nodeId: 'n1', spec: {}, round: 2, task: {}, rework: '請補對照' })
+        assert.deepEqual([doc.attempt, doc.history.map((h) => [h.attempt, h.audit.action])], [2, [[1, 'rework']]])
+        assert.equal(fs.readFileSync(path.join(t.dir, 'work', 'n1', 'attempt1', 'x.mjs'), 'utf8'), 'v1')
+    })
+
+    it('無節點文件而工作夾留有前一次之交付(node.json 或成品檔)⇒ 派工前移入 attempt{n}(取現有者之次一號)、本次記為次一次;本次未交付者不把前一次之交付當成本次之結果', async () => {
+        for (let [name, files, nOld] of [
+            ['node.json 與成品', ['node.json', 'x.mjs'], 1],
+            ['只有 node.json', ['node.json'], 1],
+            ['只有成品', ['x.mjs'], 1],
+            ['已有 attempt2、attempt10', ['node.json', 'x.mjs', 'attempt2/x.mjs', 'attempt10/x.mjs'], 11],
+        ]) {
+            let id = `n${nOld}_${files.length}_${files[0][0]}`
+            let seen = null
+            let verify = (a) => {
+                seen = fs.readdirSync(a.workDir).sort()
+                return { ok: false, error: '無成品', issues: [] }
+            }
+            let { arsi, records, calls } = setup(t, { noDeliver: true, verify })
+            let wd = path.join(t.dir, 'work', id)
+            for (let f of [...files, 'notes.txt', 'sub/k.txt']) {
+                fs.mkdirSync(path.dirname(path.join(wd, f)), { recursive: true })
+                fs.writeFileSync(path.join(wd, f), f === 'node.json' ? JSON.stringify(part({ S: 77, fp: '前次' })) : `前次 ${f}`, 'utf8')
+            }
+            let task = Object.defineProperty({}, 'prepare', { enumerable: false, value: (dir) => fs.writeFileSync(path.join(dir, 'ref_x.mjs'), 'ref', 'utf8') })
+            await assert.rejects(() => arsi.runNode({ nodeId: id, spec: {}, round: 3, task }), (e) => /未交付可評估之成品/.test(e.message), name)
+            let doc = records.getNodeDoc(id)
+            assert.deepStrictEqual([doc.status, doc.attempt, doc.history || [], doc.results, doc.conclusion], ['failed', nOld + 1, [], null, null], `${name}: 前一次之自報與結論未記入`)
+            assert.ok(!seen.includes('node.json') && !seen.includes('x.mjs') && !seen.includes('notes.txt'), `${name}: 驗證時工作夾 ${seen}`)
+            assert.ok(seen.includes('ref_x.mjs') && seen.includes('sub') && seen.includes('brief.md'), `${name}: 封存先於補回輔助檔;子夾不動`)
+            let fdOld = path.join(wd, `attempt${nOld}`)
+            assert.deepEqual(fs.readdirSync(fdOld).sort(), [...files.filter((f) => !f.includes('/')), 'notes.txt'].sort(), name)
+            assert.equal(calls.dispatch[0].tag, `r003_${id}_a${nOld + 1}`)
+            assert.deepEqual(calls.log.filter((s) => s.includes('無節點文件')), [`節點 ${id.slice(0, 8)} 之工作夾留有前一次之交付而無節點文件:移入 attempt${nOld} 存查後派工`], name)
+        }
+        //工作夾只有其他檔(無前一次之交付)⇒ 首次: 不封存
+        let { arsi, records, calls } = setup(t)
+        let wd = path.join(t.dir, 'work', 'n9')
+        fs.mkdirSync(wd, { recursive: true })
+        fs.writeFileSync(path.join(wd, 'ref_y.mjs'), 'ref', 'utf8')
+        await arsi.runNode({ nodeId: 'n9', spec: {}, round: 3, task: {} })
+        assert.equal(records.getNodeDoc('n9').attempt, 1)
+        assert.deepEqual([fs.existsSync(path.join(wd, 'attempt1')), fs.existsSync(path.join(wd, 'ref_y.mjs')), calls.log.filter((s) => s.includes('無節點文件')).length], [false, true, 0])
+        //已有存查夾而工作夾無前一次之交付 ⇒ 次序接在最大號之後, 不封存
+        let wd8 = path.join(t.dir, 'work', 'n8')
+        for (let f of ['attempt2/x.mjs', 'attempt10/x.mjs', 'ref_y.mjs']) {
+            fs.mkdirSync(path.dirname(path.join(wd8, f)), { recursive: true })
+            fs.writeFileSync(path.join(wd8, f), f, 'utf8')
+        }
+        await arsi.runNode({ nodeId: 'n8', spec: {}, round: 3, task: {} })
+        assert.equal(records.getNodeDoc('n8').attempt, 11)
+        assert.deepEqual([fs.readdirSync(path.join(wd8, 'attempt10')), fs.existsSync(path.join(wd8, 'attempt11')), fs.existsSync(path.join(wd8, 'ref_y.mjs')), calls.log.filter((s) => s.includes('無節點文件')).length], [['x.mjs'], false, true, 0])
+    })
+
+    it('無節點文件之交付封存後派工中斷 ⇒ 再派、再重做之次序皆不倒退(日誌、派工標記、節點文件),三份交付各在其夾,互不覆寫', async () => {
+        let wd = path.join(t.dir, 'work', 'n1')
+        let nums = []
+        //run, 另起一個實例(= 另一個行程)執行一次; text 為 null ⇒ 派工中斷: 寫半成品後不返回(進行中之標記留下、節點文件未寫)
+        let run = (text, opt = {}) => new Promise((resolve, reject) => {
+            let note = (calls) => nums.push([Number(/第 (\d+) 次派工/.exec(calls.log.join('\n'))[1]), calls.dispatch[0].tag])
+            let { arsi, calls } = setup(t, {
+                runningDir: path.join(t.dir, 'running'),
+                onDispatch: (fd) => {
+                    fs.writeFileSync(path.join(fd, 'x.mjs'), text === null ? '半成品' : text, 'utf8')
+                    if (text === null) {
+                        note(calls)
+                        resolve(null)
+                        return new Promise(() => {})
+                    }
+                    fs.writeFileSync(path.join(fd, 'node.json'), JSON.stringify(part({ S: 10, fp: 'abc' })), 'utf8')
+                    return { ok: true, agent: { kind: 'fake', model: 'fake-node' } }
+                },
+            })
+            arsi.runNode({ nodeId: 'n1', spec: {}, round: 1, task: {}, ...opt }).then(({ doc }) => {
+                note(calls)
+                resolve(doc)
+            }, reject)
+        })
+        let read = (f) => fs.readFileSync(path.join(wd, f), 'utf8')
+        //前一次已交付而節點文件未寫成
+        fs.mkdirSync(wd, { recursive: true })
+        fs.writeFileSync(path.join(wd, 'x.mjs'), '甲', 'utf8')
+        fs.writeFileSync(path.join(wd, 'node.json'), '{}', 'utf8')
+        await run(null)
+        assert.equal(read('attempt1/x.mjs'), '甲')
+        assert.equal((await run('乙')).attempt, 2)
+        assert.equal(read('interrupted_1/x.mjs'), '半成品')
+        assert.equal((await run('丙', { rework: '重做' })).attempt, 3)
+        assert.deepEqual([read('attempt1/x.mjs'), read('attempt2/x.mjs'), read('x.mjs')], ['甲', '乙', '丙'])
+        assert.deepEqual(nums, [[2, 'r001_n1_a2'], [2, 'r001_n1_a2'], [3, 'r001_n1_a3']])
+    })
+
+    it('有節點文件而重做之交付完成後文件寫不成 ⇒ 其後之重做取次一號封存,各份交付皆在、次序不重複;其間派工中斷者自最近一份交付補回起點', async () => {
+        for (let isHalf of [false, true]) {
+            let dir = path.join(t.dir, `half${isHalf}`)
+            let wd = path.join(dir, 'work', 'n1')
+            let nums = []
+            let seen = [] //各次派工開始時工作夾內之成品(起點)
+            //run, 另起一個實例執行一次; o.isLost: 節點文件寫不成; text 為 null ⇒ 派工中斷(寫半成品後不返回)
+            let run = (text, o = {}) => new Promise((resolve, reject) => {
+                let a = setup({ dir }, {
+                    runningDir: path.join(dir, 'running'),
+                    onDispatch: (fd) => {
+                        nums.push(Number(/第 (\d+) 次派工/.exec(a.calls.log.join('\n'))[1]))
+                        seen.push(fs.existsSync(path.join(fd, 'x.mjs')) ? fs.readFileSync(path.join(fd, 'x.mjs'), 'utf8') : null)
+                        fs.writeFileSync(path.join(fd, 'x.mjs'), text === null ? '半成品' : text, 'utf8')
+                        if (text === null) {
+                            resolve(null)
+                            return new Promise(() => {})
+                        }
+                        fs.writeFileSync(path.join(fd, 'node.json'), JSON.stringify({ ...part({ S: 10, fp: 'abc' }), memo: text }), 'utf8')
+                        return { ok: true, agent: { kind: 'fake', model: 'fake-node' } }
+                    },
+                })
+                if (o.isLost) {
+                    a.records.putNodeDoc = () => {
+                        throw new Error('can not write node document')
+                    }
+                }
+                a.arsi.runNode({ nodeId: 'n1', spec: {}, round: 1, task: {}, ...(seen.length ? { rework: '重做' } : {}) }).then(({ doc }) => resolve(doc), (e) => (o.isLost ? resolve(e.message) : reject(e)))
+            })
+            let read = (f) => fs.readFileSync(path.join(wd, f), 'utf8')
+            assert.equal((await run('甲')).attempt, 1)
+            assert.equal(await run('乙', { isLost: true }), 'can not write node document')
+            if (isHalf) {
+                await run(null)
+            }
+            let doc = await run('丙')
+            assert.equal(doc.attempt, 3)
+            assert.deepEqual([read('attempt1/x.mjs'), read('attempt2/x.mjs'), read('x.mjs')], ['甲', '乙', '丙'])
+            assert.deepEqual(['attempt1', 'attempt2'].map((f) => JSON.parse(read(`${f}/node.json`)).memo), ['甲', '乙'])
+            assert.deepEqual(nums, isHalf ? [1, 2, 3, 3] : [1, 2, 3])
+            assert.deepEqual(seen, isHalf ? [null, '甲', '乙', '乙'] : [null, '甲', '乙'])
+            //文件恢復正常後之重做照舊: 依節點文件所記封存
+            assert.equal((await run('丁')).attempt, 4)
+            assert.deepEqual([read('attempt3/x.mjs'), fs.existsSync(path.join(wd, 'attempt4'))], ['丙', false])
+            //文件連續兩次寫不成: 節點文件所記之號落後存查夾之最大號, 封存仍取最大號之次一號而不覆寫其間之交付
+            assert.equal(await run('戊', { isLost: true }), 'can not write node document')
+            assert.equal(await run('己', { isLost: true }), 'can not write node document')
+            assert.equal((await run('庚')).attempt, 7)
+            assert.deepEqual([3, 4, 5, 6].map((n) => read(`attempt${n}/x.mjs`)), ['丙', '丁', '戊', '己'])
+            assert.deepEqual([read('x.mjs'), fs.existsSync(path.join(wd, 'attempt7'))], ['庚', false])
+        }
+    })
+
     it('task.prepare(選配;不可列舉之函數):於封存之後、寫任務書之前呼叫 —— 重做時專案得以把任務書所指之輔助檔補回工作夾;拋錯不中斷派工;不入節點文件', async () => {
         //規則 R-REC-13: 起點與參考成品之複本(base_pick.mjs、ref_<id>.mjs)在重做時會隨前次之檔移入 attempt{n}, 須由專案補回
         let { arsi, records } = setup(t)
@@ -227,6 +427,59 @@ describe('arsi:做夢(審計 → 處置)', function () {
         let r2 = await b.arsi.runDream({ round: 4, nodeIds: ['n1'] })
         assert.equal(r2.ok, false)
         assert(r2.issues.some((x) => /未交付 dream\.json/.test(x)))
+    })
+
+    it('做夢文件存在而讀不成 ⇒ runDream 於派工與任何寫入之前拋固定訊息(帶 transient)並記一列檔名;還原後照常', async () => {
+        let a = setup(t, { dreamJson: dream([{ nodeId: 'n1', trust: 'trusted', action: 'accept', evidence: [], issues: [] }]) })
+        await a.arsi.runDream({ round: 3, nodeIds: ['n1'] })
+        let fp = a.records.paths.dreamJson(3)
+        let good = fs.readFileSync(fp, 'utf8')
+        for (let text of [good.slice(0, -20), '', '[]']) {
+            fs.writeFileSync(fp, text, 'utf8')
+            let before = snapOf(t.dir)
+            a.calls.log.length = 0
+            await assert.rejects(() => a.arsi.runDream({ round: 3, nodeIds: ['n1'] }), (e) => e.message === 'can not read dream document' && e.transient === true)
+            assert.deepStrictEqual(snapOf(t.dir), before, '前一次之 dream.json 亦未改名')
+            assert.equal(a.calls.dispatch.length, 1, '未派工')
+            assert.deepEqual(a.calls.log, ['文件讀不到或非 JSON,已停止處理(不覆寫): r003.json'])
+        }
+        fs.writeFileSync(fp, good, 'utf8')
+        assert.equal((await a.arsi.runDream({ round: 3, nodeIds: ['n1'] })).ok, true)
+    })
+
+    it('applyDream:某節點之文件讀不成 ⇒ 該節點不處置、列入 skipped 附原因、文件不覆寫,其餘節點與方向照常;處置期間做夢文件變為讀不成 ⇒ 拋固定訊息、不覆寫', async () => {
+        let a = setup(t, {
+            dreamJson: dream([
+                { nodeId: 'n1', trust: 'trusted', action: 'accept', evidence: [], issues: [] },
+                { nodeId: 'n2', trust: 'trusted', action: 'accept', evidence: [], issues: [] },
+            ], [{ arms: ['A'], base: null, rationale: 'r' }])
+        })
+        for (let id of ['n1', 'n2']) {
+            await a.arsi.runNode({ nodeId: id, spec: {}, round: 1, task: {} })
+        }
+        let { doc } = await a.arsi.runDream({ round: 1, nodeIds: ['n1', 'n2'] })
+        let fpNode = a.records.paths.nodeJson('n1')
+        fs.writeFileSync(fpNode, '{"nodeId":"n1","attempt":1', 'utf8')
+        let seen = []
+        let mk = (spoil) => ({
+            accept: async (id) => {
+                seen.push(`accept:${id}`)
+            },
+            propose: async () => {
+                seen.push('propose')
+                if (spoil) {
+                    fs.writeFileSync(a.records.paths.dreamJson(1), '{"round":1', 'utf8')
+                }
+                return { ok: true }
+            },
+        })
+        let { applied } = await a.arsi.applyDream({ doc, actions: mk(false) })
+        assert.deepEqual(seen, ['accept:n2', 'propose'])
+        assert.deepEqual([applied.accepted, applied.skipped], [['n2'], [{ nodeId: 'n1', why: '節點文件讀不成: can not read node document' }]])
+        assert.equal(fs.readFileSync(fpNode, 'utf8'), '{"nodeId":"n1","attempt":1')
+        assert.deepEqual(a.records.getDreamDoc(1).harness.applied.accepted, ['n2'])
+        await assert.rejects(() => a.arsi.applyDream({ doc, actions: mk(true) }), (e) => e.message === 'can not read dream document')
+        assert.equal(fs.readFileSync(a.records.paths.dreamJson(1), 'utf8'), '{"round":1')
     })
 
     it('applyDream:審計寫回節點文件;accept / rework / delete 與方向各呼叫注入之處置;範圍外者略過', async () => {

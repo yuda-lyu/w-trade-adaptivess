@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
+import fsReadJson from 'wsemi/src/fsReadJson.mjs'
 import { objReq, strReq, strOpt, numReq, fnOpt, badInput } from './inputs.mjs'
 
 
@@ -267,13 +268,9 @@ let createToolbox = (opt) => {
     let inspect = () => {
         let base = {}
         if (baselineFile && typeof codeOf === 'function') {
-            try {
-                let o = JSON.parse(fs.readFileSync(baselineFile, 'utf8'))
-                base = o && o.codes && typeof o.codes === 'object' && !Array.isArray(o.codes) ? o.codes : {}
-            }
-            catch (err) {
-                base = {}
-            }
+            let r = fsReadJson(baselineFile)
+            let o = r.error ? null : r.success
+            base = o && o.codes && typeof o.codes === 'object' && !Array.isArray(o.codes) ? o.codes : {}
         }
         let rewriteOf = (f) => {
             let h0 = Object.prototype.hasOwnProperty.call(base, f.rel) ? base[f.rel] : null

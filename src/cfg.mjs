@@ -1,9 +1,10 @@
-import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import fsReadJson from 'wsemi/src/fsReadJson.mjs'
 import istime from 'wsemi/src/istime.mjs'
 import { rsiNumOf, RSI_NUM_KINDS } from './arsi/rsiNums.mjs'
 import { agentsCheck } from './arsi/inputs.mjs'
+import { writeTextReq } from './arsi/files.mjs'
 import { evalScoreOf, FREQ_BANDS_ORDER_CODE } from './eval/cfgNum.mjs'
 
 
@@ -63,7 +64,11 @@ let isoOf = (ms) => new Date(ms).toISOString().slice(0, 19)
  * let st = getSettings()
  */
 let getSettings = () => {
-    let st = JSON.parse(fs.readFileSync(P('settings.json'), 'utf8'))
+    let r = fsReadJson(P('settings.json'))
+    if (r.error) {
+        throw r.error
+    }
+    let st = r.success
     //必給之節與路徑欄(跨套件規格 §5.1、S4; R-EV-54): 缺節、非一般物件、路徑欄非字串或空字串 ⇒ 拋固定訊息 invalid settings.<節>: must be …(不帶輸入值)
     //  原: 缺節為原生 TypeError(Cannot read properties of undefined)、路徑欄為空字串者靜默取專案根(P('') 即專案根)而把帳本、狀態根等指到專案根本身
     let sect = (o, where) => {
@@ -634,7 +639,7 @@ let settingsOrExit = () => {
 }
 
 /**
- * 讀取 JSON 檔; 檔案不存在或解析失敗時回傳預設值
+ * 讀取 JSON 檔(檔首之 BOM 略過); 檔案不存在或解析失敗時回傳預設值
  *
  * @param {String} fp 輸入 JSON 檔路徑
  * @param {*} [def=null] 輸入讀取失敗時之回傳值,預設null
@@ -643,16 +648,13 @@ let settingsOrExit = () => {
  * let o = readJson('./data/state.json', {})
  */
 let readJson = (fp, def = null) => {
-    try {
-        return JSON.parse(fs.readFileSync(fp, 'utf8'))
-    }
-    catch (err) {
-        return def
-    }
+    let r = fsReadJson(fp)
+    return r.error ? def : r.success
 }
 
 /**
  * 寫出 JSON 檔(縮排 2 空白, UTF-8), 上層資料夾不存在時自動建立
+ * 先寫同夾暫存檔再改名, 失敗時原檔內容不變; 寫入失敗(含目標為資料夾或連結)拋 can not write json file(固定訊息, 系統錯誤者帶 code)
  *
  * @param {String} fp 輸入輸出檔路徑
  * @param {*} obj 輸入要寫出之可序列化內容
@@ -661,8 +663,7 @@ let readJson = (fp, def = null) => {
  * writeJson('./data/state.json', { a: 1 })
  */
 let writeJson = (fp, obj) => {
-    fs.mkdirSync(path.dirname(fp), { recursive: true })
-    fs.writeFileSync(fp, JSON.stringify(obj, null, 2), 'utf8')
+    writeTextReq(fp, JSON.stringify(obj, null, 2), 'can not write json file')
 }
 
 

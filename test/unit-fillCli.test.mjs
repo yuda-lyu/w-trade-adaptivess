@@ -460,4 +460,49 @@ describe('附算與補算之命令列:g_rsi.mjs --mode fill(規則 R-REC-34)', f
         assert(r2.out.includes('補入 1 個、失敗 0 個') && !r2.out.includes('狀態檔未寫成'), r2.out.slice(0, 1500))
         assert(fs.statSync(fpState).isFile(), '狀態檔已寫成')
     })
+
+    //R-PKG-16 ④: 看板僅供顯示, 寫不成不擋工作; 補算旗標與重跑之離開碼仍為 1(先完成並寫出結果, 最後才設), 附算與擴充診斷之補算為 0
+    it('臂看板寫不成(其位置為資料夾)⇒ --mode reverify、--mode validate 先寫入並印出結果而後以離開碼 1 結束;--mode fill、--mode extfill 為 0,fill 之摘要不寫「已重產」而列看板未能重產;排除後皆為 0', () => {
+        let { root, id } = mkProject('boardFail', { realSel: true, diags: ['dA'] })
+        let rsiRoot = path.join(root, 'rsi')
+        let fpBoard = path.join(rsiRoot, 'ARMS_BOARD.md')
+        let fpSet = path.join(root, 'settings.json')
+        //補算旗標之前提: 回測期旗標啟用而全期帳本已建; 節點之階梯未達門檻 ⇒ 不重放, 只走其後之重產看板
+        let on = () => {
+            let st = JSON.parse(fs.readFileSync(fpSet, 'utf8'))
+            st.backtest = { ...st.backtest, enabled: true, minLadder: 4 }
+            fs.writeFileSync(fpSet, JSON.stringify(st, null, 1), 'utf8')
+            fs.mkdirSync(path.join(root, 'private', 'ledger', 'full'), { recursive: true })
+            fs.writeFileSync(path.join(root, 'private', 'ledger', 'full', 'meta.json'), '{}', 'utf8')
+        }
+        let docOf = () => JSON.parse(fs.readFileSync(path.join(rsiRoot, 'records', 'nodes', `${id}.json`), 'utf8'))
+        let ERR = 'ERROR 臂看板寫入失敗(原因見上);以上之結果已寫入,排除後執行 node g_rsi.mjs --mode board 重產'
+        for (let [args, code, res, chk] of [
+            [['--mode', 'reverify', '--why', '看板寫不成'], 1, `重跑 1 個節點:${id.slice(0, 8)} S 3 → `, () => assert(docOf().harness.notes[0].includes('以改版後之評估器重跑:看板寫不成'), '節點文件已寫入重跑之結果')],
+            [['--mode', 'fill'], 0, '附算與補算:待算 1 個成品', () => assert(fs.existsSync(FK.fillFileOf(rsiRoot, id)), '補算檔已寫入')],
+            [['--mode', 'extfill', '--force'], 0, '補入 1 個、失敗 0 個', () => assert(docOf().harness.raw.metrics.ext.dA, '已併入節點文件')],
+            [['--mode', 'validate'], 1, '補算回測期旗標: 0 個節點;前緣結案 0 條', () => {}],
+        ]) {
+            let name = args[1]
+            if (name === 'validate') {
+                on()
+            }
+            fs.rmSync(fpBoard, { recursive: true, force: true })
+            fs.mkdirSync(fpBoard)
+            let r = rsiCli(root, args)
+            assert.equal(r.status, code, `${name}: ${r.out.slice(0, 3000)}`)
+            let at = [r.out.indexOf('ARMS_BOARD.md 寫入失敗,已略過'), r.out.indexOf(res), r.out.indexOf(ERR)]
+            assert(at[0] >= 0 && at[1] > at[0], `${name}: 結果照印 ${r.out.slice(0, 3000)}`)
+            assert(code === 1 ? at[2] > at[1] : at[2] < 0, `${name}: 失敗之訊息列於結果之後 ${r.out.slice(0, 3000)}`)
+            chk()
+            assert.equal(r.out.includes(';**臂看板未能重產**(原因見上;排除後執行 node g_rsi.mjs --mode board);共同儲存區 1 個'), name === 'fill', r.out.slice(0, 3000))
+            assert(!r.out.includes('已重產'), `${name}: ${r.out.slice(0, 3000)}`)
+            assert.equal(fs.existsSync(path.join(rsiRoot, 'logs', 'round.lock')), false, `${name}: 鎖已釋放`)
+            fs.rmdirSync(fpBoard)
+            let r2 = rsiCli(root, args[1] === 'fill' ? [...args, '--force'] : args)
+            assert.equal(r2.status, 0, `${name}: ${r2.out.slice(0, 3000)}`)
+            assert(fs.statSync(fpBoard).isFile() && !r2.out.includes('ERROR'), name)
+            assert.equal(r2.out.includes('共同儲存區 已重產(1 個)'), name === 'fill', name)
+        }
+    })
 })

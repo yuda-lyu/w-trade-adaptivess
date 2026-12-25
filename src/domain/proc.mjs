@@ -84,6 +84,9 @@ let runNodeProc = (args, opt) => new Promise((resolve) => {
     if (trace && typeof p.pid === 'number') {
         trace('spawn', { pid: p.pid, timeoutMs })
     }
+    //以 UTF-8 串流解碼: 多位元組之字元可能跨兩塊, 逐塊轉字串會各得替代字元
+    p.stdout.setEncoding('utf8')
+    p.stderr.setEncoding('utf8')
     p.stdout.on('data', (d) => {
         out += d
     })

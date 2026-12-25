@@ -847,6 +847,7 @@ describe('策略之側寫與行為群之建置(規則 R-EV-60)', function () {
             shapes.forEach((f, i) => {
                 assert.equal(msgOf(() => normProfile(rekey(mut(f)), want)), PROFILE_MSG.shape, `形狀 ${i}`)
             })
+            assert.equal(msgOf(() => normProfile(Object.assign(new (class Raw {})(), JSON.parse(text0)), want)), PROFILE_MSG.shape, '類別實例(非一般物件)')
             //策略數 0 之側寫(各欄為空、nFacSet 0)收受
             let empty = mut((o) => {
                 o.n = 0

@@ -539,6 +539,47 @@ describe('放行之工具 tools/exposure.mjs(規則 R-REC-48)', function () {
         assert.deepEqual([P2.rsi.store.getNode(ids.ex).score.S, P2.rsi.store.getNode(ids.ex).score.ladder], [sc['selT-ex'].S, sc['selT-ex'].ladder])
     })
 
+    it('臂看板寫不成(其位置為資料夾)⇒ 離開碼 1、不印「已放行」;放行已記入樹與節點文件;排除後可撤銷', () => {
+        let fpBoard = path.join(root, 'rsi', 'ARMS_BOARD.md')
+        fs.rmSync(fpBoard, { force: true })
+        fs.mkdirSync(fpBoard)
+        let r = run(['--node', ids.ex.slice(0, 10), '--why', '核對'])
+        fs.rmdirSync(fpBoard)
+        assert.equal(r.status, 1, r.stdout + r.stderr)
+        assert(r.stdout.includes('ERROR 已記入樹與節點文件,但臂看板寫入失敗') && !r.stdout.includes('已放行'), r.stdout)
+        let P = projOf()
+        assert.equal(P.rsi.store.getNode(ids.ex).evidence.exposureRelease.why, '核對')
+        assert.equal(P.records.getNodeDoc(ids.ex).control.exposureRelease.fingerprint, 'selT-ex')
+        let u = run(['--undo', '--node', ids.ex.slice(0, 10), '--why', '撤銷'])
+        assert.equal(u.status, 0, u.stdout + u.stderr)
+        assert(fs.statSync(fpBoard).isFile(), '排除後看板重產')
+    })
+
+    it('節點文件讀不成或沒有 ⇒ 看板寫不成與成功兩種訊息皆寫明未同步(離開碼不變),樹照記;讀不成之文件不被覆寫', () => {
+        let fpDoc = path.join(root, 'rsi', 'records', 'nodes', `${ids.ex}.json`)
+        let fpBoard = path.join(root, 'rsi', 'ARMS_BOARD.md')
+        let good = fs.readFileSync(fpDoc, 'utf8')
+        for (let s of [good.slice(0, 60), null]) {
+            fs.rmSync(fpDoc)
+            if (s !== null) {
+                fs.writeFileSync(fpDoc, s)
+            }
+            fs.rmSync(fpBoard, { force: true })
+            fs.mkdirSync(fpBoard)
+            let r = run(['--node', ids.ex.slice(0, 10), '--why', '未同步'])
+            fs.rmdirSync(fpBoard)
+            assert.equal(r.status, 1, r.stdout + r.stderr)
+            assert.equal(r.stdout.trimEnd().split('\n').at(-1), 'ERROR 已記入樹,節點文件未同步(無此文件或讀不成),但臂看板寫入失敗(原因見上);排除後執行 node g_rsi.mjs --mode board 重產')
+            assert.equal(projOf().rsi.store.getNode(ids.ex).evidence.exposureRelease.why, '未同步')
+            let u = run(['--undo', '--node', ids.ex.slice(0, 10), '--why', '撤銷'])
+            assert.equal(u.status, 0, u.stdout + u.stderr)
+            assert(u.stdout.includes(' 不變);節點文件未同步(無此文件或讀不成);看板與搜尋地圖已重產('), u.stdout)
+            assert.strictEqual(projOf().rsi.store.getNode(ids.ex).evidence.exposureRelease, null)
+            assert.equal(fs.existsSync(fpDoc) ? fs.readFileSync(fpDoc, 'utf8') : null, s)
+        }
+        fs.writeFileSync(fpDoc, good)
+    })
+
     it('tools/rankCompare.mjs(唯讀;規則 R-REC-49 之估法):各列 = rankCompareOf 對同一組候選之結果;補位之底之比較;不寫任何檔', () => {
         let P = projOf()
         let hashOf = () => JSON.stringify(fs.readdirSync(path.join(root, 'rsi'), { recursive: true }).sort().map((f) => {

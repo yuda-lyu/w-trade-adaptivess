@@ -1,6 +1,7 @@
 import path from 'path'
 import fs from 'fs'
 import { settingsOrExit, cliGuard, inputMsgOf } from '../cfg.mjs'
+import { readDocReq } from '../arsi/files.mjs'
 import { backtestCfg } from '../domain/backtestCfg.mjs'
 import { configMsgOf } from '../eval/barGrid.mjs'
 import { scanTrace, setGuardExtra, guardExtraOf, allowWorkOf } from '../domain/verify.mjs'
@@ -48,7 +49,7 @@ let only = process.argv[2] ? process.argv[2].split(',') : null
 let isScan = (s) => /^(觸及禁區|寫到工作夾外|存取其他節點之工作夾|規劃於評估後才寫|操作稽核未涵蓋)/.test(String(s))
 let workRel = path.relative(root, workRoot).replace(/\\/g, '/')
 let nDiff = 0
-let docs = fs.readdirSync(st.records.nodeDir).filter((x) => x.endsWith('.json')).sort().map((f) => JSON.parse(fs.readFileSync(path.join(st.records.nodeDir, f), 'utf8')))
+let docs = fs.readdirSync(st.records.nodeDir).filter((x) => x.endsWith('.json')).sort().map((f) => readDocReq(path.join(st.records.nodeDir, f), 'can not read node document'))
 //節點 id 前綴(位置引數; 格式已於上之 cliGuard 檢查〔TOOL_FLAGS.scanCheck.pos〕): 每個前綴須至少命中一個節點(排程第 607 項; 原: 未命中者靜默略過而印「與節點文件不同者 0 份」, 看似全部相同)
 if (only && only.some((p) => !docs.some((d) => String(d.nodeId).startsWith(p)))) {
     console.log('invalid node: must be id prefixes that each match a node')

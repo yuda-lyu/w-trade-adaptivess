@@ -1,6 +1,8 @@
 import fs from 'fs'
 import path from 'path'
 import iseint from 'wsemi/src/iseint.mjs'
+import isPidAlive from 'wsemi/src/isPidAlive.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import { createRsi, nodeIdOf, specHash, makeNode, peekRound, makePaths, effectiveCatalogOf } from '../engineApi.mjs'
 import { writeFileAtomic, sha } from '../engineProtocol.mjs'
 import { getSettings, readJson, writeJson, FD_ROOT, inputMsgOf } from '../cfg.mjs'
@@ -19,6 +21,7 @@ import { EVAL_VERSION } from './evalVersion.mjs'
 import { createArsi } from '../arsi/arsi.mjs'
 import { createToolbox } from '../arsi/toolbox.mjs'
 import { agentsCheck } from '../arsi/inputs.mjs'
+import { writeTextReq, tryWriteText, readJsonState, readDocOrNull } from '../arsi/files.mjs'
 import { todayTW } from '../arsi/dayTW.mjs'
 import { makeDispatch, wdaMsgOf } from '../arsi/dispatchers.mjs'
 import { createResourceMonitor } from '../arsi/resources.mjs'
@@ -300,7 +303,7 @@ let formOf = (n) => (n && n.evidence && FORMS.includes(n.evidence.form) ? n.evid
  * @param {Function} [inject.clock] 輸入輪末附算一併處理待補算之總時長之計時函數(回傳毫秒;規則 R-REC-41),測試可換為假時鐘;未給則用 Date.now
  * @param {Boolean} [inject.backfill] 輸入是否排補位,只認 false(不排補位之載體;只做夢輪次由 g_rsi.mjs 注入,規則 R-RUN-9 ④);未給則依 settings.rsi.backfill
  * @param {Function} [inject.evalHints] 輸入迴圈檢查之兩條機械提示之判定函數 (docs, workRoot) → Map(節點 id → 提示字串陣列)(規則 R-REC-43、R-REC-44),測試可換為替身(例:拋錯之情形);未給則用 verifyEvalHints.mjs 之 evalHintsOfDocs
- * @returns {Object} 回傳專案物件,主要鍵:st、rsi、arsi、records、toolbox、run、monitor、catalog、selectable、idOf、taskFor(節點任務內容)、typeOf、setDirectionTypes、writeBoard(臂看板)、writeCatalogFile、writeSearchMap、validatePending(補算回測期旗標)、reverifyAll、extFill、fill(附算與補算;R-REC-34)、fillPlanOf(只求計畫)、fillParOf(併行數)、rescanTraces、refreshEvalHints(重產所指節點之兩條提示;R-REC-43、R-REC-44)、rescanSideFlow、pendingDream、redream、requestDreamOnly(登記主控要求之只做夢輪次)、pendingReauditIds(待重審之節點 id)、claimedNodeIds(認領中之節點 id)、inactiveArmsOf、offDefArmsOf、migrateDocs、annotateDream、closeFrontier、rearmFrontier、proposeDirection、exposureOf(側別曝險之判定;R-REC-48)、exposureOn(其是否開啟)、memberCheck(成員穩健性之設定之解讀;關閉者 null;R-REC-51)、hasContent(「有內容」之單一定義;R-REC-49)、rankBy(選配之主鍵;R-REC-49)、gaugeDualOf(量尺之並列;rsi.formGate 開啟者只計〔機制〕)、gaugeClueOf(〔線索〕與未歸類者之並列;R-REC-54)、formOf(成品之形式;R-REC-53)、formGate(只計〔機制〕是否開啟;R-REC-54)、backfill(是否排補位;R-RUN-13)、sideReadOfTree(側別讀數;R-REC-50)、pickStore()、setStatus、getState、setState、log、envKey、layerOfSpec、domain
+ * @returns {Object} 回傳專案物件,主要鍵:st、rsi、arsi、records、toolbox、run、monitor、catalog、selectable、idOf、taskFor(節點任務內容)、typeOf、setDirectionTypes、writeBoard(臂看板)、isBoardFailed(最近一次之看板寫入是否失敗)、writeCatalogFile、writeSearchMap、validatePending(補算回測期旗標)、reverifyAll、extFill、fill(附算與補算;R-REC-34)、fillPlanOf(只求計畫)、fillParOf(併行數)、rescanTraces、refreshEvalHints(重產所指節點之兩條提示;R-REC-43、R-REC-44)、rescanSideFlow、pendingDream、redream、requestDreamOnly(登記主控要求之只做夢輪次)、pendingReauditIds(待重審之節點 id)、claimedNodeIds(認領中之節點 id)、inactiveArmsOf、offDefArmsOf、migrateDocs、annotateDream、closeFrontier、rearmFrontier、proposeDirection、exposureOf(側別曝險之判定;R-REC-48)、exposureOn(其是否開啟)、memberCheck(成員穩健性之設定之解讀;關閉者 null;R-REC-51)、hasContent(「有內容」之單一定義;R-REC-49)、rankBy(選配之主鍵;R-REC-49)、gaugeDualOf(量尺之並列;rsi.formGate 開啟者只計〔機制〕)、gaugeClueOf(〔線索〕與未歸類者之並列;R-REC-54)、formOf(成品之形式;R-REC-53)、formGate(只計〔機制〕是否開啟;R-REC-54)、backfill(是否排補位;R-RUN-13)、sideReadOfTree(側別讀數;R-REC-50)、pickStore()、setStatus、getState、setState、log、envKey、layerOfSpec、domain
  * @example
  * let project = makeProject(st)
  * let project2 = makeProject(st, { dispatch: myDispatch })
@@ -679,7 +682,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         return out
     }
 
-    let records = createFileRecords({ nodeDir: st.records.nodeDir, dreamDir: st.records.dreamDir, trashDir: st.records.trashDir })
+    let records = createFileRecords({ nodeDir: st.records.nodeDir, dreamDir: st.records.dreamDir, trashDir: st.records.trashDir, log: (s) => log(s) })
     let fpStatus = path.join(st.rsi.root, 'STATUS.json')
     let fpState = path.join(st.rsi.root, 'arsi_state.json')
     let fpLog = path.join(st.rsi.root, 'logs', 'arsi.log')
@@ -692,8 +695,22 @@ let makeProject = (st = getSettings(), inject = {}) => {
         }
         catch (err) {}
     }
-    let setStatus = (o) => writeJson(fpStatus, { ...(readJson(fpStatus, {}) || {}), ...o, pid: process.pid, at: new Date().toISOString() })
-    let getState = () => readJson(fpState, null) || { pendingReaudit: [] }
+    //tryShow, 僅供顯示之檔(STATUS.json、ARMS_BOARD.md)之寫入: 失敗只記錄, 不得中斷整輪(規則 R-PKG-16)
+    let tryShow = (fp, text) => tryWriteText(fp, text, (code) => log(`${path.basename(fp)} 寫入失敗,已略過${code ? `(${code})` : ''}`))
+    let setStatus = (o) => {
+        tryShow(fpStatus, JSON.stringify({ ...(readJson(fpStatus, {}) || {}), ...o, pid: process.pid, at: new Date().toISOString() }, null, 2))
+    }
+    //getState, 迴圈之狀態(待重審名單等): 無檔為預設; 檔在而讀不成者拋錯, 不得當成空名單(其後之 setState 會覆寫原檔而遺失名單)
+    let getState = () => {
+        let r = readJsonState(fpState)
+        if (r.state === 'missing' || (r.state === 'ok' && r.value === null)) {
+            return { pendingReaudit: [] }
+        }
+        if (r.state !== 'ok' || !isPlainObj(r.value)) {
+            throw new Error('invalid arsi_state.json: must be a readable JSON object')
+        }
+        return r.value
+    }
     let setState = (s) => writeJson(fpState, s)
     //pendingReauditIds, 待重審之節點(上一輪判「重做」後之新交付; 下一次輪末鉤子併入審計範圍; 只計樹上已執行者): 輪末鉤子與起跑前之計畫判斷(規則 R-RUN-9)共用此單一來源
     let pendingReauditIds = () => (getState().pendingReaudit || []).filter((id) => {
@@ -828,6 +845,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
             createContext: async () => ({}),
             evaluate: async (spec, ctx, protocol) => {
                 let nodeId = idOf(spec)
+                //節點文件讀不成者於此拋錯(暫時性錯誤: 提案留在前緣): 任務之準備(taskFor)會先複製檔案至工作夾、並依節點文件取隨機對照之組別
+                records.getNodeDoc(nodeId, { strict: true })
                 let round = protocol && protocol.round ? protocol.round : peekRound(rsi.paths) - 1
                 //混用之序號(agents.node.mix 設了才帶; 見 slotFor): 本節點於該輪之計畫內之位置
                 let slot = slotFor(nodeId, round)
@@ -1079,6 +1098,9 @@ let makeProject = (st = getSettings(), inject = {}) => {
     }
 
     //writeBoard, 臂看板(rsi/ARMS_BOARD.md): 各可選臂之節點數、最佳 S、階梯、可信度; 未試之臂; 另重寫供 agent 閱讀之生效目錄(arms/catalog.json)
+    //  回 { nNodes, untried }; 看板寫不成者只記錄、不拋, 回傳另帶 boardFailed: true(以重產看板為工作之入口據此以離開碼 1 結束)
+    //  boardFailed, 最近一次之看板寫入是否失敗(isBoardFailed; 供於工作之內重產看板而不回傳其結果之入口 —— 補算旗標、重跑 —— 於結果寫入並印出後設離開碼)
+    let boardFailed = false
     let writeBoard = () => {
         let nodes = rsi.store.listIndex().filter((r) => r.status === 'executed').map((r) => rsi.store.getNode(r.id)).filter(Boolean)
         let L = []
@@ -1274,7 +1296,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         else if (byKey || armHit) {
             L.splice(keyNoteAt, 0, `**排序鍵**(${byKey ? '節點一覽之次序' : ''}${byKey && armHit ? '、' : ''}${armHit ? '各可選臂之「回測期最佳 S」' : ''}依此;搜尋地圖之量尺與「最高」、節點任務書之參考節點、補位之底同一個鍵)= 正本與各次重放之 S 之均(無重放者即正本之 S);成品有擴充診斷 \`neutralExec\` 之值者(其 \`delta\` = 成品之 S − 中性執行之 S),各抽之 S 先減去該抽之 \`delta\`(重放未帶其值者用正本之值)= 中性執行之 S 之均 —— 單抽之擺動與執行層之旋鈕(持倉上限等經等效年化之分母抬高 S)不決定次序。S 照列(不改 S、階梯與否決)${byKey ? ';排序鍵與 S 不同者於 S 之後註「(排序鍵 …)」' : ''}。`, '')
         }
-        fs.writeFileSync(path.join(st.rsi.root, 'ARMS_BOARD.md'), L.join('\n'), 'utf8')
+        let isBoardOk = tryShow(path.join(st.rsi.root, 'ARMS_BOARD.md'), L.join('\n'))
         try {
             writeCatalogFile()
         }
@@ -1287,7 +1309,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
         catch (err) {
             log(`搜尋地圖產生失敗: ${String((err && err.message) || err).slice(0, 200)}`)
         }
-        return { nNodes: nodes.length, untried: untried.length }
+        boardFailed = !isBoardOk
+        return { nNodes: nodes.length, untried: untried.length, ...(isBoardOk ? {} : { boardFailed: true }) }
     }
 
     //writeSearchMap, 搜尋地圖(rsi/SEARCH_MAP.md; 自動產生, 隨看板於做夢前與輪末更新; 規則 R-REC-14):
@@ -1567,7 +1590,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         if (keyHits) {
             L[keyNoteAt] += byC ? '標「〔依挑選內容 …〕」者:該處之「最高」以**主鍵 = 挑選內容**選取(設定 `rsi.rankBy` = `content`;同上之「挑選內容」,只計「有內容」者 —— 不符者視同無其值;無其值者排在有其值者之後,同值與無其值者之間依排序鍵;看板與補位之底同一個鍵),與 S 最高者不同,列其 S 與挑選內容。' : '標「〔依排序鍵 …〕」者:該處之「最高」以**排序鍵**選取(正本與各次重放之 S 之均;成品有擴充診斷 `neutralExec` 之值者,各抽之 S 先減去其 `delta` = 成品之 S − 中性執行之 S;看板、節點任務書之參考節點與補位之底同一個鍵),與 S 最高者不同,列其 S 與排序鍵 —— 單抽之擺動與執行層之旋鈕不決定誰是最高者。'
         }
-        fs.writeFileSync(path.join(st.rsi.root, 'SEARCH_MAP.md'), L.join('\n'), 'utf8')
+        writeTextReq(path.join(st.rsi.root, 'SEARCH_MAP.md'), L.join('\n'), 'can not write SEARCH_MAP.md')
         return { nNodes: nodes.length, nContent: contentNodes.length, nRoots: roots.length }
     }
 
@@ -1780,6 +1803,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 let old = rsi.store.getNode(nodeId)
                 setStatus({ stage: 'rework', reworking: nodeId })
                 try {
+                    //節點文件讀不成者不重做(同首次派工之核對; 先於任務之準備)
+                    records.getNodeDoc(nodeId, { strict: true })
                     //混用之序號: 重做沿用節點文件所記者(同一節點之重派用同一個序號; 見 slotFor)
                     let slot = slotFor(nodeId, old.round, true)
                     let { raw } = await arsi.runNode({ nodeId, spec: old.spec, round: old.round, task: taskFor(old.spec, null, { prepare: true, nodeId }), rework: audit.reworkBrief, ...(slot !== null ? { slot } : {}) })
@@ -1814,7 +1839,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         //  做夢 agent 所寫之程式檔內含禁區字樣者只列為待核對(fileNotes): 其自寫之稽核腳本以禁區字樣為搜尋目標(此類為常見之誤報), 工具呼叫之輸入仍照常列為問題
         let dtr = scanTrace({ workDir: arsi.dreamWorkDir(round), logFile: path.join(arsi.dreamWorkDir(round), 'agent.log'), privateRoot: backtestCfg(st).privateRoot, root: FD_ROOT, writeRoots: [arsi.dreamWorkDir(round), path.join(FD_ROOT, 'sgud'), toolboxDir], fileHits: 'note' })
         {
-            let dd = records.getDreamDoc(round)
+            let dd = records.getDreamDoc(round, { strict: true })
             dd.harness = { ...(dd.harness || {}), trace: { issues: dtr.issues, note: dtr.note, fileNotes: dtr.fileNotes, ...(dtr.inlineNotes.length ? { inlineNotes: dtr.inlineNotes } : {}) } }
             records.putDreamDoc(dd)
         }
@@ -2236,7 +2261,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         }
         return { registry: {}, retry: [], blocked: [], note: `附算之狀態檔${exists ? '損毀(無法解析)' : '遺失(補算夾已有補算檔)'}:已以保守方式重建 —— 全部擴充診斷之正本值視為過時而重補;待重試之紀錄遺失` }
     }
-    let isObjF = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+    let isObjF = isPlainObj
     //fillEnv, 附算之子行程之環境: 迴圈之重放(ARSI_HARNESS=1); 不帶改帳本或改評估起點之環境變數(附算一律以專案之評估帳本)
     let fillEnv = () => {
         let e = { ...process.env, ARSI_HARNESS: '1' }
@@ -2272,17 +2297,9 @@ let makeProject = (st = getSettings(), inject = {}) => {
     }
     //cleanFillTmp, 清除中斷留下之暫存檔: 檔名所帶之行程代號已不存在者(本行程與仍存活之行程之暫存檔不動); 只動補算夾與狀態根之 fill_state.json.tmp-*
     let cleanFillTmp = () => {
-        let dead = (pid) => {
-            try {
-                return process.kill(pid, 0) && false
-            }
-            catch (err) {
-                return err.code === 'ESRCH'
-            }
-        }
         let tmps = (dir, re) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).map((f) => [dir, f, re.exec(f)]).filter((x) => x[2])
         for (let [dir, f, m] of [...tmps(path.join(st.rsi.root, FILL_DIR), /\.tmp-(\d+)(?:\.json)?$/), ...tmps(st.rsi.root, /^fill_state\.json\.tmp-(\d+)$/)]) {
-            if (Number(m[1]) !== process.pid && dead(Number(m[1]))) {
+            if (Number(m[1]) !== process.pid && !isPidAlive(Number(m[1]))) {
                 rmQuiet(path.join(dir, f))
             }
         }
@@ -2369,7 +2386,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
         let addFlags = surf.flags.map(extFlagIssue)
         let dropOld = (s) => !filled.some((nm) => String(s).startsWith(`${EXT_FLAG_HEAD}${nm})`))
         //寫入之序: 先節點文件、後樹 —— 計畫以樹上之值判定現行; 寫到一半失敗時樹仍為舊值 ⇒ 下一次照算(節點文件由重算取代), 不致樹為新值而節點文件永留舊值
-        let d = records.getNodeDoc(nodeId)
+        //  節點文件讀不成者同樣於此拋錯(strict; 該成品記為失敗並入待重試), 不得當成無文件而只更新樹: 其後之計畫即判為現行, 節點文件不再補
+        let d = records.getNodeDoc(nodeId, { strict: true })
         if (d && d.harness) {
             let lineOf = (nm) => {
                 let e = got[nm]; return `擴充診斷 ${nm}: ${e.error ? `未算(${e.error})` : (typeof e.text === 'string' ? e.text.slice(0, 600) : JSON.stringify(e).slice(0, 300))}`
@@ -2421,7 +2439,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
     //  postfit / ext(布林或診斷名之陣列)/ force: 同 planFill; nullDraws: 只作用於擴充診斷之補算(同 extFill; 用到虛無之診斷不得縮減)
     //  par: 併行數(預設 settings.rsi.fillParallel, 否則 3; 上限 8; 第 2 個以後之工作者先過資源閘); runEval(選配): 執行一次評估之函數 async ({ nodeId, kind, args }) → { code, timeout }(kind = 'postfit' | 'ext' | 'member'; 測試以之替換評估之執行本身)
     //  每個成品算完即寫入 ⇒ 可中斷續跑(已算者之鍵與現況相同, 下一次不重算); 個別之失敗不拋錯: 記入回傳之 results 與待重試(fill_state.json 之 retry)
-    //  storeAfter: 結束後重產共同儲存區與看板(失敗不影響補算; 回傳之 store 帶其結果或錯誤)
+    //  storeAfter: 結束後重產共同儲存區與看板(失敗不影響補算; 回傳之 store 帶共同儲存區之結果或錯誤, 看板寫不成者另帶 boardFailed: true)
     //  回 { evaluator, plan: { nTasks, nCurrent }, results, backlog, skipped, retry, lines, sec, store, [stateError] }(stateError: 狀態檔未寫成之原因; 已算之結果照常回傳, 命令列之離開碼依「有失敗」)
     //  onEach(選配): 每完成一個成品(成功或失敗)即呼叫之函數(命令列以之更新鎖之心跳); 其拋錯不影響附算
     //  source: 本次之來源('round' = 輪末之附算; 其餘 = 命令列之補算), 記於待重試之各筆(輪末只自動重試來源為輪末者)
@@ -2993,11 +3011,11 @@ let makeProject = (st = getSettings(), inject = {}) => {
             out.lines.push(`附算:補回成員穩健性之值 ${memberFixed.length} 個(節點文件或樹未帶而補算檔有現行之值;未評估):${memberFixed.map((id) => id.slice(0, 8)).join('、')}`)
         }
         if (storeAfter) {
-            //看板之寫入亦在攔截之內: 其失敗不使附算拋出(補算檔與狀態檔已寫), 記於 out.store
+            //補算檔與狀態檔已寫 ⇒ 兩者之失敗皆不使附算拋出: 看板寫不成者記 store.boardFailed(共同儲存區照常重產), 共同儲存區產生失敗者記 store.error
             try {
-                writeBoard()
+                let b = writeBoard()
                 let ps = await buildPickStore(st)
-                out.store = { ok: true, n: ps.n }
+                out.store = { ok: true, n: ps.n, ...(b.boardFailed ? { boardFailed: true } : {}) }
             }
             catch (err) {
                 out.store = { ok: false, error: String((err && err.message) || err).split('\n')[0].slice(0, 200) }
@@ -3186,7 +3204,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
 
     //pendingDream / redream, 補做夢(規則 R-RUN-6): 某輪之節點已入樹而做夢未交付(額度用盡、派工失敗、行程中斷)者, 該輪之節點維持未審、下一輪也無新方向;
     //  起跑時先以同一個輪末鉤子對該輪補做, 補成才起新的一輪(g_rsi.mjs 之 round 模式)
-    //  pendingDream() → null | { round, nodeIds }: 樹上最新一輪(有已執行之節點者)無做夢文件, 或其做夢文件無任何審計(未交付 dream.json)
+    //  pendingDream() → null | { round, nodeIds }: 樹上最新一輪(有已執行之節點者)無做夢文件, 或其做夢文件無任何審計(未交付 dream.json); 做夢文件在而讀不成者拋 can not read dream document
     //    只看最新一輪(更早之輪次若缺做夢, 其後已有做夢文件接續, 不回頭補); 做夢已交付而套用中斷者不在此列(未涵蓋)
     //  redream(round) → 輪末鉤子之回傳({ lines, dream, failed, errors }); 做夢文件以同一輪次覆寫, 前一次之 dream.json 由 runDream 改名保留
     let pendingDream = () => {
@@ -3198,7 +3216,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
         if (last <= 0) {
             return null
         }
-        let dd = records.getDreamDoc(last)
+        //文件在而讀不成 ⇒ 拋固定訊息(呼叫端記為失敗): 不當成未做夢而補做(補做以同一輪次覆寫該文件)
+        let dd = records.getDreamDoc(last, { strict: true })
         if (dd && Array.isArray(dd.audits) && dd.audits.length > 0) {
             return null
         }
@@ -3514,13 +3533,23 @@ let makeProject = (st = getSettings(), inject = {}) => {
             }
         }
         rsi.store.markFrontier([f.specHash], 'blocked')
+        //unread, 讀不成之做夢文件之檔名: 來源方向可能在其中, 不得記為無來源方向
+        let unread = []
+        if (!dir && src) {
+            unread.push(path.basename(records.paths.dreamJson(src.round)))
+        }
+        else if (!dir) {
+            for (let x of fs.readdirSync(st.records.dreamDir).filter((x) => /^r\d+\.json$/.test(x))) {
+                readDocOrNull(path.join(st.records.dreamDir, x), (name) => unread.push(name))
+            }
+        }
         if (dir) {
             dir.rearmedFrom = Array.isArray(dir.rearmedFrom) ? dir.rearmedFrom : dir.arms.slice()
             dir.arms = spec.arms.slice()
             dd.harness = { ...(dd.harness || {}), addendum: [...((dd.harness && dd.harness.addendum) || []), { at: new Date().toISOString(), text: `主控改掛方向之臂:${key} → ${spec.arms.join('+')}(${String(why || '').slice(0, 300)});方向之內容不變。` }] }
             records.putDreamDoc(dd)
         }
-        log(`前緣改掛(主控): ${key}${spec.base ? `←${String(spec.base).slice(0, 8)}` : ''} → ${spec.arms.join('+')}: ${String(why || '').slice(0, 200)}${dir ? `;已更新做夢 ${roundName(dd.round)} 之方向` : ';無來源方向(非做夢所提)'}`)
+        log(`前緣改掛(主控): ${key}${spec.base ? `←${String(spec.base).slice(0, 8)}` : ''} → ${spec.arms.join('+')}: ${String(why || '').slice(0, 200)}${dir ? `;已更新做夢 ${roundName(dd.round)} 之方向` : (unread.length ? `;來源方向未更新(做夢文件讀不成: ${unread.join('、')})` : ';無來源方向(非做夢所提)')}`)
         return { ok: true, nodeId: id, arms: spec.arms, round: dd && dir ? dd.round : null }
     }
 
@@ -3575,7 +3604,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         return { ok: true }
     }
 
-    return { st, rsi, arsi, records, toolbox, typeOf, setDirectionTypes, domain, catalog, selectable, run, monitor, idOf, taskFor, writeBoard, writeCatalogFile, writeSearchMap, validatePending, reverifyAll, extFill, fill, fillPlanOf, fillParOf, rescanTraces, refreshEvalHints, rescanSideFlow, pendingDream, redream, addNode, openRoundOf, requestDreamOnly, pendingReauditIds, claimedNodeIds, inactiveArmsOf, offDefArmsOf, migrateDocs, annotateDream, closeFrontier, rearmFrontier, proposeDirection, exposureOf: exposureOfNode, exposureOn: expCfg !== null, memberCheck: mcfg, hasContent: hasContentNode, rankBy, gaugeDualOf: formGate ? gaugeMainOf : gaugeDualOf, gaugeClueOf, formOf, formGate, backfill, sideReadOfTree, pickStore: () => buildPickStore(st), setStatus, getState, setState, log, envKey, layerOfSpec }
+    return { st, rsi, arsi, records, toolbox, typeOf, setDirectionTypes, domain, catalog, selectable, run, monitor, idOf, taskFor, writeBoard, isBoardFailed: () => boardFailed, writeCatalogFile, writeSearchMap, validatePending, reverifyAll, extFill, fill, fillPlanOf, fillParOf, rescanTraces, refreshEvalHints, rescanSideFlow, pendingDream, redream, addNode, openRoundOf, requestDreamOnly, pendingReauditIds, claimedNodeIds, inactiveArmsOf, offDefArmsOf, migrateDocs, annotateDream, closeFrontier, rearmFrontier, proposeDirection, exposureOf: exposureOfNode, exposureOn: expCfg !== null, memberCheck: mcfg, hasContent: hasContentNode, rankBy, gaugeDualOf: formGate ? gaugeMainOf : gaugeDualOf, gaugeClueOf, formOf, formGate, backfill, sideReadOfTree, pickStore: () => buildPickStore(st), setStatus, getState, setState, log, envKey, layerOfSpec }
 }
 
 

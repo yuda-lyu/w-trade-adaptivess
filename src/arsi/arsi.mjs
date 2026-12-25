@@ -48,7 +48,7 @@ let readJson = (fp) => {
  * gate 給了須為函數、toolbox 給了須為一般物件、artifactFiles 給了須為字串陣列;log 非函數者視為未給。
  *
  * @param {Object} opt 輸入設定物件
- * @param {Object} opt.records 輸入文件儲存物件(如 createFileRecords 之回傳;使用 getNodeDoc、putNodeDoc、getDreamDoc、putDreamDoc)
+ * @param {Object} opt.records 輸入文件儲存物件(如 createFileRecords 之回傳;使用 getNodeDoc、putNodeDoc、getDreamDoc、putDreamDoc;讀取時帶第 2 引數 { strict: true }:文件存在而讀不成者須拋錯,回 null 只代表沒有該文件)
  * @param {Function} opt.dispatch 輸入派工函數,形式 async (role, { prompt, tag, logFile, slot }) → { ok, error, agent },role 為 'node' 或 'dream';slot 只在 runNode 給了 slot(節點之混用之序號,非負整數)時才帶,並記入節點文件之 agent.slot
  * @param {Function} opt.verify 輸入重跑驗證函數,形式 async ({ nodeId, spec, workDir, round, attempt }) → { ok, error, raw, score, summary, ... }
  * @param {Object} opt.texts 輸入任務書文字函數物件,含 nodeBrief、nodePrompt、nodeTemplate、dreamBrief、dreamPrompt、dreamTemplate(皆接收 ctx)
@@ -146,8 +146,12 @@ let createArsi = (opt) => {
             throw badInput('opt.slot', 'a non-negative integer')
         }
         let slotOn = slot !== null && slot !== undefined
+        //無節點文件才是首次; 檔在而讀不成者於此拋錯(先於任何寫入: 不派工、不動工作夾、不覆寫)—— 當成首次會以新文件取代原有之審計與歷史, 並把工作夾內前一次之交付當成本次之結果
+        let prev = records.getNodeDoc(nodeId, { strict: true })
         let wd = nodeWorkDir(nodeId)
         fs.mkdirSync(wd, { recursive: true })
+        //nMax, 現有存查夾 attempt{n} 之最大號(0 = 沒有)
+        let nMax = Math.max(0, ...fs.readdirSync(wd).map((f) => Number((/^attempt(\d+)$/.exec(f) || [])[1] || 0)))
         //上一次派工中斷之殘留(見 runningFileOf): 移入 interrupted_{k} 存查(先於重做之封存 ⇒ 半成品不混入 attempt{n})
         let fpRunning = runningFileOf(nodeId)
         if (fpRunning && fs.existsSync(fpRunning)) {
@@ -167,10 +171,10 @@ let createArsi = (opt) => {
             fs.renameSync(fpRunning, path.join(fdInt, '.running.json'))
             log(`節點 ${nodeId.slice(0, 8)} 之上一次派工未正常結束(${Number.isInteger(was.round) ? roundName(was.round) : '?'} 第 ${was.attempt || '?'} 次;pid ${was.pid || '?'}):殘留移入 interrupted_${k} 存查後重跑`)
             //中斷者為重做(2026-12-12): 其起點之成品副本(重做之封存時留於工作夾者)已隨殘留移入 interrupted_{k} ⇒ 自前一次之封存夾 attempt{n} 補回(內容 = 前一次之交付版; 任務書所寫「另留一份供你修改」)
+            //  取現有之最大號: 通常即節點文件所記者; 其後另有交付而文件未寫成者(見下)則為該份, 起點與中斷前相同
             //  封存夾無該檔(前一次未交付該成品)⇒ 不補(與一般重做相同)
-            let prevInt = records.getNodeDoc(nodeId)
-            if (prevInt) {
-                let fdOld = path.join(wd, `attempt${prevInt.attempt || 1}`)
+            if (prev) {
+                let fdOld = path.join(wd, `attempt${nMax || prev.attempt || 1}`)
                 for (let f of artifactFiles) {
                     if (fs.existsSync(path.join(fdOld, f)) && fs.statSync(path.join(fdOld, f)).isFile()) {
                         fs.copyFileSync(path.join(fdOld, f), path.join(wd, f))
@@ -178,18 +182,41 @@ let createArsi = (opt) => {
                 }
             }
         }
-        let prev = records.getNodeDoc(nodeId)
-        let attempt = prev ? (prev.attempt || 1) + 1 : 1
-        //重做: 前一次之交付物移入 attempt{n} 夾存查(成品檔 artifactFiles 留一份副本給 agent 當起點)
-        if (prev) {
-            let fdOld = path.join(wd, `attempt${prev.attempt || 1}`)
+        //nOld, 前一次之次序(0 = 首次); isLeft, 工作夾內留有前一次之交付而須封存。有節點文件者依其所記, 該號之存查夾已存在者取現有之最大號
+        //  工作夾內之交付與該存查夾內之同名檔內容不同(例: 重做已交付而節點文件未寫成)⇒ 取次一號: 存查夾內之交付一律不覆寫
+        //  無節點文件者(例: 前一次交付後文件未寫成)至少取現有 attempt{n} 之最大號: 取得較小者, 其後之重做會把交付移入既有之存查夾而覆寫之
+        //    留有交付物 ⇒ 最大號之次一號並封存(不封存則本次之 agent 未交付時, 迴圈會把前一次之交付當成本次之結果); 沒有(例: 封存後之派工中斷, 殘留已移入 interrupted_{n})⇒ 最大號, 不封存
+        let nOld = prev ? (prev.attempt || 1) : nMax
+        let isLeft = !!prev
+        if (prev && fs.existsSync(path.join(wd, `attempt${nOld}`))) {
+            nOld = Math.max(nOld, nMax)
+            let isDiff = ['node.json', ...artifactFiles].some((f) => {
+                let fps = [path.join(wd, f), path.join(wd, `attempt${nOld}`, f)]
+                return fps.every((fp) => fs.existsSync(fp) && fs.statSync(fp).isFile()) && !fs.readFileSync(fps[0]).equals(fs.readFileSync(fps[1]))
+            })
+            if (isDiff) {
+                nOld++
+                log(`節點 ${nodeId.slice(0, 8)} 之工作夾留有節點文件未記之交付:移入 attempt${nOld} 存查後派工`)
+            }
+        }
+        if (!prev) {
+            isLeft = ['node.json', ...artifactFiles].some((f) => fs.existsSync(path.join(wd, f)))
+            if (isLeft) {
+                nOld++
+                log(`節點 ${nodeId.slice(0, 8)} 之工作夾留有前一次之交付而無節點文件:移入 attempt${nOld} 存查後派工`)
+            }
+        }
+        let attempt = nOld + 1
+        //前一次之交付物移入 attempt{n} 夾存查; 重做者之成品檔(artifactFiles)另留一份副本給 agent 當起點
+        if (isLeft) {
+            let fdOld = path.join(wd, `attempt${nOld}`)
             fs.mkdirSync(fdOld, { recursive: true })
             for (let f of fs.readdirSync(wd)) {
                 let fp = path.join(wd, f)
                 if (!fs.statSync(fp).isFile()) {
                     continue
                 }
-                if (artifactFiles.includes(f)) {
+                if (prev && artifactFiles.includes(f)) {
                     fs.copyFileSync(fp, path.join(fdOld, f))
                 }
                 else {
@@ -306,6 +333,8 @@ let createArsi = (opt) => {
 
     //runDream, 執行一輪之做夢(審計 + 彙整 + 方向); 回 { doc, ok, issues }
     let runDream = async ({ round, nodeIds, reworkedIds = [], context = {} }) => {
+        //同一輪之做夢文件於做夢後覆寫: 檔在而讀不成者於此拋錯(先於派工與任何寫入), 不當成未做過而取代原有之審計
+        records.getDreamDoc(round, { strict: true })
         let wd = dreamWorkDir(round)
         fs.mkdirSync(wd, { recursive: true })
         for (let f of ['dream.json']) {
@@ -393,7 +422,15 @@ let createArsi = (opt) => {
                 applied.skipped.push({ nodeId: a.nodeId, why: '不在本輪審計範圍' })
                 continue
             }
-            let nd = records.getNodeDoc(a.nodeId)
+            let nd = null
+            try {
+                nd = records.getNodeDoc(a.nodeId, { strict: true })
+            }
+            catch (err) {
+                //讀不成者不寫回(不覆寫), 其餘節點照常處置
+                applied.skipped.push({ nodeId: a.nodeId, why: `節點文件讀不成: ${String((err && err.message) || err).slice(0, 200)}` })
+                continue
+            }
             if (!nd) {
                 applied.skipped.push({ nodeId: a.nodeId, why: '無節點文件' })
                 continue
@@ -421,7 +458,7 @@ let createArsi = (opt) => {
             let r = await actions.propose(d)
             applied.proposals.push({ arms: d.arms, base: d.base || null, ...(r || {}) })
         }
-        let d2 = records.getDreamDoc(doc.round)
+        let d2 = records.getDreamDoc(doc.round, { strict: true })
         d2.harness = { ...(d2.harness || {}), applied }
         d2 = records.putDreamDoc(d2)
         await call('onDreamDone', d2)

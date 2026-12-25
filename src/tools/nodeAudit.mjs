@@ -1,6 +1,9 @@
 import fs from 'fs'
 import path from 'path'
+import arrQuantile7 from 'w-statistic/src/arrQuantile7.mjs'
 import { settingsOrExit, cliGuard } from '../cfg.mjs'
+import { readDocReq } from '../arsi/files.mjs'
+import { parseEvalRows } from '../domain/evalRows.mjs'
 
 //命令列之旗標只認 --nodes、--shape(TOOL_FLAGS.nodeAudit): 等號、未列、重複、多餘之值一律拒收(離開碼 2; 於讀設定之前; 訊息固定、不帶輸入值)
 cliGuard('nodeAudit')
@@ -12,7 +15,7 @@ cliGuard('nodeAudit')
 let st = settingsOrExit()
 let rel = (p) => path.relative(st.FD_ROOT, p).replace(/\\/g, '/')
 let nd = st.records.nodeDir
-let docs = fs.readdirSync(nd).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(nd, f), 'utf8')))
+let docs = fs.readdirSync(nd).filter((f) => f.endsWith('.json')).map((f) => readDocReq(path.join(nd, f), 'can not read node document'))
 if (process.argv.includes('--shape')) {
     let d = docs.sort((a, b) => (b.round || 0) - (a.round || 0))[0]
     let walk = (o, pre, depth) => {
@@ -54,7 +57,7 @@ let trust = new Map()
 let dd = st.records.dreamDir || path.join(path.dirname(nd), 'dreams')
 if (fs.existsSync(dd)) {
     for (let f of fs.readdirSync(dd).filter((x) => x.endsWith('.json'))) {
-        let j = JSON.parse(fs.readFileSync(path.join(dd, f), 'utf8'))
+        let j = readDocReq(path.join(dd, f), 'can not read dream document')
         for (let a of (j.audits || j.audit || [])) {
             if (a && a.nodeId) {
                 trust.set(a.nodeId, { trust: a.trust || a.credibility || null, action: a.action || a.disposition || null, nIssues: Array.isArray(a.issues) ? a.issues.length : null })
@@ -62,13 +65,10 @@ if (fs.existsSync(dd)) {
         }
     }
 }
-let med = (a) => {
-    if (!a.length) {
-        return null
-    }
-    let s = a.slice().sort((x, y) => x - y)
-    return s[Math.floor(s.length / 2)]
-}
+//med, 中位數(偶數筆取中間兩值之平均); 空陣列為 null
+let med = (a) => arrQuantile7(a, 0.5)
+//nBadRows, 各節點之評估紀錄內無法解析而略過之列數之合計(末行列出)
+let nBadRows = 0
 let rows = docs.map((d) => {
     let h = d.harness || {}
     let ck = h.checks || {}
@@ -80,11 +80,9 @@ let rows = docs.map((d) => {
     try {
         let sel = new Set()
         nFull = 0
-        for (let l of fs.readFileSync(path.join(wd, '.evals.log'), 'utf8').split('\n')) {
-            if (!l.trim().startsWith('{')) {
-                continue
-            }
-            let j = JSON.parse(l)
+        let ev = parseEvalRows(fs.readFileSync(path.join(wd, '.evals.log'), 'utf8').split('\n'))
+        nBadRows += ev.nBad
+        for (let j of ev.rows) {
             if (j.ok !== true) {
                 nFail++
             }
@@ -175,4 +173,4 @@ if (process.argv.includes('--nodes')) {
         console.log(`r${String(r.round).padStart(3, '0')} ${r.id} ${r.type === 'verify' ? '驗證' : '探索'}${r.trial ? `〔${r.trial}〕` : ''} 第 ${r.attempt} 次 | agent ${r.sec}s | 評估 ${r.nEvals}(完整 ${r.nFull}、相異選集 ${r.nSel}、失敗 ${r.nFail})| 實驗 ${r.nExp} 筆 | 判定 ${r.outcome} | 後續想法 ${r.nFollow}、限制 ${r.nLimit} | 引用 ${r.nReused}、自報 ${r.nShare} | 回測期 S ${r.S} 階梯 ${r.ladder}${r.flag ? ` 檢定旗標 ${r.flag}` : ''} | 審計${r.trust}/${r.action}(問題 ${r.auditIssues})| 迴圈檢查 ${r.nIssues}${r.buckets.length ? `: ${r.buckets.join('、')}` : ''}${r.hasControl ? '' : ' | 無 control'}${r.usedRef ? ' | 用了 --ref' : ''}`)
     }
 }
-console.log(`\n(${rows.length} 個節點;來源 ${rel(nd)})`)
+console.log(`\n(${rows.length} 個節點;來源 ${rel(nd)}${nBadRows ? `;評估紀錄略過無法解析者 ${nBadRows} 列` : ''})`)

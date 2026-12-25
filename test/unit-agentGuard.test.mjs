@@ -152,7 +152,8 @@ describe('進入檔之拒跑:角色之環境變數與判定表', function () {
             for (let late of ['settingsOrExit(', 'makeProjectOrExit(', 'initProject({', 'writeFileSync(']) {
                 let j = s.indexOf(late)
                 //initProject.mjs: 函數本身之定義在前, 直接執行之區塊內先呼叫 guardEntry 再呼叫 initProject
-                let from = k === 'initProject' ? s.indexOf('if (process.argv[1]') : 0
+                let from = k === 'initProject' ? s.indexOf('if (isMainModule(') : 0
+                assert(from >= 0, `${k}: 找不到直接執行之區塊`)
                 let j2 = s.indexOf(late, from)
                 assert(k === 'initProject' ? (j2 < 0 || j2 > at) : (j < 0 || j > at), `${k}: guardEntry 須先於 ${late}`)
             }

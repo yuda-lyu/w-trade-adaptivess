@@ -103,7 +103,9 @@ describe('工具(src/tools/*.mjs)之命令列旗標之嚴格檢查(排程第 595
             //initProject: 區塊內之次序
             let ip = fs.readFileSync(path.join(TOOLS_DIR, 'initProject.mjs'), 'utf8')
             assert(ip.indexOf('guardEntry(\'initProject\')') < ip.indexOf('cliGuard(\'initProject\')') && ip.indexOf('cliGuard(\'initProject\')') < ip.lastIndexOf('r = initProject({'), 'initProject: 次序')
-            assert(ip.indexOf('cliGuard(\'initProject\')') > ip.indexOf('if (process.argv[1] && path.resolve(process.argv[1])'), 'initProject: 在直接執行之區塊內(被匯入時不執行)')
+            let iMain = ip.indexOf('if (isMainModule(')
+            assert(iMain > 0, 'initProject: 找不到直接執行之區塊')
+            assert(ip.indexOf('cliGuard(\'initProject\')') > iMain, 'initProject: 在直接執行之區塊內(被匯入時不執行)')
         })
 
         it('原始碼盤點: 各工具讀取之旗標(argOf / argStrOf / process.argv.includes / indexOf / 區域輔助 arg、rateArg、textOf)= 表之旗標(textOf(\'x\') 讀 x 與 x-file); 位置引數只有表所列之工具讀取', () => {

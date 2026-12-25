@@ -1,5 +1,5 @@
-import fs from 'fs'
 import path from 'path'
+import fsReadJson from 'wsemi/src/fsReadJson.mjs'
 
 
 //pkgRootOf(fromDir, name), 自 fromDir 往上找「本套件之 package.json」(其 name 為套件名)所在之夾 ⇒ 套件根之絕對路徑; 找不到回 null
@@ -11,13 +11,11 @@ let PKG_NAME = 'w-trade-adaptivess'
 let pkgRootOf = (fromDir, name = PKG_NAME) => {
     let d = path.resolve(fromDir)
     for (;;) {
-        try {
-            let fp = path.join(d, 'package.json')
-            if (fs.existsSync(fp) && JSON.parse(fs.readFileSync(fp, 'utf8')).name === name) {
-                return d
-            }
+        //無檔、讀不到或非 JSON 者續往上找
+        let r = fsReadJson(path.join(d, 'package.json'))
+        if (!r.error && r.success && r.success.name === name) {
+            return d
         }
-        catch (err) {}
         let up = path.dirname(d)
         if (up === d) {
             return null

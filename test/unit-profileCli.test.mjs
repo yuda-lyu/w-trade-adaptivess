@@ -128,6 +128,14 @@ describe('命令列之策略側寫(規則 R-EV-60):g_build.mjs --profile、g_eva
         //重建側寫 ⇒ 恢復; 其後建帳本(帳本鍵不變)不印 WARN
         assert.equal(run(root, 'build.mjs', ['--profile']).status, 0)
         assert(!/WARN 帳本夾內之策略側寫/.test(run(root, 'build.mjs').stdout))
+        //側寫檔之檔首帶 BOM 者照讀 ⇒ 不誤印 WARN(規則 R-PKG-16)
+        let fpProf = path.join(root, 'ledger', 'eval', PROFILE_FILE)
+        let textProf = fs.readFileSync(fpProf, 'utf8')
+        fs.writeFileSync(fpProf, String.fromCharCode(0xFEFF) + textProf, 'utf8')
+        let rBom = run(root, 'build.mjs')
+        fs.writeFileSync(fpProf, textProf, 'utf8')
+        assert.equal(rBom.status, 0, rBom.out.slice(0, 600))
+        assert(!/WARN 帳本夾內之策略側寫/.test(rBom.stdout), rBom.stdout.slice(-600))
         assert(pfOf(evalPf(root).out))
         //側寫之內容被改(key 未改)⇒ 拒跑
         let fp = path.join(root, 'ledger', 'eval', PROFILE_FILE)

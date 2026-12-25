@@ -1,7 +1,8 @@
 import assert from 'assert/strict'
 import fs from 'fs'
 import path from 'path'
-import { runRounds, resolveRunConfig, acquireRunLock, peekRunLock, appendEvent, readEvents, trailingFailures } from '../src/arsi/runner.mjs'
+import { runRounds, resolveRunConfig, acquireRunLock, peekRunLock, readEvents, trailingFailures } from '../src/arsi/runner.mjs'
+import { appendEvent } from '../src/events.mjs'
 import { createResourceMonitor } from '../src/arsi/resources.mjs'
 import { makeTmp } from './tools/synthLedger.mjs'
 

@@ -712,6 +712,72 @@ module.exports = {
             assert(rd && rd.hookFailed === true && rd.ok === false, JSON.stringify(rd))
         })
 
+        it('狀態檔 arsi_state.json 只寫一半或不是物件 ⇒ 輪末鉤子失敗(hookFailed),檔案逐位未變(不得當成空名單而覆寫);內容為 null ⇒ 同無檔', () => {
+            for (let [name, text, broken] of [['half', '{"pendingReaudit":["n1","n2"', true], ['array', '["n1"]', true], ['null', 'null', false]]) {
+                let dir = mkProject(`state_${name}`, { emptyPlan: false })
+                let fp = path.join(dir, 'rsi', 'arsi_state.json')
+                fs.mkdirSync(path.dirname(fp), { recursive: true })
+                fs.writeFileSync(fp, text, 'utf8')
+                let r = runCli(dir, ['--mode', 'round'])
+                assert.equal(r.status, 0, r.out)
+                let rd = r.events.find((e) => e.event === 'round-done')
+                assert.equal(rd && rd.hookFailed, broken, `${name}: ${r.out}`)
+                assert.equal(r.out.includes('invalid arsi_state.json: must be a readable JSON object'), broken, name)
+                if (broken) {
+                    assert.equal(fs.readFileSync(fp, 'utf8'), text, name)
+                }
+            }
+        })
+
+        it('僅供顯示之檔寫不成(STATUS.json、ARMS_BOARD.md、做夢文件之 Markdown 之位置為資料夾)⇒ 該輪照常結束,日誌各有記錄', () => {
+            let dir = mkProject('showFail', { emptyPlan: true })
+            for (let f of ['STATUS.json', 'ARMS_BOARD.md', 'records/dreams/r001.md']) {
+                fs.mkdirSync(path.join(dir, 'rsi', f), { recursive: true })
+            }
+            let r = runCli(dir, ['--mode', 'round', '--dream-only', '--file', path.join(dir, 'why.txt')])
+            assert.equal(r.status, 0, r.out)
+            assert.deepEqual(r.events.map((e) => e.event), ['run-start', 'round-done', 'run-done'], r.out)
+            assert.deepEqual([r.events[1].ok, r.events[1].hookFailed], [true, false], JSON.stringify(r.events[1]))
+            for (let s of ['STATUS.json 寫入失敗,已略過', 'ARMS_BOARD.md 寫入失敗,已略過', '文件之 Markdown 寫入失敗,已略過: r001.md']) {
+                assert(r.out.includes(s), `${s}\n${r.out}`)
+            }
+            assert(fs.existsSync(path.join(dir, 'rsi', 'records', 'dreams', 'r001.json')), '正本照寫')
+            assert(fs.existsSync(path.join(dir, 'rsi', 'SEARCH_MAP.md')), '其後之搜尋地圖照產')
+        })
+
+        it('補做夢時該輪之 ROUND.json 損毀 ⇒ 日誌記明、不覆寫該檔,補做夢照常完成', () => {
+            let dir = mkProject('badRound', { emptyPlan: true })
+            seedState(dir, (P) => {
+                putExecutedIn(P, ['A01_nt'], 1)
+            })
+            let fp = path.join(dir, 'rsi', 'rounds', 'r001', 'ROUND.json')
+            fs.mkdirSync(path.dirname(fp), { recursive: true })
+            fs.writeFileSync(fp, '{"round":1,', 'utf8')
+            let r = runCli(dir, ['--mode', 'round'])
+            assert.equal(r.status, 0, r.out)
+            let rd = r.events.find((e) => e.event === 'round-done' && e.recovered === true)
+            assert(rd && rd.round === 1 && rd.summary === null, JSON.stringify(r.events))
+            assert(r.out.includes('r001 之 ROUND.json 讀不到或非 JSON,補做夢之結果未併入該檔'), r.out)
+            assert.equal(fs.readFileSync(fp, 'utf8'), '{"round":1,')
+        })
+
+        it('最新一輪之做夢文件存在而讀不成(R-PKG-16 ②)⇒ 不當成未做夢而補做:不派工、不起輪、事件 run-failed、離開碼 1;該檔逐位未變,日誌只記檔名', () => {
+            let dir = mkProject('badDreamDoc', { emptyPlan: true })
+            seedState(dir, (P) => {
+                putExecutedIn(P, ['A01_nt'], 1)
+            })
+            let fp = path.join(dir, 'rsi', 'records', 'dreams', 'r001.json')
+            fs.mkdirSync(path.dirname(fp), { recursive: true })
+            fs.writeFileSync(fp, '{"round":1,"audits":[{"nodeId":"x"', 'utf8')
+            let r = runCli(dir, ['--mode', 'round'])
+            assert.equal(r.status, 1, r.out)
+            assert.deepEqual(r.events.map((e) => e.event), ['run-start', 'run-failed'], r.out)
+            assert(r.events[1].error.includes('can not read dream document'), r.events[1].error)
+            assert.deepEqual([r.calls, roundDirs(dir)], [[], []], '未派工、未起輪')
+            assert.equal(fs.readFileSync(fp, 'utf8'), '{"round":1,"audits":[{"nodeId":"x"')
+            assert(r.out.split('\n').some((l) => l.trim().endsWith('文件讀不到或非 JSON,已停止處理(不覆寫): r001.json')), r.out)
+        })
+
         it('乾跑本身拋錯者不擋計畫判斷:策略檔(rsi/policies/current.mjs)損毀 ⇒ 乾跑與正式之探索皆拋錯,由正式之探索照原樣報錯(事件 run-failed、離開碼 1),不被記為前緣為空、亦不無事件而崩潰', () => {
             let dir = mkProject('dryThrow', { emptyPlan: true })
             //先以 --mode init 建狀態根與策略檔, 再把策略檔改為無 default 匯出

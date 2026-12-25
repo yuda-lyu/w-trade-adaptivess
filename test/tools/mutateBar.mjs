@@ -1132,7 +1132,7 @@ let M = [
     ['FS14', 'src/cfg.mjs', [["    eval: { mode: ['quick', 'full'], period: ['backtest', 'train', 'postfit'] },", "    eval: { mode: ['quick', 'full', 'extra'], period: ['backtest', 'train', 'postfit'] },"]], ['unit-cliStrictFlags']], //列舉之集合與格式說明不一致
     ['FS15', 'src/cfg.mjs', [["    rsi: { noValue: ['file'], dup: [] },", "    rsi: { noValue: [], dup: [] },"]], ['unit-cliStrictFlags', 'unit-dreamOnly']], //--file 無值(只做夢輪次)之固定訊息被通用之訊息取代
     ['FS16', 'src/cfg.mjs', [["    eval: { noValue: ['null', 'member', 'subset'], dup: ['member', 'subset'] },", "    eval: { noValue: ['null', 'member', 'subset'], dup: [] },"]], ['unit-cliStrictFlags', 'unit-memberLedger']], //--member、--subset 之重複之固定訊息被通用之訊息取代
-    ['FS17', 'src/cfg.mjs', [["'frontier', 'annotate', 'dirtype'] },\n}", "'frontier', 'annotate'] },\n}"]], ['unit-cliStrictFlags']], //rsi 之模式少一個(dirtype 被拒)
+    ['FS17', 'src/cfg.mjs', [["'annotate', 'dirtype', 'add'] },\n}", "'annotate', 'add'] },\n}"]], ['unit-cliStrictFlags']], //rsi 之模式少一個(dirtype 被拒)
     ['FS18', 'src/cfg.mjs', [["    backtest: { 'match-sides': ['0', '1'] },", "    backtest: {},"]], ['unit-cliStrictFlags']], //--match-sides 之值不檢
     ['FS20', 'src/cli/build.mjs', [["Number.isSafeInteger(limitArg) && limitArg >= 1)", "Number.isSafeInteger(limitArg) && limitArg >= 0)"]], ['unit-cliStrictFlags']], //--limit 0 收
     ['FS21', 'src/cli/build.mjs', [["typeof limitArg === 'number' && Number.isSafeInteger(limitArg)", "typeof limitArg === 'number' && Number.isFinite(limitArg)"]], ['unit-cliStrictFlags']], //--limit 2.5 收
@@ -1211,7 +1211,7 @@ let M = [
     ['BE14', 'src/eval/evalCore.mjs', [["NumberIsInteger(L.endBar) && L.endBar >= 0 && L.endBar < nBars ?", "NumberIsInteger(L.endBar) && L.endBar < nBars ?"]], ['unit-backtestEnd'], 'equiv'], //endBar 為負數(帳本物件不會帶; 等價)
     //── g_rsi.mjs 之 --dream-only 與 --file 之模式相容; 進入檔自己處理之旗標於讀設定之前(unit-cliStrictFlags) ──
     ['FS30', 'src/cfg.mjs', [["        validate: ['force'],", "        validate: ['force', 'dream-only'],"]], ['unit-cliStrictFlags']], //--dream-only 於他模式(validate)不拒(原由進入檔自己判; 排程第 595 項之接續改由模式表一併判定)
-    ['FS31', 'src/cli/rsi.mjs', [["(md === 'annotate' || md === 'dirtype' || (md === 'round' && hasDream))", "(md === 'annotate' || md === 'dirtype' || md === 'round')"]], ['unit-cliStrictFlags']], //round 不帶 --dream-only 而給 --file 不拒
+    ['FS31', 'src/cli/rsi.mjs', [["(md === 'annotate' || md === 'dirtype' || md === 'add' || (md === 'round' && hasDream))", "(md === 'annotate' || md === 'dirtype' || md === 'add' || md === 'round')"]], ['unit-cliStrictFlags']], //round 不帶 --dream-only 而給 --file 不拒
     ['FS32', 'src/cli/rsi.mjs', [["    if (process.argv.includes('--file') && !(", "    if (false && !("]], ['unit-cliStrictFlags']], //--file 之模式相容不檢
     ['FS33', 'src/cli/rsi.mjs', [["let dreamOnly = null\n", "let dreamOnly = (settingsOrExit(), null)\n"]], ['unit-cliStrictFlags']], //只做夢輪次之 --file 之檢查晚於讀設定
     ['FS34', 'src/cli/eval.mjs', [["let memberArg = argOf('member', null)", "let memberArg = (settingsOrExit(), argOf('member', null))"]], ['unit-cliStrictFlags']], //--member 之檢查晚於讀設定
@@ -1406,7 +1406,7 @@ let M = [
     ['TR22', 'src/arsi/waitEnd.mjs', [["            trace('poll', { events: evs.length, running: !!lk.running, sawLock })", "            trace('poll', { events: evs.length, running: !lk.running, sawLock })"]], ['unit-timerTrace']],
     ['TR23', 'src/tools/waitEvent.mjs', [["process.exit(await waitRunEnd({ fpEvents, fpLock, since, timeoutMs, pollMs }))", "process.exit(await waitRunEnd({ fpEvents, fpLock, since: 0, timeoutMs, pollMs }))"]], ['unit-timerTrace']], //工具接線: since 不傳
     //── 往上找套件根(PK 系列; 排程第 477 項 ②; 優先測試 unit-pkgRoot)──
-    ['PK01', 'src/domain/pkgRoot.mjs', [["JSON.parse(fs.readFileSync(fp, 'utf8')).name === name", "true"]], ['unit-pkgRoot']], //不核對套件名
+    ['PK01', 'src/domain/pkgRoot.mjs', [["r.success.name === name", "true"]], ['unit-pkgRoot']], //不核對套件名
     ['PK02', 'src/domain/pkgRoot.mjs', [["        let up = path.dirname(d)\n        if (up === d) {\n            return null\n        }\n        d = up", "        return null"]], ['unit-pkgRoot']], //不往上找
     ['PK03', 'src/domain/fillKeys.mjs', [["    if (root && fs.existsSync(path.join(root, 'src', 'eval'))) {", "    if (false) {"]], ['unit-pkgRoot']], //SRC 不依套件根
     ['PK04', 'src/domain/fillKeys.mjs', [["let root = pkgRootOf(here, pkgName)", "let root = null"]], ['unit-pkgRoot']],
@@ -1466,7 +1466,7 @@ let M = [
     ['IN50', 'src/tools/waitEvent.mjs', [["Math.max(2, argNumOf('poll-sec', 'timerSec', 20)) * 1000", "Math.max(1, argNumOf('poll-sec', 'timerSec', 20)) * 1000"]], ['unit-cliValues']],
     ['IN51', 'src/tools/quota.mjs', [["let max = argNumOf('max', 'num', preNum.quotaMaxPercent)", "let max = preNum.quotaMaxPercent"]], ['unit-cliValues']],
     ['IN52', 'src/tools/rankCompare.mjs', [["let k = argNumOf('k', 'posInt', 10)", "let k = 10"]], ['unit-cliValues']],
-    ['IN53', 'src/tools/roundDigest.mjs', [["if (argRound !== undefined && !R && !dream && !docs.some((d) => d.round === round)) {", "if (false) {"]], ['unit-cliValues']], //不存在之輪次印空摘要
+    ['IN53', 'src/tools/roundDigest.mjs', [["if (argRound !== undefined && !hasRound) {", "if (false) {"]], ['unit-cliValues']], //不存在之輪次印空摘要
     ['IN54', 'src/tools/roundDigest.mjs', [["let round = argRound !== undefined ? rsiNumOf(argRound, 'posInt') :", "let round = argRound !== undefined ? 1 :"]], ['unit-cliValues']],
     ['IN55', 'src/tools/dreamProfile.mjs', [["if (arg !== undefined && !rounds.includes(round)) {", "if (false) {"]], ['unit-cliValues']],
     ['IN56', 'src/tools/scanCheck.mjs', [["if (only && only.some((p) => !docs.some((d) => String(d.nodeId).startsWith(p)))) {", "if (only && only.every((p) => !docs.some((d) => String(d.nodeId).startsWith(p)))) {"]], ['unit-cliValues']], //只有全部未命中才拒
@@ -1536,12 +1536,12 @@ let M = [
     ['IN117', 'src/arsi/runner.mjs', [["    let o = optOf(opt)\n    let runRound", "    let o = opt || {}\n    let runRound"]], ['unit-inputOpt']],
     ['IN118', 'src/arsi/runner.mjs', [["let cfgO = cfg !== null && typeof cfg === 'object' ? cfg : {}", "let cfgO = cfg"]], ['unit-inputOpt']],
     ['IN119', 'src/arsi/runner.mjs', [["let cliO = cli !== null && typeof cli === 'object' ? cli : {}", "let cliO = cli"]], ['unit-inputOpt']],
-    ['IN120', 'src/arsi/runner.mjs', [["    strReq(fpLock, 'fpLock')\n    let o = optOf(opt)\n    let staleMs = Number.isFinite(o.staleMs) && o.staleMs > 0 ? o.staleMs : 6 * 3600000\n    let isSame = typeof o.isSameProgram === 'function' ? o.isSameProgram : (name) => name === null || /^node/.test(name)\n    let me", "    let o = optOf(opt)\n    let staleMs = Number.isFinite(o.staleMs) && o.staleMs > 0 ? o.staleMs : 6 * 3600000\n    let isSame = typeof o.isSameProgram === 'function' ? o.isSameProgram : (name) => name === null || /^node/.test(name)\n    let me"]], ['unit-inputOpt']], //acquireRunLock 不核對 fpLock
-    ['IN121', 'src/arsi/runner.mjs', [["    strReq(fpLock, 'fpLock')\n    let o = optOf(opt)\n    let staleMs = Number.isFinite(o.staleMs) && o.staleMs > 0 ? o.staleMs : 6 * 3600000\n    let isSame = typeof o.isSameProgram === 'function' ? o.isSameProgram : (name) => name === null || /^node/.test(name)\n    let j = null", "    let o = optOf(opt)\n    let staleMs = Number.isFinite(o.staleMs) && o.staleMs > 0 ? o.staleMs : 6 * 3600000\n    let isSame = typeof o.isSameProgram === 'function' ? o.isSameProgram : (name) => name === null || /^node/.test(name)\n    let j = null"]], ['unit-inputOpt']], //peekRunLock 不核對 fpLock
-    ['IN122', 'src/arsi/runner.mjs', [["    let o = optOf(opt)\n    let staleMs = Number.isFinite(o.staleMs) && o.staleMs > 0 ? o.staleMs : 6 * 3600000\n    let isSame = typeof o.isSameProgram === 'function' ? o.isSameProgram : (name) => name === null || /^node/.test(name)\n    let me", "    let o = opt || {}\n    let staleMs = Number.isFinite(o.staleMs) && o.staleMs > 0 ? o.staleMs : 6 * 3600000\n    let isSame = typeof o.isSameProgram === 'function' ? o.isSameProgram : (name) => name === null || /^node/.test(name)\n    let me"]], ['unit-inputOpt']], //acquireRunLock 之 opt 不核對
-    ['IN123', 'src/arsi/runner.mjs', [["if (typeof fpEvents !== 'string' || fpEvents === '' || !isPlain(obj)) {", "if (typeof fpEvents !== 'string' || fpEvents === '') {"]], ['unit-inputOpt']],
+    ['IN120', 'src/arsi/runner.mjs', [["    strReq(fpLock, 'fpLock')\n    let o = lockOptOf(opt)", "    let o = lockOptOf(opt)"]], ['unit-inputOpt']], //acquireRunLock 不核對 fpLock
+    ['IN121', 'src/arsi/runner.mjs', [["    strReq(fpLock, 'fpLock')\n    let { staleMs, isSame } = lockOptOf(opt)", "    let { staleMs, isSame } = lockOptOf(opt)"]], ['unit-inputOpt']], //peekRunLock 不核對 fpLock
+    ['IN122', 'src/arsi/runner.mjs', [["    let o = optOf(opt)\n    return {\n        staleMs:", "    let o = opt || {}\n    return {\n        staleMs:"]], ['unit-inputOpt']], //取鎖與查鎖之 opt 不核對
+    ['IN123', 'src/events.mjs', [["if (typeof fpEvents !== 'string' || fpEvents === '' || !isPlain(obj)) {", "if (typeof fpEvents !== 'string' || fpEvents === '') {"]], ['unit-inputOpt']],
     //IN124 為等價變異: 無效之 fpEvents(非字串、空字串)於其後 try 內之 `path.dirname` / `fs.appendFileSync` 即拋而被 catch 吞掉 ⇒ 同回 false、同不寫檔; 前置之檢查只是把「不嘗試」寫明(測試之斷言不分辨)
-    ['IN124', 'src/arsi/runner.mjs', [["if (typeof fpEvents !== 'string' || fpEvents === '' || !isPlain(obj)) {", "if (!isPlain(obj)) {"]], ['unit-inputOpt'], 'equiv'],
+    ['IN124', 'src/events.mjs', [["if (typeof fpEvents !== 'string' || fpEvents === '' || !isPlain(obj)) {", "if (!isPlain(obj)) {"]], ['unit-inputOpt'], 'equiv'],
     ['IN125', 'src/arsi/runner.mjs', [["    strReq(fpEvents, 'fpEvents')\n", ""]], ['unit-inputOpt']],
     ['IN126', 'src/arsi/runner.mjs', [["                if (isPlain(e)) {\n                    out.push(e)\n                }", "                out.push(e)"]], ['unit-inputOpt']],
     ['IN127', 'src/arsi/runner.mjs', [["    if (!Array.isArray(events)) {\n        throw new Error('invalid events", "    if (false) {\n        throw new Error('invalid events"]], ['unit-inputOpt']],
@@ -1640,7 +1640,7 @@ let M = [
     ['FQ14', 'src/domain/domain.mjs', [["                //資源閘之等待之前先檢查(停止檔已存在者不必再等閘)\n                if (stopCheck && stopFileExists(st.rsi.root)) {\n                    stopHit = true\n                    break\n                }\n", '']], ['unit-fillStop']], //只於資源閘之等待之後檢查(停止檔已存在者仍等閘)
     ['FQ15', 'src/cli/rsi.mjs', [["而同承): 開始前已有 ⇒ 本次不補算(stopAtStart); 進行中才建立者 ⇒ 已取者做完、輸出之末列寫「因停止檔提前結束」與已完成 / 未完成數\n    stopAtStart()\n", "而同承): 開始前已有 ⇒ 本次不補算(stopAtStart); 進行中才建立者 ⇒ 已取者做完、輸出之末列寫「因停止檔提前結束」與已完成 / 未完成數\n"]], ['unit-fillStop']], //extfill 開始前不檢停止檔
     ['FQ16', 'src/cli/rsi.mjs', [["    for (let l of (r.lines || [])) {\n        console.log(l)\n    }\n", '']], ['unit-fillStop']], //extfill 不印提前結束之摘要句
-    ['FQ17', 'src/domain/domain.mjs', [['本次待算 ${stp.done + stp.rest} 個成品', '本次待算 ${stp.done} 個成品']], ['unit-fillStop']], //摘要句之待算數
+    ['FQ17', 'src/domain/domain.mjs', [['因停止檔提前結束(停止檔 ${stp.file} 存在): 本次待算 ${stp.done + stp.rest} 個成品', '因停止檔提前結束(停止檔 ${stp.file} 存在): 本次待算 ${stp.done} 個成品']], ['unit-fillStop']], //摘要句之待算數
     ['EC08', 'src/tools/armDecide.mjs', [["console.error('提案帳無此筆')", 'console.error(`提案帳無此筆: ${id}`)']], ['unit-inputEcho']], //armDecide 之訊息帶提案 id
     ['EC09', 'src/tools/armInactive.mjs', [["console.error(`所給之臂有 ${bad.length} 個不是節點", "console.error(`${bad.join('、')} 不是節點"]], ['unit-inputEcho']], //armInactive 之訊息帶臂名
     ['FQ05', 'src/domain/domain.mjs', [['stopped: { file: rel(stopFileOf(st.rsi.root)), done: next, rest: tasks.length - next }', 'stopped: { file: rel(stopFileOf(st.rsi.root)), done: tasks.length - next, rest: tasks.length - next }']], ['unit-fillStop']], //已完成數取錯
@@ -1649,7 +1649,7 @@ let M = [
     ['FQ08', 'src/domain/domain.mjs', [['...(stopHit ? { stopped:', '...(false ? { stopped:']], ['unit-fillStop']], //回傳不帶 stopped
     ['FQ09', 'src/arsi/runner.mjs', [["let STOP_FILE = 'STOP'", "let STOP_FILE = 'STOP.txt'"]], ['unit-fillStop']], //停止檔之檔名
     ['FQ10', 'src/cli/rsi.mjs', [["    if (stopFileExists(st.rsi.root)) {\n        console.log(`未執行: 停止檔", "    if (false) {\n        console.log(`未執行: 停止檔"]], ['unit-fillCli']], //命令列之補算開始前不檢停止檔
-    ['FQ11', 'src/cli/rsi.mjs', [["存在;刪除後再補算`)\n        process.exit(3)", "存在;刪除後再補算`)\n        process.exit(1)"]], ['unit-fillCli']], //開始前有停止檔之離開碼不為 3
+    ['FQ11', 'src/cli/rsi.mjs', [["存在;刪除後再補算`)\n        process.exit(3)\n    }\n    //暫停檔", "存在;刪除後再補算`)\n        process.exit(1)\n    }\n    //暫停檔"]], ['unit-fillCli']], //開始前有停止檔之離開碼不為 3
     ['FQ12', 'src/cli/rsi.mjs', [["        if (stopFileExists(st.rsi.root)) {\n            why = ['stop-file'", "        if (false) {\n            why = ['stop-file'"]], ['unit-fillCli']], //輪次起跑前不檢停止檔
     ['NT01', 'src/eval/ledgerBuild.mjs', [['let ntFile = s.numTrade === undefined || s.numTrade === null ?', 'let ntFile = s.numTrade === undefined ?']], ['unit-ledgerNumTrade']], //頂層為 null 者不後備
     ['NT02', 'src/eval/ledgerBuild.mjs', [["(s.summary && typeof s.summary.numTrade === 'number' ? s.summary.numTrade : undefined)", '(s.summary && s.summary.numTrade !== undefined ? s.summary.numTrade : undefined)']], ['unit-ledgerNumTrade']], //後備不核對型別
@@ -1927,7 +1927,7 @@ let M = [
     ['EK01', 'src/arsi/dispatchers.mjs', [["errTextOf(String((err && err.message) || err), secrets, { max: 120 })", "String((err && err.message) || err).slice(0, 120)"]], ['unit-errMaskSites']], //row.note 不遮
     ['EK02', 'src/arsi/dispatchers.mjs', [["errTextOf(String((err && err.message) || err), secrets, { max: 120 })", "errTextOf(String((err && err.message) || err).slice(0, 120), secrets, { max: 120 })"]], ['unit-errMaskSites']], //row.note 先截後遮(跨 120 字元之金鑰被切開)
     ['EK03', 'src/cli/rsi.mjs', [["error: errText(String((err && err.message) || err), { max: 300, firstLine: true }) })", "error: String((err && err.message) || err).split('\\n')[0].slice(0, 300) })"]], ['unit-errMaskSites']], //輪次失敗之事件之 error 不遮
-    ['EK04', 'src/cli/rsi.mjs', [["{ max: 300, firstLine: true }", "{ max: 300 }"]], ['unit-errMaskSites']], //輪次失敗之事件之 error 不只取第一列(多列訊息之第二列入事件)
+    ['EK04', 'src/cli/rsi.mjs', [["ev({ event: 'run-failed', ...(round ? { round } : {}), error: errText(String((err && err.message) || err), { max: 300, firstLine: true })", "ev({ event: 'run-failed', ...(round ? { round } : {}), error: errText(String((err && err.message) || err), { max: 300 })"]], ['unit-errMaskSites']], //輪次失敗之事件之 error 不只取第一列(多列訊息之第二列入事件)
     ['EK05', 'src/cli/rsi.mjs', [["error: errText(String((err && err.stack) || err), { max: 2000 }) })", "error: String((err && err.stack) || err).slice(0, 2000) })"]], ['unit-errMaskSites']], //輪次失敗之狀態檔不遮
     ['EK06', 'src/cli/rsi.mjs', [["輪次失敗: ${errText(String((err && err.stack) || err), { max: Infinity })}", "輪次失敗: ${String((err && err.stack) || err)}"]], ['unit-errMaskSites']], //輪次失敗之日誌不遮
     ['EK07', 'src/cli/rsi.mjs', [["${errText(String((err && err.message) || err), { max: 160 })}", "${String((err && err.message) || err).slice(0, 160)}"]], ['unit-errMaskSites']], //額度查詢失敗之印出不遮
@@ -2000,7 +2000,7 @@ let M = [
     ['MX10', 'src/arsi/dispatchers.mjs', [["        return { ok: false, windows: [] }\n    }\n}", "        throw err\n    }\n}"]], ['unit-dispatchMix']], //讀者拋錯不 fail-open
     ['MX11', 'src/arsi/dispatchers.mjs', [["let lead = head.length && !headGated ? head[0] : cfg", "let lead = head.length ? head[0] : cfg"]], ['unit-dispatchMix']], //失敗時之 agent 記未派出之 mix 條目
     ['MX12', 'src/arsi/arsi.mjs', [["logFile: path.join(wd, `agent_a${attempt}.log`), ...(slotOn ? { slot } : {}) })", "logFile: path.join(wd, `agent_a${attempt}.log`) })"]], ['unit-dispatchMix']], //runNode 不把序號交給派工器
-    ['MX13', 'src/domain/domain.mjs', [["task: taskFor(spec, round, { prepare: true }), ...(slot !== null ? { slot } : {}) })", "task: taskFor(spec, round, { prepare: true }) })"]], ['unit-dispatchMix']], //評估器不傳序號
+    ['MX13', 'src/domain/domain.mjs', [["{ addBrief: protocol.add.brief } : {}) }), ...(slot !== null ? { slot } : {}) })", "{ addBrief: protocol.add.brief } : {}) }) })"]], ['unit-dispatchMix']], //評估器不傳序號
     ['MX14', 'src/domain/domain.mjs', [["let slot = slotFor(nodeId, old.round, true)", "let slot = slotFor(nodeId, old.round)"]], ['unit-dispatchMix']], //重做不沿用所記之序號
     ['MX15', 'src/domain/domain.mjs', [["let i = ids.indexOf(id)", "let i = ids.length - 1 - ids.indexOf(id)"]], ['unit-dispatchMix']], //序號與計畫之次序不對應
     ['MX16', 'src/arsi/dispatchers.mjs', [["return !(role === 'node' && isPlain(rc)", "return !(isPlain(rc)"]], ['unit-dispatchMix']], //cleanCodexRefs 不分角色
@@ -2074,6 +2074,45 @@ let M = [
     ['WX04', 'src/tools/quota.mjs', [['    if (msg === null) {\n        throw err\n    }\n    console.log(`ERROR ${msg}`)\n    process.exit(2)', '    throw err']], ['unit-dispatchWdaPure']], //quota 工具不接版本不足
     ['WX05', 'src/tools/quota.mjs', [['    process.exit(2)\n}\nfor (let r of q.rows)', '    process.exit(1)\n}\nfor (let r of q.rows)']], ['unit-dispatchWdaPure']], //quota 工具之離開碼不為 2
     ['WX06', 'src/tools/smokeDispatch.mjs', [['    console.log(`ERROR ${msg}`)\n    process.exit(2)\n}\nlet dir', '    console.log(`ERROR ${msg}`)\n    process.exit(1)\n}\nlet dir']], ['unit-dispatchWdaPure']], //smokeDispatch 之離開碼不為 2
+    //── 執行鎖之協定(LK 系列; R-RUN-20)──
+    ['LK01', 'src/arsi/runner.mjs', [["for (let x of [...below, { fp: fpLock, text }]) {", "for (let x of [{ fp: fpLock, text }]) {"]], ['unit-runLock']], //建成第 k 層後不核對其下各層
+    ['LK02', 'src/arsi/runner.mjs', [["for (let x of [...below, { fp: fpLock, text }]) {", "for (let x of [...below.slice(-1), { fp: fpLock, text }]) {"]], ['unit-runLock']], //只核對前一層
+    ['LK03', 'src/arsi/runner.mjs', [["            dropOwn(fpGuard, rec.token)\n            return r.state === 'busy'", "            rmLeft(fpLock)\n            return r.state === 'busy'"]], ['unit-runLock']], //核對不符時移除全部保護檔(含他人者)
+    ['LK04', 'src/arsi/runner.mjs', [["        dropOwn(fpGuard, rec.token)\n        return 'busy'", "        rmLeft(fpLock)\n        return 'busy'"]], ['unit-runLock']], //寫不成時移除全部保護檔
+    ['LK05', 'src/arsi/runner.mjs', [["JSON.stringify({ released: token })", "'{\"released\":true}'"]], ['unit-runLock']], //就地釋放之內容不帶記號
+    ['LK06', 'src/arsi/runner.mjs', [["(TAKING.has(j.token) || (j.pid !== me && isPidAlive(j.pid)))", "isPidAlive(j.pid)"]], ['unit-runLock']], //保護檔記本方 pid 者一律視為仍在
+    ['LK07', 'src/arsi/runner.mjs', [["if (!s.own && !s.isBusy) {", "if (!s.own) {"]], ['unit-runLock']], //釋放時一時讀不到即放棄
+    ['LK08', 'src/arsi/runner.mjs', [["if (!(mode & 0o200)) {", "if (false) {"]], ['unit-runLock']], //唯讀之殘留鎖不解除唯讀
+    ['LK09', 'src/arsi/runner.mjs', [["Date.now() - fs.statSync(path.join(fd, f)).mtimeMs > LOCK_TMP_MS", "true"]], ['unit-runLock']], //清除他方正在使用之暫存檔
+    ['LK10', 'src/arsi/runner.mjs', [["for (let x of [...below, { fp: fpLock, text }]) {", "for (let x of [...below.slice(0, 1), { fp: fpLock, text }]) {"]], ['unit-runLock']], //只核對第 1 層
+    ['LK11', 'src/arsi/runner.mjs', [["            dropOwn(fpGuard, rec.token)\n            return r.state === 'busy'", "            rmQuiet(fpGuard)\n            return r.state === 'busy'"]], ['unit-runLock']], //核對不符時自己之保護檔只刪一次
+    ['LK12', 'src/arsi/runner.mjs', [["        dropOwn(fpGuard, rec.token)\n        return 'busy'", "        rmQuiet(fpGuard)\n        return 'busy'"]], ['unit-runLock']], //寫不成時自己之保護檔只刪一次
+    ['LK13', 'src/arsi/runner.mjs', [["            fs.writeFileSync(fp, JSON.stringify({ released: token }))", "            void 0"]], ['unit-runLock']], //刪不掉者不就地改寫
+    ['LK14', 'src/arsi/runner.mjs', [["        TAKING.delete(rec.token)", "        void 0"]], ['unit-runLock']], //接手結束後記號不自集合移除
+    //── 檔案之讀寫(DF 系列; R-PKG-16)──
+    ['DF01', 'src/cli/eval.mjs', [["        appendFileSync(fp, `\\n${row}\\n`)\n", "        void 0\n"]], ['unit-fileIO']], //評估紀錄附寫失敗即不記
+    ['DF02', 'src/arsi/records.mjs', [["        if (!strict) {\n            return readJson(fp)", "        if (true) {\n            return readJson(fp)"]], ['unit-arsi', 'unit-frontierTransient']], //文件讀不成當成沒有
+    ['DF03', 'src/arsi/records.mjs', [["throw Object.assign(new Error(msg), { transient: true })", "throw new Error(msg)"]], ['unit-frontierTransient']], //讀不成計入重試次數
+    ['DF04', 'src/arsi/arsi.mjs', [["let prev = records.getNodeDoc(nodeId, { strict: true })", "let prev = records.getNodeDoc(nodeId)"]], ['unit-arsi']], //重做遇壞節點文件當成首次
+    ['DF09', 'src/arsi/arsi.mjs', [["            if (isLeft) {\n                nOld++", "            if (!isLeft) {\n                nOld = 0\n            }\n            if (isLeft) {\n                nOld++"]], ['unit-arsi']], //無節點文件而工作夾無交付者一律當成第 1 次
+    ['DF10', 'src/arsi/arsi.mjs', [["        if (isLeft) {\n            let fdOld", "        if (nOld) {\n            let fdOld"]], ['unit-arsi']], //無交付可封存者仍移入最大號之存查夾
+    ['DF11', 'src/domain/domain.mjs', [["let d = records.getNodeDoc(nodeId, { strict: true })\n        if (d && d.harness) {\n            let lineOf", "let d = records.getNodeDoc(nodeId)\n        if (d && d.harness) {\n            let lineOf"]], ['unit-fillRun']], //併入擴充診斷時文件讀不成而只更新樹
+    ['DF12', 'src/cli/eval.mjs', [["appendRow(evalsLog.fp, safeJson(", "appendRow(path.join(path.dirname(evalsLog.fp), '.evals.log'), safeJson("]], ['unit-fileIO']], //評估紀錄之路徑於載入模組之後才組
+    ['DF13', 'src/cli/eval.mjs', [["    try {\n        appendRow(evalsLog.fp,", "    try {\n        if (path.relative(st.records.workDir, evalsLog.fp).startsWith('..')) {\n            return\n        }\n        appendRow(evalsLog.fp,"]], ['unit-fileIO']], //是否要記於載入模組之後才判
+    ['DF14', 'src/cli/eval.mjs', [["at: toISOString(new DateCtor())", "at: new Date().toISOString()"]], ['unit-fileIO']], //時刻取模組改寫後之方法
+    ['DF15', 'src/arsi/records.mjs', [["let readJson = (fp) => readDocOrNull(fp, (name) => {", "let readJson = (fp) => ((f, onBad) => {\n        let r = readJsonState(f)\n        if (r.state === 'broken') {\n            onBad(path.basename(f))\n        }\n        return r.state === 'ok' ? r.value : null\n    })(fp, (name) => {"]], ['unit-fileIO']], //內容不是物件之文件照回
+    ['DF16', 'src/tools/formSet.mjs', [["`ERROR 已記入樹${doc ? '與節點文件' : ',節點文件未同步(無此文件或讀不成)'},", "`ERROR 已記入樹與節點文件,"]], ['unit-fileIO']], //看板寫不成之訊息恆稱已記入節點文件
+    ['DF17', 'src/tools/armInactive.mjs', [["節點文件${doc ? '已同步' : '未同步(無此文件或讀不成)'};", "節點文件已同步;"]], ['unit-fileIO']], //成功之訊息恆稱已同步
+    ['DF18', 'src/tools/exposure.mjs', [["節點文件${doc ? '已同步' : '未同步(無此文件或讀不成)'};", "節點文件已同步;"]], ['unit-exposure']], //同上(放行之工具)
+    ['DF19', 'src/domain/domain.mjs', [["(unread.length ? `;來源方向未更新", "(false ? `;來源方向未更新"]], ['unit-frontierOps']], //改掛時做夢文件讀不成而稱無來源方向
+    ['DF20', 'src/arsi/arsi.mjs', [["            if (isDiff) {\n                nOld++\n", "            if (isDiff) {\n"]], ['unit-arsi']], //節點文件未記之交付仍移入既有之存查夾
+    ['DF21', 'src/arsi/arsi.mjs', [["            nOld = Math.max(nOld, nMax)\n", ""]], ['unit-arsi']], //該號之存查夾已存在而不取最大號
+    ['DF22', 'src/arsi/arsi.mjs', [["`attempt${nMax || prev.attempt || 1}`", "`attempt${prev.attempt || 1}`"]], ['unit-arsi']], //中斷後自節點文件所記之舊交付補回起點
+    ['DF23', 'src/cli/eval.mjs', [["at: toISOString(new DateCtor())", "at: toISOString(new Date())"]], ['unit-fileIO']], //時刻之建構子取模組改寫後者
+    ['DF05', 'src/arsi/records.mjs', [["writeTextReq(paths.nodeJson(d.nodeId), JSON.stringify(d, null, 1), 'can not write node document')\n        putMd(paths.nodeMd(d.nodeId), renderNodeMd(d))", "putMd(paths.nodeMd(d.nodeId), renderNodeMd(d))\n        writeTextReq(paths.nodeJson(d.nodeId), JSON.stringify(d, null, 1), 'can not write node document')"]], ['unit-fileIO']], //先寫 Markdown 再寫正本
+    ['DF06', 'src/tools/nodeAudit.mjs', [["nBadRows += ev.nBad", "nBadRows = ev.nBad"]], ['unit-fileIO']], //略過之列數只取最後一個節點
+    ['DF07', 'src/arsi/files.mjs', [["    if (r.state !== 'missing') {\n        onBroken(path.basename(fp))\n    }\n", ""]], ['unit-fileIO']], //讀不成之文件靜默少列
+    ['DF08', 'src/cli/rsi.mjs', [["重產')\n        process.exitCode = 1\n", "重產')\n"]], ['unit-fillCli']], //validate / reverify 之看板寫不成仍離開碼 0
 ]
 
 let args = process.argv.slice(2)

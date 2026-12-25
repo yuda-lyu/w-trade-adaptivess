@@ -1,5 +1,6 @@
 import iseint from 'wsemi/src/iseint.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import { recentDiagOf } from './diagRead.mjs'
 import { evalRunNumOf } from '../eval/cfgNum.mjs'
 
@@ -28,7 +29,7 @@ let MEMBER_SALTS = Object.freeze([0x5bd1e995, 0x2545f491, 0x9e3779b9])
  */
 let MEMBER_DEFAULT = Object.freeze({ salts: MEMBER_SALTS, minLadder: 1, minRetention: 0.5, maxNegHalves: 0 })
 
-let isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+let isObj = isPlainObj
 let fin = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 //設定之數值(跨套件規格〈輸入參數之檢測機制〉K1、K4、K7; 設定檔來自 JSON、環境變數或網頁表單, 數字類一律收數字字串): 通過者轉為數值, 其後只用轉換值
 //  整數鍵 intOf 依 wsemi iseint(安全整數之數字或其數字字串)、實數鍵 numOf 依 wsemi isenum(十進位寫法之有限數之數字或其數字字串; 去頭尾空白後 Number);

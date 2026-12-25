@@ -1,8 +1,12 @@
 import fs from 'fs'
 import path from 'path'
+import crypto from 'crypto'
 import { spawnSync } from 'child_process'
+import delay from 'wsemi/src/delay.mjs'
+import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
+import isPidAlive from 'wsemi/src/isPidAlive.mjs'
 import { rsiNumOf } from './rsiNums.mjs'
-import { isPlain, optOf, fnReq, fnOpt, strReq, numReq } from './inputs.mjs'
+import { isPlain, optOf, fnReq, fnOpt, strReq, numReq, numOrDef } from './inputs.mjs'
 
 
 //多輪執行之通用驅動(不含領域用語): 一次執行(run)連跑數輪, 每輪後回報並依條件決定是否續跑
@@ -14,8 +18,8 @@ import { isPlain, optOf, fnReq, fnOpt, strReq, numReq } from './inputs.mjs'
 //    shouldStop({ index, done })  每輪開始前詢問; 回非空字串 ⇒ 不再起新輪(例: 停止檔存在、額度不足、資源持續超限)
 //    onRoundDone(result, { index, rounds })  每輪結束後之回調(回報、寫摘要)
 //  無人值守(由排程器定時觸發同一道起跑指令)所需之三件事 —— 皆以檔案為介面, 不依賴任何常駐服務:
-//    acquireRunLock(fpLock, opt)   單一執行之鎖: 同一狀態根同時只允許一次執行; 上一次尚未結束時, 本次即不啟動
-//    appendEvent(fpEvents, obj) / readEvents(fpEvents)   事件檔(每列一個 JSON; 只增): 起跑、每輪結束、整次執行結束、未啟動(及其原因)
+//    acquireRunLock(fpLock, opt)   單一執行之鎖: 同一狀態根同時只允許一次執行; 上一次尚未結束時, 本次即不啟動(鎖檔之協定見規則 R-RUN-20)
+//    readEvents(fpEvents)   讀事件檔(每列一個 JSON; 只增): 起跑、每輪結束、整次執行結束、未啟動(及其原因); 附寫一列者為 ../events.mjs 之 appendEvent(須用引擎之協定件, 本層不得匯入引擎)
 //      監看端(人、代理、其他程式)只須等待此檔出現新的結束類事件, 不必同時看狀態檔與行程
 //    trailingFailures(events)      事件檔末尾連續失敗之輪數(起跑前自檢用: 連續失敗達上限即不再自動起跑, 等人處理)
 //posInt: 正整數(數字或其數字字串, 轉為數值後使用; 排程第 595 項, K4、K7: 原 Number.isInteger 使 '4' 被當成未給); 無效回 null(用預設)
@@ -136,22 +140,16 @@ let runRounds = async (opt) => {
     return { done, stopped: null }
 }
 
-//pidAlive, 行程是否仍在(訊號 0 只探測、不送訊號); EPERM = 存在但無權限
-let pidAlive = (pid) => {
-    try {
-        process.kill(pid, 0)
-        return true
-    }
-    catch (err) {
-        return !!(err && err.code === 'EPERM')
-    }
-}
-
-//procNameOf, 行程之映像名(小寫); 查不到回 null。用於辨認「鎖檔之 pid 已被別的程式重用」(機器重開後常見)
+//procNameOf, 行程之映像名(小寫); 查不到、逾時或起不來回 null。用於辨認「鎖檔之 pid 已被別的程式重用」(機器重開後常見)
+//  tasklist 平時約 200 毫秒; 系統管理服務停滯時可能不返回 ⇒ 設時限 10 秒(null 於預設之 isSameProgram 視為仍持有, 不誤接手)
+let PROC_NAME_TIMEOUT_MS = 10000
 let procNameOf = (pid) => {
     try {
         if (process.platform === 'win32') {
-            let r = spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { windowsHide: true, encoding: 'utf8' })
+            let r = spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { windowsHide: true, encoding: 'utf8', timeout: PROC_NAME_TIMEOUT_MS })
+            if (r.error) {
+                return null
+            }
             let m = /^"([^"]+)"/m.exec(String(r.stdout || ''))
             return m ? m[1].toLowerCase() : null
         }
@@ -162,25 +160,306 @@ let procNameOf = (pid) => {
     }
 }
 
-//acquireRunLock, 以「獨占建立」寫鎖檔 { pid, startedAt, beatAt }
-//  opt: { staleMs(鎖之心跳逾此時間視為疑似卡住; 預設 6 小時), isSameProgram(name)(判斷鎖檔之 pid 是否仍為本程式; 預設映像名以 node 開頭), pid(測試用) }
-//  回傳:
-//    { ok: true, release(), beat() }           取得; release 只刪自己的鎖; beat 更新心跳(每輪開始與結束時呼叫)
-//    { ok: false, why: 'running', pid, startedAt, beatAt }   另一個執行仍在進行
-//    { ok: false, why: 'stale', pid, startedAt, beatAt }     鎖之行程仍在而心跳已逾時(疑似卡住)—— 不接手, 等人處理
-//  鎖檔之行程已不在、或其 pid 已被別的程式重用 ⇒ 視為殘留, 刪除後接手
+//── 執行鎖(規則 R-RUN-20) ──
+//  鎖檔內容 { pid, token, startedAt, beatAt }; token 為取得者之隨機記號, 更新與釋放皆先核對(pid 會重用, 同一行程亦可能再取一次, 不能只憑 pid)
+//  鎖檔名一出現即為完整內容(先寫同夾暫存檔再硬連結), 其後之改寫一律先寫暫存檔再改名 ⇒ 他行程不會讀到空檔或半份
+//  接手殘留之鎖以保護檔 <鎖檔>.takeover.<殘留原文之雜湊> 互斥: 檔名綁定所判定之那一份內容 ⇒ 各方對同一份殘留只有一方能取代; 鎖檔換新後舊保護檔自然失效
+//  以上須各份原文互不相同(鎖檔、保護檔、就地釋放之內容皆帶取得者之記號): 同一份原文再次出現者, 先前之判定會誤為仍有效
+let LOCK_WAIT_MS = 50 //各重試之間隔
+let LOCK_RETRIES = 3 //讀取(或建立)遇占用之重試次數
+let LOCK_EMPTY_MS = 5000 //空檔之寬限: 不支援硬連結之檔案系統上, 建立者可能剛開檔而未寫入
+let LOCK_HOLD_MS = 1000 //等待他方之保護檔、重試刪除自己之鎖檔或保護檔之上限
+let LOCK_ROUNDS = 20 //取鎖之整體重試上限(每次重試皆因鎖檔或保護檔已被他方換掉或移除)
+let LOCK_TMP_MS = 3600000 //暫存檔殘留之判定: 修改時刻逾此者視為其行程已中止(寫暫存檔至就位平時只隔數毫秒); 若仍在使用(機器休眠後恢復), 其就位只會失敗或改走獨占建立, 不影響互斥
+
+//HELD, 本行程仍持有之鎖之記號: 同一行程第二次取同一把鎖須得 running; 鎖檔所記為本行程之 pid 而記號不在其中者, 為前一個同 pid 之行程所留
+let HELD = new Set()
+
+//TAKING, 本行程此刻正在進行之接手者之記號: 保護檔所記為本行程之 pid 而記號不在其中者, 為前一個同 pid 之行程中止所留
+let TAKING = new Set()
+
+let waitSync = (ms) => delay(ms, { useSync: true })
+
+let hash16 = (text) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 16)
+
+//lockOptOf, 取鎖與查鎖共用之選項(K3: 無效者用預設; K7: 數字類收數字字串)
+let lockOptOf = (opt) => {
+    let o = optOf(opt)
+    return {
+        staleMs: numOrDef(o.staleMs, 'posNum', 21600000),
+        isSame: typeof o.isSameProgram === 'function' ? o.isSameProgram : (name) => name === null || /^node/.test(name),
+        me: numOrDef(o.pid, 'posInt', process.pid),
+    }
+}
+
+//readLockText, 讀鎖檔或保護檔之原文: { state: 'missing' } 無檔; { state: 'text', text } 讀得(含已逾寬限之空檔); { state: 'busy' } 檔在而讀不到(重試後), 或為寬限內之空檔(建立者可能尚未寫入)
+//  修改時刻在將來者亦算寬限內(時鐘調整; 寧可等人處理, 不誤刪他方之鎖)
+let readLockText = (fp) => {
+    for (let i = 0; ; i++) {
+        try {
+            let text = fs.readFileSync(fp, 'utf8')
+            return text === '' && Date.now() - fs.statSync(fp).mtimeMs < LOCK_EMPTY_MS ? { state: 'busy' } : { state: 'text', text }
+        }
+        catch (err) {
+            if (err && err.code === 'ENOENT') {
+                return { state: 'missing' }
+            }
+            if (i >= LOCK_RETRIES) {
+                return { state: 'busy' }
+            }
+        }
+        waitSync(LOCK_WAIT_MS)
+    }
+}
+
+//parseLock, 鎖檔或保護檔之原文 → 其紀錄; 不可解析、非一般物件或無整數 pid 者回 null(= 無持有者)
+let parseLock = (text) => {
+    try {
+        let j = JSON.parse(text)
+        return isPlain(j) && Number.isInteger(j.pid) ? j : null
+    }
+    catch (err) {
+        return null
+    }
+}
+
+let rmQuiet = (fp) => {
+    try {
+        fs.rmSync(fp, { force: true })
+    }
+    catch (err) {}
+}
+
+//lookOwn, 重讀鎖檔或保護檔並核對記號: { own } 仍為自己所寫者(其紀錄); { own: null, isBusy } 讀不到(isBusy 為真), 或已移除、已換成他方所寫者
+let lookOwn = (fp, token) => {
+    let r = readLockText(fp)
+    let j = r.state === 'text' ? parseLock(r.text) : null
+    return { own: j && j.token === token ? j : null, isBusy: r.state === 'busy' }
+}
+
+//dropOwn, 移除自己之鎖檔(釋放)或保護檔(放棄接手); 先核對記號, 不是自己所寫者不動; 不拋錯
+//  讀不到(他程式獨占開著)或刪不掉(他程式以不允許刪除之方式開著)者依經過時間重試; 單次失敗本身即可能耗時約 100 毫秒, 故不以次數計
+//  讀得而仍刪不掉 ⇒ 就地改寫為無持有者之內容(此時刪除與改名不成而寫入可成), 他程式關閉該檔後他行程即可接手; 只留原內容者, 他行程會被擋到本行程結束
+//  內容帶記號: 固定之字串會使同一份原文再次出現, 他方對前一份所作之判定即誤為仍有效
+let dropOwn = (fp, token) => {
+    let s = null
+    for (let t0 = performance.now(); performance.now() - t0 < LOCK_HOLD_MS;) {
+        s = lookOwn(fp, token)
+        if (!s.own && !s.isBusy) {
+            return
+        }
+        if (s.own) {
+            try {
+                fs.rmSync(fp, { force: true })
+                return
+            }
+            catch (err) {}
+        }
+        waitSync(LOCK_WAIT_MS)
+    }
+    if (s && s.own) {
+        try {
+            fs.writeFileSync(fp, JSON.stringify({ released: token }))
+        }
+        catch (err) {}
+    }
+}
+
+//putNew, 以完整內容建立 fp: 成功回 true, 已存在回 false; 其他錯誤於占用類重試後拋原錯誤。暫存檔一律移除(未取得者不在日誌夾留檔)
+//  不能硬連結者(檔案系統不支援)退為獨占建立; Windows 上同名檔正在刪除時兩者皆得占用類錯誤 ⇒ 短重試
+let putNew = (fp, text) => {
+    let fpTmp = `${fp}.${crypto.randomUUID()}.tmp`
+    try {
+        fs.writeFileSync(fpTmp, text, { flag: 'wx' })
+        for (let i = 0; ; i++) {
+            try {
+                fs.linkSync(fpTmp, fp)
+                return true
+            }
+            catch (err) {
+                if (err && err.code === 'EEXIST') {
+                    return false
+                }
+            }
+            try {
+                fs.writeFileSync(fp, text, { flag: 'wx' })
+                return true
+            }
+            catch (err) {
+                if (err && err.code === 'EEXIST') {
+                    return false
+                }
+                if (i >= LOCK_RETRIES || !(err && ['EPERM', 'EACCES', 'EBUSY'].includes(err.code))) {
+                    throw err
+                }
+            }
+            waitSync(LOCK_WAIT_MS)
+        }
+    }
+    finally {
+        rmQuiet(fpTmp)
+    }
+}
+
+//rmLeft, 接手成功後清除本鎖之殘留; 檔名去掉 <鎖檔名>. 後須整段符合下列之一(只比對開頭會誤刪他檔)
+//  保護檔 takeover.<16 位十六進位>: 其鍵綁定舊內容, 鎖檔換新後皆已失效 ⇒ 一律移除
+//  暫存檔(建立鎖檔與保護檔者〔putNew〕、改寫鎖檔者〔wsemi fsWriteTextAtomic: <pid>-<時刻>-<隨機碼>〕): 他方可能正在使用 ⇒ 只移除修改時刻逾 1 小時者
+let RE_GUARD = /^takeover\.[0-9a-f]{16}$/
+let RE_TMP = /^((takeover\.[0-9a-f]{16}\.)?[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d+-[0-9a-z]{8,9}-[0-9a-z]{0,4})\.tmp$/
+let rmLeft = (fpLock) => {
+    let fd = path.dirname(fpLock)
+    let head = `${path.basename(fpLock)}.`
+    let names = []
+    try {
+        names = fs.readdirSync(fd).filter((f) => f.startsWith(head))
+    }
+    catch (err) {}
+    for (let f of names) {
+        let tail = f.slice(head.length)
+        try {
+            if (RE_GUARD.test(tail) || (RE_TMP.test(tail) && Date.now() - fs.statSync(path.join(fd, f)).mtimeMs > LOCK_TMP_MS)) {
+                rmQuiet(path.join(fd, f))
+            }
+        }
+        catch (err) {}
+    }
+}
+
+//writeOver, 蓋上鎖檔, 回是否成功。唯讀屬性之檔於 Windows 上不能被取代 ⇒ 解除後再試一次(只在失敗而確為唯讀時; 占用所致之失敗已於寫入時重試, 不再重來)
+let writeOver = (fpLock, text) => {
+    let r = fsWriteTextAtomic(fpLock, text, { retries: 10 })
+    if (r.error && ['EPERM', 'EACCES'].includes(r.error.code)) {
+        try {
+            let mode = fs.statSync(fpLock).mode
+            if (!(mode & 0o200)) {
+                fs.chmodSync(fpLock, mode | 0o200)
+                r = fsWriteTextAtomic(fpLock, text, { retries: 10 })
+            }
+        }
+        catch (err) {}
+    }
+    return !r.error
+}
+
+//replaceLock, 已建成保護檔者取代殘留之鎖: 由第 1 層起逐一重讀其下各層(below: 各層之 { fp, text }), 最後重讀鎖檔, 皆逐字仍為所判定之原文才蓋上(不先刪, 鎖檔名不出現空窗)
+//  其下各層須全部核對: 保護檔之持有者寫不進鎖檔時會自行移除其保護檔再結束, 讀得其原文之後才判定其已死者, 該層可能已空出而由第三方重建; 只核對前一層, 會漏掉前一層之死者建成時尚未核對更下一層者
+//  核對通過後即不再變動: 已死者不會再移除或改寫自己之保護檔, 除取得者外無人移除他人之保護檔, 而取得者移除之前鎖檔已換成其內容(故鎖檔最後讀)
+//  放棄者之保護檔須移除或改寫為無持有者之內容(dropOwn): 留著原內容者, 本行程仍在執行之期間他行程恆得 running
+//  回 'taken' 取得; 'busy' 讀不到或寫不進(視為占用); 'changed' 已非該原文或已不在(他方已處理)
+let replaceLock = (fpLock, text, below, fpGuard, rec) => {
+    for (let x of [...below, { fp: fpLock, text }]) {
+        let r = readLockText(x.fp)
+        if (r.state !== 'text' || r.text !== x.text) {
+            dropOwn(fpGuard, rec.token)
+            return r.state === 'busy' ? 'busy' : 'changed'
+        }
+    }
+    if (!writeOver(fpLock, JSON.stringify(rec))) {
+        dropOwn(fpGuard, rec.token)
+        return 'busy'
+    }
+    rmLeft(fpLock)
+    return 'taken'
+}
+
+//waitGuard, 他方之保護檔已在時之等待: 回 { dead: 原文 } 持有者已不在(由下一層接手); { out: 'changed' } 鎖檔已非所判定之原文或保護檔已移除; { out: 'busy' } 持有者仍在
+//  所記為本方之 pid 者只看記號(同鎖檔之規則): 不屬本行程此刻正在進行之接手者, 即為前一個同 pid 之行程所留
+//  映像名只於逾時後查一次(查詢約 200 毫秒; 且此時本方未持有任何保護檔)
+let waitGuard = (fpLock, text, fpGuard, { isSame, me }) => {
+    for (let t0 = performance.now(); ;) {
+        let g = readLockText(fpGuard)
+        if (g.state === 'missing') {
+            return { out: 'changed' }
+        }
+        let j = g.state === 'text' ? parseLock(g.text) : null
+        if (g.state === 'text' && !(j && (TAKING.has(j.token) || (j.pid !== me && isPidAlive(j.pid))))) {
+            return { dead: g.text }
+        }
+        let r = readLockText(fpLock)
+        if (r.state === 'missing' || (r.state === 'text' && r.text !== text)) {
+            return { out: 'changed' }
+        }
+        if (performance.now() - t0 >= LOCK_HOLD_MS) {
+            return j && !isSame(procNameOf(j.pid)) ? { dead: g.text } : { out: 'busy' }
+        }
+        waitSync(LOCK_WAIT_MS)
+    }
+}
+
+//takeOver, 接手殘留之鎖(text 為判定時讀得之原文); 回值同 replaceLock
+//  持有保護檔者亦可能中止: 其保護檔不得刪除或改名(兩方同時清除時會清到對方剛建者), 改以其原文之雜湊為鍵再建一層 ⇒ 每一層同樣只有一方能建成
+//  保護檔無持有者紀錄時(不能硬連結處寫到一半, 或放棄者就地改寫), 其原文不足以區別各層 ⇒ 以前一層之鍵再取雜湊
+let takeOver = (fpLock, text, rec, o) => {
+    let guard = JSON.stringify({ pid: rec.pid, token: rec.token })
+    let below = []
+    TAKING.add(rec.token)
+    try {
+        for (let key = hash16(text); ;) {
+            let fpGuard = `${fpLock}.takeover.${key}`
+            if (putNew(fpGuard, guard)) {
+                return replaceLock(fpLock, text, below, fpGuard, rec)
+            }
+            let w = waitGuard(fpLock, text, fpGuard, o)
+            if (w.out) {
+                return w.out
+            }
+            below.push({ fp: fpGuard, text: w.dead })
+            key = hash16(parseLock(w.dead) ? w.dead : key)
+        }
+    }
+    finally {
+        TAKING.delete(rec.token)
+    }
+}
+
+//holderOf, 由鎖檔之原文判定持有者: 仍持有 ⇒ 未取得之結果; 殘留(行程已不在、pid 已被別的程式重用、內容損壞、逾寬限之空檔、前一個同 pid 之行程所留)⇒ null
+let holderOf = (text, { staleMs, isSame, me }) => {
+    let j = parseLock(text)
+    if (!j) {
+        return null
+    }
+    let isHeld = HELD.has(j.token)
+    if (!isHeld && (j.pid === me || !isPidAlive(j.pid) || !isSame(procNameOf(j.pid)))) {
+        return null
+    }
+    let beat = Date.parse(j.beatAt || j.startedAt || '')
+    let why = !isHeld && Number.isFinite(beat) && Date.now() - beat > staleMs ? 'stale' : 'running'
+    return { ok: false, why, pid: j.pid, startedAt: j.startedAt || null, beatAt: j.beatAt || null }
+}
+
+//heldLock, 取得後之 { ok, release, beat }: 兩者皆先重讀並核對記號, 不符(已被移除或換成他方之鎖)即不動檔
+let heldLock = (fpLock, token) => {
+    HELD.add(token)
+    return {
+        ok: true,
+        release: () => {
+            HELD.delete(token)
+            dropOwn(fpLock, token)
+        },
+        beat: () => {
+            let { own } = lookOwn(fpLock, token)
+            if (own) {
+                fsWriteTextAtomic(fpLock, JSON.stringify({ ...own, beatAt: new Date().toISOString() }))
+            }
+        },
+    }
+}
+
 /**
- * 取得單一執行之鎖(以獨占建立鎖檔,同一狀態根同時只允許一次執行)
+ * 取得單一執行之鎖(同一狀態根同時只允許一次執行)
  *
- * 鎖檔之行程已不在或其 pid 已被別的程式重用時視為殘留,刪除後接手;其餘情形見回傳說明。
- * fpLock 非非空字串、opt 非一般物件(null、undefined 視為未給)⇒ 同步拋 invalid fpLock / opt: must be …(固定訊息;先於任何副作用)。
+ * 鎖檔內容為 { pid, token, startedAt, beatAt },token 為取得者之隨機記號:更新與釋放皆先核對記號,只動自己之鎖。同一行程於持有期間再取同一把鎖者得 running。
+ * 鎖檔之行程已不在、其 pid 已被別的程式重用、或內容損壞時視為殘留而接手(唯讀者解除唯讀);鎖檔所記為本方 pid 而記號不屬本行程者亦同。接手以同夾之保護檔 <鎖檔>.takeover.<雜湊> 互斥,同時接手者只有一方取得;完成後移除保護檔與同一鎖檔逾 1 小時之暫存檔。
+ * 空檔於 5 秒內視為建立中(running),逾時才視為殘留;鎖檔存在而讀不到或寫不進者(重試後)亦為 running,pid 等為 null。
+ * 釋放時之鎖檔、放棄接手時自己之保護檔,被他程式開著而讀不到或刪不掉者重試至多 1 秒;仍刪不掉則就地改寫為無持有者之內容,他程式關閉該檔後他行程即可接手,不必等本行程結束。
+ * fpLock 非非空字串、opt 非一般物件(null、undefined 視為未給)⇒ 同步拋 invalid fpLock / opt: must be …(固定訊息;先於任何副作用);鎖檔夾無法建立或寫入者拋原錯誤。
  *
- * @param {String} fpLock 輸入鎖檔路徑
+ * @param {String} fpLock 輸入鎖檔路徑,資料夾不存在時自動建立
  * @param {Object} [opt={}] 輸入設定物件,預設{}
- * @param {Number} [opt.staleMs=21600000] 輸入心跳逾此毫秒視為疑似卡住,預設21600000(6 小時)
+ * @param {Number|String} [opt.staleMs=21600000] 輸入心跳逾此毫秒視為疑似卡住,正數或其數字字串,無效者用預設,預設21600000(6 小時)
  * @param {Function} [opt.isSameProgram] 輸入判斷鎖檔 pid 是否仍為本程式之函數,形式 (name) → Boolean,預設為映像名為null或以 node 開頭
- * @param {Number} [opt.pid] 輸入本方 pid(測試用),預設process.pid
- * @returns {Object} 取得時回傳 { ok: true, release(只刪自己的鎖), beat(更新心跳) };未取得回傳 { ok: false, why: 'running' 或 'stale', pid, startedAt, beatAt }
+ * @param {Number|String} [opt.pid] 輸入本方 pid(測試用),正整數或其數字字串,無效者用預設,預設process.pid
+ * @returns {Object} 取得時回傳 { ok: true, release(只刪自己的鎖,不拋錯), beat(更新心跳,不拋錯) };未取得回傳 { ok: false, why: 'running'(仍在執行)或 'stale'(行程仍在而心跳逾時,不接手), pid, startedAt, beatAt }
  * @example
  * let lock = acquireRunLock('./state/run.lock')
  * if (lock.ok) {
@@ -190,83 +469,49 @@ let procNameOf = (pid) => {
  */
 let acquireRunLock = (fpLock, opt = {}) => {
     //輸入之檢測(§5.1、V4; 同步且有副作用者 ⇒ 先於任何副作用拋固定訊息): fpLock 須為非空字串(原: 非字串於 mkdirSync 前之 path.dirname 拋原生 TypeError)、opt 本身須為一般物件(null、undefined 視為未給)
-    //  opt.staleMs(只與時間差比較, 不是計時器)、opt.pid 無效者用預設(K3); opt.isSameProgram 非函數者用預設
     strReq(fpLock, 'fpLock')
-    let o = optOf(opt)
-    let staleMs = Number.isFinite(o.staleMs) && o.staleMs > 0 ? o.staleMs : 6 * 3600000
-    let isSame = typeof o.isSameProgram === 'function' ? o.isSameProgram : (name) => name === null || /^node/.test(name)
-    let me = Number.isInteger(o.pid) ? o.pid : process.pid
+    let o = lockOptOf(opt)
+    let busy = { ok: false, why: 'running', pid: null, startedAt: null, beatAt: null }
     fs.mkdirSync(path.dirname(fpLock), { recursive: true })
-    let read = () => {
-        try {
-            return JSON.parse(fs.readFileSync(fpLock, 'utf8'))
+    let now = new Date().toISOString()
+    let rec = { pid: o.me, token: crypto.randomUUID(), startedAt: now, beatAt: now }
+    for (let i = 0; i < LOCK_ROUNDS; i++) {
+        if (putNew(fpLock, JSON.stringify(rec))) {
+            return heldLock(fpLock, rec.token)
         }
-        catch (err) {
-            return null
+        let r = readLockText(fpLock)
+        if (r.state === 'busy') {
+            return busy
         }
-    }
-    for (let i = 0; i < 2; i++) {
-        try {
-            let fd = fs.openSync(fpLock, 'wx')
-            let now = new Date().toISOString()
-            fs.writeSync(fd, JSON.stringify({ pid: me, startedAt: now, beatAt: now }))
-            fs.closeSync(fd)
-            let mine = () => {
-                let j = read()
-                return j && j.pid === me ? j : null
-            }
-            return {
-                ok: true,
-                release: () => {
-                    if (mine()) {
-                        try {
-                            fs.rmSync(fpLock, { force: true })
-                        }
-                        catch (err) {}
-                    }
-                },
-                beat: () => {
-                    let j = mine()
-                    if (j) {
-                        try {
-                            fs.writeFileSync(fpLock, JSON.stringify({ ...j, beatAt: new Date().toISOString() }))
-                        }
-                        catch (err) {}
-                    }
-                },
-            }
+        if (r.state === 'missing') {
+            continue
         }
-        catch (err) {
-            if (!err || err.code !== 'EEXIST') {
-                throw err
-            }
-            let j = read()
-            if (j && Number.isInteger(j.pid) && j.pid !== me && pidAlive(j.pid) && isSame(procNameOf(j.pid))) {
-                let beat = Date.parse(j.beatAt || j.startedAt || '')
-                let why = Number.isFinite(beat) && Date.now() - beat > staleMs ? 'stale' : 'running'
-                return { ok: false, why, pid: j.pid, startedAt: j.startedAt || null, beatAt: j.beatAt || null }
-            }
-            //殘留之鎖(行程已不在、pid 已被別的程式重用、或鎖檔損壞): 刪除後重試一次
-            try {
-                fs.rmSync(fpLock, { force: true })
-            }
-            catch (e2) {}
+        let holder = holderOf(r.text, o)
+        if (holder) {
+            return holder
+        }
+        let t = takeOver(fpLock, r.text, rec, o)
+        if (t === 'taken') {
+            return heldLock(fpLock, rec.token)
+        }
+        if (t === 'busy') {
+            return busy
         }
     }
-    return { ok: false, why: 'running', pid: null, startedAt: null, beatAt: null }
+    return busy
 }
 
-//peekRunLock, 只看不動: 鎖檔所記之執行是否仍在進行(供起跑包裝在產生子行程之前先判斷, 以免覆寫進行中那一次之 pid 檔與日誌路徑)
-//  回 { running, stale, pid, startedAt, beatAt }; 無鎖檔、行程已不在、或 pid 已被別的程式重用 ⇒ running = false
 /**
- * 只看不動:鎖檔所記之執行是否仍在進行
+ * 只看不動:鎖檔所記之執行是否仍在進行(供起跑包裝在產生子行程之前先判斷,以免覆寫進行中那一次之 pid 檔與日誌路徑)
+ *
+ * 鎖檔存在而讀不到(重試後)、或為 5 秒內之空檔(建立者可能尚未寫入)者,無法證明未執行 ⇒ running 為 true 而 pid、startedAt、beatAt 為 null。
  * fpLock 非非空字串、opt 非一般物件(null、undefined 視為未給)⇒ 同步拋 invalid fpLock / opt: must be …(原: 無效之路徑回 running 為 false, 使守門靜默放行)。
  *
  * @param {String} fpLock 輸入鎖檔路徑
  * @param {Object} [opt={}] 輸入設定物件,預設{}
- * @param {Number} [opt.staleMs=21600000] 輸入心跳逾此毫秒視為疑似卡住,預設21600000(6 小時)
+ * @param {Number|String} [opt.staleMs=21600000] 輸入心跳逾此毫秒視為疑似卡住,正數或其數字字串,無效者用預設,預設21600000(6 小時)
  * @param {Function} [opt.isSameProgram] 輸入判斷鎖檔 pid 是否仍為本程式之函數,形式 (name) → Boolean,預設為映像名為null或以 node 開頭
- * @returns {Object} 回傳 { running, stale, pid, startedAt, beatAt };無鎖檔、行程已不在或 pid 已被別的程式重用時 running 為 false
+ * @returns {Object} 回傳 { running, stale, pid, startedAt, beatAt };無鎖檔、內容損壞、行程已不在或 pid 已被別的程式重用時 running 為 false
  * @example
  * let s = peekRunLock('./state/run.lock')
  * console.log(s.running)
@@ -274,45 +519,21 @@ let acquireRunLock = (fpLock, opt = {}) => {
 let peekRunLock = (fpLock, opt = {}) => {
     //輸入之檢測(§5.1、V4): fpLock 須為非空字串、opt 須為一般物件(null、undefined 視為未給); 原: 非字串者於讀檔時拋錯而被吞 ⇒ 回 running = false(「輪次進行中不得執行」之守門於無效之路徑下靜默放行)
     strReq(fpLock, 'fpLock')
-    let o = optOf(opt)
-    let staleMs = Number.isFinite(o.staleMs) && o.staleMs > 0 ? o.staleMs : 6 * 3600000
-    let isSame = typeof o.isSameProgram === 'function' ? o.isSameProgram : (name) => name === null || /^node/.test(name)
-    let j = null
-    try {
-        j = JSON.parse(fs.readFileSync(fpLock, 'utf8'))
+    let { staleMs, isSame } = lockOptOf(opt)
+    let r = readLockText(fpLock)
+    if (r.state !== 'text') {
+        return { running: r.state === 'busy', stale: false, pid: null, startedAt: null, beatAt: null }
     }
-    catch (err) {}
-    if (!j || !Number.isInteger(j.pid) || !pidAlive(j.pid) || !isSame(procNameOf(j.pid))) {
-        return { running: false, stale: false, pid: j && Number.isInteger(j.pid) ? j.pid : null, startedAt: (j && j.startedAt) || null, beatAt: (j && j.beatAt) || null }
+    let j = parseLock(r.text)
+    if (!j) {
+        return { running: false, stale: false, pid: null, startedAt: null, beatAt: null }
+    }
+    let info = { pid: j.pid, startedAt: j.startedAt || null, beatAt: j.beatAt || null }
+    if (!isPidAlive(j.pid) || !isSame(procNameOf(j.pid))) {
+        return { running: false, stale: false, ...info }
     }
     let beat = Date.parse(j.beatAt || j.startedAt || '')
-    return { running: true, stale: Number.isFinite(beat) && Date.now() - beat > staleMs, pid: j.pid, startedAt: j.startedAt || null, beatAt: j.beatAt || null }
-}
-
-//appendEvent, 於事件檔追加一列(自動帶 at); 寫入失敗不拋(事件檔不得影響執行本身)
-/**
- * 於事件檔追加一列 JSON(自動帶 at 時間戳;寫入失敗不拋錯;fpEvents 非非空字串或 obj 非一般物件者回 false、不寫任何檔)
- *
- * @param {String} fpEvents 輸入事件檔路徑,資料夾不存在時自動建立
- * @param {Object} obj 輸入事件物件(其欄位置於 at 之後,同名欄位會覆蓋 at)
- * @returns {Boolean} 回傳是否寫入成功
- * @example
- * appendEvent('./state/events.jsonl', { event: 'round-done', ok: true })
- * // => true
- */
-let appendEvent = (fpEvents, obj) => {
-    //輸入之檢測(§5.1: 回傳結果者回失敗之結果; 本函數之結果為 Boolean): fpEvents 非非空字串、obj 非一般物件 ⇒ 回 false、不寫任何檔(原: `appendEvent(path, 'abc')` 把字串展開成 { 0: 'a', 1: 'b', 2: 'c' } 寫入並回 true)
-    if (typeof fpEvents !== 'string' || fpEvents === '' || !isPlain(obj)) {
-        return false
-    }
-    try {
-        fs.mkdirSync(path.dirname(fpEvents), { recursive: true })
-        fs.appendFileSync(fpEvents, `${JSON.stringify({ at: new Date().toISOString(), ...obj })}\n`, 'utf8')
-        return true
-    }
-    catch (err) {
-        return false
-    }
+    return { running: true, stale: Number.isFinite(beat) && Date.now() - beat > staleMs, ...info }
 }
 
 //readEvents, 讀事件檔(無檔或壞列略過)
@@ -467,5 +688,5 @@ let roundOkOf = (opt = {}) => {
 }
 
 
-export { runRounds, resolveRunConfig, acquireRunLock, peekRunLock, appendEvent, readEvents, trailingFailures, pidAlive, planGateOf, roundOkOf, STOP_FILE, stopFileOf, stopFileExists, PAUSE_FILE, pauseFileOf, pauseFileExists }
+export { runRounds, resolveRunConfig, acquireRunLock, peekRunLock, readEvents, trailingFailures, planGateOf, roundOkOf, STOP_FILE, stopFileOf, stopFileExists, PAUSE_FILE, pauseFileOf, pauseFileExists }
 export default runRounds

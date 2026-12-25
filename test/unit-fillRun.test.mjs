@@ -253,6 +253,42 @@ describe('附算與補算之執行(規則 R-REC-34)', function () {
         assert(idx.items.every((x) => x.postfit && x.postfit.current === false && typeof x.postfit.seatsKept === 'number'))
     })
 
+    //節點文件只寫到一半(強制終止、占用): 只更新樹則計畫即判該診斷為現行, 節點文件永久缺該診斷之摘要與值
+    it('擴充診斷併入時節點文件讀不成 ⇒ 該成品記為失敗並入待重試,樹與文件皆不動、其餘成品照補;文件還原後之下一次補齊', async () => {
+        let { P, st, ids, calls, runEval } = mk()
+        let fpDoc = P.records.paths.nodeJson(ids[0])
+        let doc0 = fs.readFileSync(fpDoc, 'utf8')
+        let half = doc0.slice(0, 200)
+        fs.writeFileSync(fpDoc, half, 'utf8')
+        let extOf = (id) => P.rsi.store.getNode(id).raw.metrics.ext
+        let callsOf = (n) => calls.slice(n).map((c) => [ids.indexOf(c.nodeId), c.kind, argOfA(c.args, '--ext-only')])
+        let r = await P.fill({ runEval, storeAfter: false })
+        let by = Object.fromEntries(r.results.map((x) => [x.nodeId, x]))
+        assert.deepEqual(by[ids[0]].ext, { ok: [], failed: ['dB'] })
+        assert.equal(by[ids[0]].error, '執行中斷:can not read node document')
+        assert.deepEqual(extOf(ids[0]), { dA: { board: 100 } }, '樹不更新')
+        assert.equal(fs.readFileSync(fpDoc, 'utf8'), half, '讀不成之文件不被覆寫')
+        assert.deepEqual([r.retry, r.blocked], [[ids[0]], []])
+        assert.deepEqual(by[ids[2]].ext, { ok: ['dA', 'dB'], failed: [] }, '其餘成品照補')
+        assert.deepEqual(P.records.getNodeDoc(ids[2]).harness.raw.metrics.ext.dB, { board: 'dB-2-new', flag: '提示 dB' })
+        //仍讀不成 ⇒ 仍為失敗(不因前次之值而判為現行)
+        let r1 = await P.fill({ runEval, storeAfter: false })
+        assert.deepEqual([r1.results.map((x) => [x.nodeId, x.ext.failed]), r1.retry], [[[ids[0], ['dB']]], [ids[0]]])
+        //還原 ⇒ 只補該成品, 樹與節點文件(值與摘要列)同時補上; 其後即無待補者
+        fs.writeFileSync(fpDoc, doc0, 'utf8')
+        let n = calls.length
+        let r2 = await P.fill({ runEval, storeAfter: false })
+        assert.deepEqual(callsOf(n).filter((x) => x[1] === 'ext'), [[0, 'ext', 'dB']])
+        assert(callsOf(n).every((x) => x[0] === 0))
+        assert.deepEqual([r2.results.map((x) => [x.nodeId, x.ext, x.error]), r2.retry], [[[ids[0], { ok: ['dB'], failed: [] }, null]], []])
+        let ext = { dA: { board: 100 }, dB: { board: 'dB-0-new' } }
+        let h = P.records.getNodeDoc(ids[0]).harness
+        assert.deepEqual([extOf(ids[0]), h.raw.metrics.ext], [ext, ext])
+        assert.equal(h.summary.filter((s) => s.startsWith('擴充診斷 dB:')).length, 1)
+        assert.deepEqual((await P.fill({ runEval, storeAfter: false })).plan, { nTasks: 0, nCurrent: 3 })
+        assert(!tmpLeft(st))
+    })
+
     it('extFill(既有之入口):照舊之回傳形;補算之值另存於補算檔;指名不存在之診斷拋錯;補算後共同儲存區同步', async () => {
         let { P, st, ids, calls, runEval } = mk()
         await assert.rejects(() => P.extFill({ names: ['noSuch'], runEval }), (e) => /無此擴充診斷/.test(e.message))

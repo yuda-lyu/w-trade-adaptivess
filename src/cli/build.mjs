@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import { settingsOrExit, argOf, P, cliMsgOf, isLocalTimeStr } from '../cfg.mjs'
+import { settingsOrExit, argOf, P, cliMsgOf, isLocalTimeStr, readJson } from '../cfg.mjs'
 import buildLedger from '../eval/ledgerBuild.mjs'
 import { buildProfile } from '../profile/profileBuild.mjs'
 import { PROFILE_FILE } from '../eval/profile.mjs'
@@ -133,12 +133,8 @@ console.log(JSON.stringify({ key: meta.key, endTime: meta.endTime, ...(meta.star
 {
     let fpProf = path.join(outDir, PROFILE_FILE)
     if (fs.existsSync(fpProf)) {
-        let lk = null
-        try {
-            lk = JSON.parse(fs.readFileSync(fpProf, 'utf8')).ledgerKey
-        }
-        catch (err) {}
-        if (lk !== meta.key) {
+        let pf = readJson(fpProf)
+        if (!pf || pf.ledgerKey !== meta.key) {
             console.log('WARN 帳本夾內之策略側寫(profile.json)屬於重建前之帳本;請重建側寫: node g_build.mjs --profile(未重建前評估一律拒跑)')
         }
     }

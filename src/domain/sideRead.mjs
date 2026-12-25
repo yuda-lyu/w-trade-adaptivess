@@ -1,3 +1,4 @@
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import { phaseText } from '../eval/cfgNum.mjs'
 import { rsiNumOf } from '../arsi/rsiNums.mjs'
 
@@ -26,7 +27,7 @@ let sideReadCfgOf = (v) => {
     if (v === false) {
         return null
     }
-    let o = v && typeof v === 'object' && !Array.isArray(v) ? v : {}
+    let o = isPlainObj(v) ? v : {}
     //數字或其數字字串轉為數值後使用(K4、K7; 排程第 595 項; 原: 只收 number, 數字字串被當成未給), 無效者用預設(K3)
     let int2 = (x, d) => {
         let n = rsiNumOf(x, 'int2')

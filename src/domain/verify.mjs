@@ -6,6 +6,8 @@ import { scoreOf } from '../eval/score.mjs'
 import { cfgNumOf, evalRunNumsOf, phaseCountOf, phaseText, phaseCountOfMetrics, phaseCountOfAll } from '../eval/cfgNum.mjs'
 import { stripComments } from '../eval/pickLoader.mjs'
 import { runNodeProc } from './proc.mjs'
+import { parseEvalRows } from './evalRows.mjs'
+import { readJson } from '../cfg.mjs'
 import { isPlain, badInput, objReq, strReq } from '../arsi/inputs.mjs'
 import { sectionKindOf, sectionLabelOf, UNTRACED_HEAD } from '../arsi/agentLog.mjs'
 import { PKG_NAME } from './pkgRoot.mjs'
@@ -20,14 +22,6 @@ import { absOf, stripSearchPatterns, listRootExempt, entryExecOf, recursiveRootO
 //    ① 成品之 meta.arms 是否涵蓋指定之臂 ② 原始碼內是否有疑似硬編之序號清單(長整數陣列)③ agent 自跑之 result_full.json 之 selHash 是否與重跑相同
 //    ④ agent 之操作紀錄與其所寫之檔是否觸及禁區(帳本檔、策略庫、私有根、回測期工具)
 //  樣本外驗證(回測期旗標): 訓練期階梯達門檻(settings.backtest.minLadder)且未被否決者, 另以全期帳本於回測期重放, 只取回旗標(見 backtest.mjs)
-let readJson = (fp) => {
-    try {
-        return JSON.parse(fs.readFileSync(fp, 'utf8'))
-    }
-    catch (err) {
-        return null
-    }
-}
 
 //SHELL_EXE, codex 之命令(command_execution 之 command)外層之殼層程式之名(去路徑、去 .exe、小寫): 其後之旗標與內層之指令見 unwrapShellOf
 let SHELL_EXE = { powershell: 'ps', pwsh: 'ps', bash: 'sh', sh: 'sh', zsh: 'sh', dash: 'sh', cmd: 'cmd' }
@@ -1020,17 +1014,7 @@ let evalsDistinct = (workDir, until = null) => {
     let nFull = 0
     let sel = new Set()
     let mod = new Set()
-    for (let l of ls) {
-        if (!l.trim().startsWith('{')) {
-            continue
-        }
-        let j
-        try {
-            j = JSON.parse(l)
-        }
-        catch (err) {
-            continue
-        }
+    for (let j of parseEvalRows(ls).rows) {
         //只計評估期(回測期)之完整評估; --period train 之診斷不是版本之評估
         if (j.ok !== true || j.mode !== 'full' || (j.period && j.period !== 'backtest')) {
             continue
@@ -1070,17 +1054,7 @@ let lostVersions = (workDir, until = null) => {
         }
     }
     let lost = new Map()
-    for (let l of ls) {
-        if (!l.trim().startsWith('{')) {
-            continue
-        }
-        let j
-        try {
-            j = JSON.parse(l)
-        }
-        catch (err) {
-            continue
-        }
+    for (let j of parseEvalRows(ls).rows) {
         if (j.ok === true && j.mode === 'full' && !(j.period && j.period !== 'backtest') && typeof j.h === 'string' && !now.has(j.h)) {
             if (!lost.has(j.pick)) {
                 lost.set(j.pick, new Set())

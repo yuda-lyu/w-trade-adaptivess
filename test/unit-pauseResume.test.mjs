@@ -4,12 +4,13 @@ import path from 'path'
 import zlib from 'zlib'
 import { spawn, spawnSync } from 'child_process'
 import { pathToFileURL } from 'url'
+import isPidAlive from 'wsemi/src/isPidAlive.mjs'
 import { ADD_CODES } from 'w-recursi/src/loop/resume.mjs'
 import { getSettings } from '../src/cfg.mjs'
 import { specHash } from '../src/engineApi.mjs'
 import { createArsi } from '../src/arsi/arsi.mjs'
 import { createFileRecords } from '../src/arsi/records.mjs'
-import { PAUSE_FILE, pauseFileOf, pauseFileExists, STOP_FILE, planGateOf, trailingFailures, pidAlive } from '../src/arsi/runner.mjs'
+import { PAUSE_FILE, pauseFileOf, pauseFileExists, STOP_FILE, planGateOf, trailingFailures } from '../src/arsi/runner.mjs'
 //新增之具名匯出(ADD_REASON_TEXT、addFailOf;2026-12-12)以命名空間取得(修前之複本無此匯出時, 本檔仍可載入, 各案以斷言失敗呈現)
 import * as DOM from '../src/domain/domain.mjs'
 import { FD_ROOT, NO_PID, makeTmp, writeSynthLedger } from './tools/synthLedger.mjs'
@@ -554,7 +555,7 @@ module.exports = {
             process.kill = (pid, sig) => (pid === s.pid && sig === 0 ? true : origKill.call(process, pid, sig))
             try {
                 await endSleepers([s])
-                assert.equal(pidAlive(s.pid), true, '前提: 模擬生效(結束後以 pid 查仍回存活)')
+                assert.equal(isPidAlive(s.pid), true, '前提: 模擬生效(結束後以 pid 查仍回存活)')
             }
             finally {
                 process.kill = origKill
