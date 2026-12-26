@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    
+    <meta charset="utf-8">
+    <title>domain/timeFamily.mjs - Documentation</title>
+    
+    
+    <script src="scripts/prettify/prettify.js"></script>
+    <script src="scripts/prettify/lang-css.js"></script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc.css">
+    <script src="scripts/nav.js" defer></script>
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body>
+
+<input type="checkbox" id="nav-trigger" class="nav-trigger" />
+<label for="nav-trigger" class="navicon-button x">
+  <div class="navicon"></div>
+</label>
+
+<label for="nav-trigger" class="overlay"></label>
+
+<nav >
+    
+    
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#ACTIONS">ACTIONS</a></li><li><a href="global.html#AGENT_KINDS">AGENT_KINDS</a></li><li><a href="global.html#AGENT_ROLES">AGENT_ROLES</a></li><li><a href="global.html#AGENT_ROLE_ENV">AGENT_ROLE_ENV</a></li><li><a href="global.html#ARM_ID">ARM_ID</a></li><li><a href="global.html#ARM_KINDS">ARM_KINDS</a></li><li><a href="global.html#CLAIM_VERDICTS">CLAIM_VERDICTS</a></li><li><a href="global.html#CLIS">CLIS</a></li><li><a href="global.html#CODEX_EFFORTS">CODEX_EFFORTS</a></li><li><a href="global.html#COLUMNS">COLUMNS</a></li><li><a href="global.html#CROSS_COLUMNS">CROSS_COLUMNS</a></li><li><a href="global.html#CROSS_FIELD_DEFS">CROSS_FIELD_DEFS</a></li><li><a href="global.html#DREAM_SCHEMA">DREAM_SCHEMA</a></li><li><a href="global.html#EVAL_HINT">EVAL_HINT</a></li><li><a href="global.html#EVAL_VERSION">EVAL_VERSION</a></li><li><a href="global.html#EXPAND_DECISIONS">EXPAND_DECISIONS</a></li><li><a href="global.html#EXPOSURE_DEFAULT">EXPOSURE_DEFAULT</a></li><li><a href="global.html#FD_ROOT">FD_ROOT</a></li><li><a href="global.html#FIELD_DEFS">FIELD_DEFS</a></li><li><a href="global.html#FILL_BACKLOG_OFF">FILL_BACKLOG_OFF</a></li><li><a href="global.html#FILL_BACKLOG_ON">FILL_BACKLOG_ON</a></li><li><a href="global.html#FILL_BACKLOG_SEC">FILL_BACKLOG_SEC</a></li><li><a href="global.html#FILL_DIR">FILL_DIR</a></li><li><a href="global.html#FILL_NO_RETRY_KINDS">FILL_NO_RETRY_KINDS</a></li><li><a href="global.html#FILL_SCHEMA">FILL_SCHEMA</a></li><li><a href="global.html#FORMS">FORMS</a></li><li><a href="global.html#IMPROVE_KINDS">IMPROVE_KINDS</a></li><li><a href="global.html#LABELED_KINDS">LABELED_KINDS</a></li><li><a href="global.html#LEDGER_VERSION">LEDGER_VERSION</a></li><li><a href="global.html#LIB_DIR_HI">LIB_DIR_HI</a></li><li><a href="global.html#LIB_DIR_LO">LIB_DIR_LO</a></li><li><a href="global.html#MARK">MARK</a></li><li><a href="global.html#MEMBER_DEFAULT">MEMBER_DEFAULT</a></li><li><a href="global.html#MEMBER_HEAD">MEMBER_HEAD</a></li><li><a href="global.html#MEMBER_SALTS">MEMBER_SALTS</a></li><li><a href="global.html#MUTABLE_SNAPS">MUTABLE_SNAPS</a></li><li><a href="global.html#NODE_SCHEMA">NODE_SCHEMA</a></li><li><a href="global.html#OUTCOMES">OUTCOMES</a></li><li><a href="global.html#OUT_CHECK_MIN">OUT_CHECK_MIN</a></li><li><a href="global.html#OUT_SATURATED_NOTE">OUT_SATURATED_NOTE</a></li><li><a href="global.html#P">P</a></li><li><a href="global.html#POSTFIT_HEAD">POSTFIT_HEAD</a></li><li><a href="global.html#PROFILE_DEFAULTS">PROFILE_DEFAULTS</a></li><li><a href="global.html#PROFILE_FILE">PROFILE_FILE</a></li><li><a href="global.html#PROFILE_FORMAT">PROFILE_FORMAT</a></li><li><a href="global.html#REPLICA_EXT">REPLICA_EXT</a></li><li><a href="global.html#SIDE_READ_DEFAULT">SIDE_READ_DEFAULT</a></li><li><a href="global.html#SIGNS_CLAUSE">SIGNS_CLAUSE</a></li><li><a href="global.html#SUBSET_MEMBER_MSG">SUBSET_MEMBER_MSG</a></li><li><a href="global.html#SUBSET_MSG">SUBSET_MSG</a></li><li><a href="global.html#TASK_TYPES">TASK_TYPES</a></li><li><a href="global.html#TRUST">TRUST</a></li><li><a href="global.html#UNTRACED_HEAD">UNTRACED_HEAD</a></li><li><a href="global.html#VIOL">VIOL</a></li><li><a href="global.html#WTradeAdaptivess">WTradeAdaptivess</a></li><li><a href="global.html#acquireRunLock">acquireRunLock</a></li><li><a href="global.html#addFailOf">addFailOf</a></li><li><a href="global.html#adoptError">adoptError</a></li><li><a href="global.html#agentEnvOf">agentEnvOf</a></li><li><a href="global.html#agentRoleOf">agentRoleOf</a></li><li><a href="global.html#agentsCheck">agentsCheck</a></li><li><a href="global.html#alignSeries">alignSeries</a></li><li><a href="global.html#appendEvent">appendEvent</a></li><li><a href="global.html#archiveExperience">archiveExperience</a></li><li><a href="global.html#archiveFeedback">archiveFeedback</a></li><li><a href="global.html#argNumOf">argNumOf</a></li><li><a href="global.html#argOf">argOf</a></li><li><a href="global.html#argStrOf">argStrOf</a></li><li><a href="global.html#armKeyOf">armKeyOf</a></li><li><a href="global.html#armListMsgOf">armListMsgOf</a></li><li><a href="global.html#autoFillOf">autoFillOf</a></li><li><a href="global.html#backtestCfg">backtestCfg</a></li><li><a href="global.html#badInput">badInput</a></li><li><a href="global.html#bodyOf">bodyOf</a></li><li><a href="global.html#boolOpt">boolOpt</a></li><li><a href="global.html#buildLedger">buildLedger</a></li><li><a href="global.html#buildPickStore">buildPickStore</a></li><li><a href="global.html#buildProfile">buildProfile</a></li><li><a href="global.html#bytesAs">bytesAs</a></li><li><a href="global.html#cadenceOf">cadenceOf</a></li><li><a href="global.html#cfgListOf">cfgListOf</a></li><li><a href="global.html#cfgNumOf">cfgNumOf</a></li><li><a href="global.html#checkArmProposals">checkArmProposals</a></li><li><a href="global.html#checkDreamAgentPart">checkDreamAgentPart</a></li><li><a href="global.html#checkEvalSettings">checkEvalSettings</a></li><li><a href="global.html#checkIntrinsics">checkIntrinsics</a></li><li><a href="global.html#checkNodeAgentPart">checkNodeAgentPart</a></li><li><a href="global.html#checkQuota">checkQuota</a></li><li><a href="global.html#cliGuard">cliGuard</a></li><li><a href="global.html#cliMsgOf">cliMsgOf</a></li><li><a href="global.html#clipLedger">clipLedger</a></li><li><a href="global.html#clusterOf">clusterOf</a></li><li><a href="global.html#computeProfile">computeProfile</a></li><li><a href="global.html#configMsgOf">configMsgOf</a></li><li><a href="global.html#copyAll">copyAll</a></li><li><a href="global.html#copyRange">copyRange</a></li><li><a href="global.html#createArsi">createArsi</a></li><li><a href="global.html#createFileRecords">createFileRecords</a></li><li><a href="global.html#createResourceMonitor">createResourceMonitor</a></li><li><a href="global.html#createToolbox">createToolbox</a></li><li><a href="global.html#crossOf">crossOf</a></li><li><a href="global.html#dateOf">dateOf</a></li><li><a href="global.html#dayRowsOf">dayRowsOf</a></li><li><a href="global.html#dayTWOfMs">dayTWOfMs</a></li><li><a href="global.html#dayTWOfStored">dayTWOfStored</a></li><li><a href="global.html#decideArgsOf">decideArgsOf</a></li><li><a href="global.html#designOf">designOf</a></li><li><a href="global.html#diagsOf">diagsOf</a></li><li><a href="global.html#directionalOf">directionalOf</a></li><li><a href="global.html#docLimitsOf">docLimitsOf</a></li><li><a href="global.html#entryLabelOf">entryLabelOf</a></li><li><a href="global.html#entryWrites">entryWrites</a></li><li><a href="global.html#eqFlagMsgOf">eqFlagMsgOf</a></li><li><a href="global.html#evalCfgNumsOf">evalCfgNumsOf</a></li><li><a href="global.html#evalHintsOfDocs">evalHintsOfDocs</a></li><li><a href="global.html#evalLimitsOf">evalLimitsOf</a></li><li><a href="global.html#evalListsOf">evalListsOf</a></li><li><a href="global.html#evalNumsOf">evalNumsOf</a></li><li><a href="global.html#evalRunNumOf">evalRunNumOf</a></li><li><a href="global.html#evalRunNumsOf">evalRunNumsOf</a></li><li><a href="global.html#evalScoreOf">evalScoreOf</a></li><li><a href="global.html#evaluatorFpOf">evaluatorFpOf</a></li><li><a href="global.html#exposureCfgOf">exposureCfgOf</a></li><li><a href="global.html#exposureHintOf">exposureHintOf</a></li><li><a href="global.html#exposureOf">exposureOf</a></li><li><a href="global.html#extRowOf">extRowOf</a></li><li><a href="global.html#extSurfaceOf">extSurfaceOf</a></li><li><a href="global.html#familyScore">familyScore</a></li><li><a href="global.html#fillBacklogSecOf">fillBacklogSecOf</a></li><li><a href="global.html#fillDocOf">fillDocOf</a></li><li><a href="global.html#fillFileOf">fillFileOf</a></li><li><a href="global.html#fillLinesOf">fillLinesOf</a></li><li><a href="global.html#fillSigSrcOf">fillSigSrcOf</a></li><li><a href="global.html#fnOpt">fnOpt</a></li><li><a href="global.html#fnReq">fnReq</a></li><li><a href="global.html#forbiddenPats">forbiddenPats</a></li><li><a href="global.html#formLabelOf">formLabelOf</a></li><li><a href="global.html#formOf">formOf</a></li><li><a href="global.html#getSettings">getSettings</a></li><li><a href="global.html#gridCheck">gridCheck</a></li><li><a href="global.html#guardEntry">guardEntry</a></li><li><a href="global.html#guardExtraOf">guardExtraOf</a></li><li><a href="global.html#handOut">handOut</a></li><li><a href="global.html#holdMedianOf">holdMedianOf</a></li><li><a href="global.html#horizonsOf">horizonsOf</a></li><li><a href="global.html#infoOf">infoOf</a></li><li><a href="global.html#initProject">initProject</a></li><li><a href="global.html#inputMsgOf">inputMsgOf</a></li><li><a href="global.html#integrityError">integrityError</a></li><li><a href="global.html#isCapitalError">isCapitalError</a></li><li><a href="global.html#isIntegrityError">isIntegrityError</a></li><li><a href="global.html#isLocalTimeStr">isLocalTimeStr</a></li><li><a href="global.html#isMutableSnap">isMutableSnap</a></li><li><a href="global.html#isNotionalAt">isNotionalAt</a></li><li><a href="global.html#isObj">isObj</a></li><li><a href="global.html#isPlain">isPlain</a></li><li><a href="global.html#isProfile">isProfile</a></li><li><a href="global.html#isSrcIdx">isSrcIdx</a></li><li><a href="global.html#isoOf">isoOf</a></li><li><a href="global.html#libReportOf">libReportOf</a></li><li><a href="global.html#libSizeText">libSizeText</a></li><li><a href="global.html#libTextOf">libTextOf</a></li><li><a href="global.html#lineMeanText">lineMeanText</a></li><li><a href="global.html#loadExt">loadExt</a></li><li><a href="global.html#loadIds">loadIds</a></li><li><a href="global.html#loadLedger">loadLedger</a></li><li><a href="global.html#loadPick">loadPick</a></li><li><a href="global.html#loadProfile">loadProfile</a></li><li><a href="global.html#lowerBound">lowerBound</a></li><li><a href="global.html#makeDispatch">makeDispatch</a></li><li><a href="global.html#makeEvaluator">makeEvaluator</a></li><li><a href="global.html#makeProject">makeProject</a></li><li><a href="global.html#makeTexts">makeTexts</a></li><li><a href="global.html#makeToolboxRules">makeToolboxRules</a></li><li><a href="global.html#makeVerify">makeVerify</a></li><li><a href="global.html#marketOf">marketOf</a></li><li><a href="global.html#maxArmsOf">maxArmsOf</a></li><li><a href="global.html#memberCfgOfSt">memberCfgOfSt</a></li><li><a href="global.html#memberCheckOf">memberCheckOf</a></li><li><a href="global.html#memberEligibleOf">memberEligibleOf</a></li><li><a href="global.html#memberHintOf">memberHintOf</a></li><li><a href="global.html#memberInfoOf">memberInfoOf</a></li><li><a href="global.html#memberKeyOf">memberKeyOf</a></li><li><a href="global.html#memberLedger">memberLedger</a></li><li><a href="global.html#memberLineOf">memberLineOf</a></li><li><a href="global.html#memberOfFill">memberOfFill</a></li><li><a href="global.html#memberRecentCapableOf">memberRecentCapableOf</a></li><li><a href="global.html#memberRowOf">memberRowOf</a></li><li><a href="global.html#memberRowOfTree">memberRowOfTree</a></li><li><a href="global.html#memberSigOf">memberSigOf</a></li><li><a href="global.html#memberTagsOf">memberTagsOf</a></li><li><a href="global.html#mkArm">mkArm</a></li><li><a href="global.html#mulberry32">mulberry32</a></li><li><a href="global.html#nodeAgentDescOf">nodeAgentDescOf</a></li><li><a href="global.html#normBarHours">normBarHours</a></li><li><a href="global.html#normProfile">normProfile</a></li><li><a href="global.html#normUnit">normUnit</a></li><li><a href="global.html#notesOf">notesOf</a></li><li><a href="global.html#ntStaticOf">ntStaticOf</a></li><li><a href="global.html#nullDrawsOf">nullDrawsOf</a></li><li><a href="global.html#nullFloorText">nullFloorText</a></li><li><a href="global.html#numBarOf">numBarOf</a></li><li><a href="global.html#numOrDef">numOrDef</a></li><li><a href="global.html#numReq">numReq</a></li><li><a href="global.html#objAnyReq">objAnyReq</a></li><li><a href="global.html#objOf">objOf</a></li><li><a href="global.html#objReq">objReq</a></li><li><a href="global.html#onBarGrid">onBarGrid</a></li><li><a href="global.html#optOf">optOf</a></li><li><a href="global.html#osRead">osRead</a></li><li><a href="global.html#outwardNoteOf">outwardNoteOf</a></li><li><a href="global.html#parseEvalRows">parseEvalRows</a></li><li><a href="global.html#parseSubsetRule">parseSubsetRule</a></li><li><a href="global.html#pauseFileExists">pauseFileExists</a></li><li><a href="global.html#pauseFileOf">pauseFileOf</a></li><li><a href="global.html#peekRunLock">peekRunLock</a></li><li><a href="global.html#periodAt">periodAt</a></li><li><a href="global.html#periodLenText">periodLenText</a></li><li><a href="global.html#phaseCountOf">phaseCountOf</a></li><li><a href="global.html#phaseCountOfAll">phaseCountOfAll</a></li><li><a href="global.html#phaseCountOfMetrics">phaseCountOfMetrics</a></li><li><a href="global.html#phaseText">phaseText</a></li><li><a href="global.html#pickHashOf">pickHashOf</a></li><li><a href="global.html#planFill">planFill</a></li><li><a href="global.html#planGateOf">planGateOf</a></li><li><a href="global.html#poolByGroup">poolByGroup</a></li><li><a href="global.html#postfitFileOf">postfitFileOf</a></li><li><a href="global.html#postfitInfoOf">postfitInfoOf</a></li><li><a href="global.html#postfitLineOf">postfitLineOf</a></li><li><a href="global.html#postfitOfFill">postfitOfFill</a></li><li><a href="global.html#postfitRowOf">postfitRowOf</a></li><li><a href="global.html#preflightOf">preflightOf</a></li><li><a href="global.html#profileKeyOf">profileKeyOf</a></li><li><a href="global.html#profileKeyOfBody">profileKeyOfBody</a></li><li><a href="global.html#profileSettingsOf">profileSettingsOf</a></li><li><a href="global.html#proposalOf">proposalOf</a></li><li><a href="global.html#rankCompareOf">rankCompareOf</a></li><li><a href="global.html#readDocOrNull">readDocOrNull</a></li><li><a href="global.html#readDocReq">readDocReq</a></li><li><a href="global.html#readEvents">readEvents</a></li><li><a href="global.html#readFill">readFill</a></li><li><a href="global.html#readJson">readJson</a></li><li><a href="global.html#readJsonState">readJsonState</a></li><li><a href="global.html#refCountsOf">refCountsOf</a></li><li><a href="global.html#registryOf">registryOf</a></li><li><a href="global.html#renderContract">renderContract</a></li><li><a href="global.html#renderDreamMd">renderDreamMd</a></li><li><a href="global.html#renderNodeMd">renderNodeMd</a></li><li><a href="global.html#resolveRunConfig">resolveRunConfig</a></li><li><a href="global.html#resourceCfgOf">resourceCfgOf</a></li><li><a href="global.html#reverifyParOf">reverifyParOf</a></li><li><a href="global.html#roundLockPathOf">roundLockPathOf</a></li><li><a href="global.html#roundName">roundName</a></li><li><a href="global.html#roundOkOf">roundOkOf</a></li><li><a href="global.html#rsiNumOf">rsiNumOf</a></li><li><a href="global.html#runRounds">runRounds</a></li><li><a href="global.html#safeJson">safeJson</a></li><li><a href="global.html#sameKey">sameKey</a></li><li><a href="global.html#sameUnit">sameUnit</a></li><li><a href="global.html#saturatedLineOf">saturatedLineOf</a></li><li><a href="global.html#scanPick">scanPick</a></li><li><a href="global.html#scanSnippet">scanSnippet</a></li><li><a href="global.html#scanTrace">scanTrace</a></li><li><a href="global.html#scoreOf">scoreOf</a></li><li><a href="global.html#sectionKindOf">sectionKindOf</a></li><li><a href="global.html#sectionLabelOf">sectionLabelOf</a></li><li><a href="global.html#setGuardExtra">setGuardExtra</a></li><li><a href="global.html#settingsOrExit">settingsOrExit</a></li><li><a href="global.html#shimOf">shimOf</a></li><li><a href="global.html#shrinkMean">shrinkMean</a></li><li><a href="global.html#sideReadCfgOf">sideReadCfgOf</a></li><li><a href="global.html#sideReadOf">sideReadOf</a></li><li><a href="global.html#sideReadTextOf">sideReadTextOf</a></li><li><a href="global.html#sideTimeOf">sideTimeOf</a></li><li><a href="global.html#signsMentionOf">signsMentionOf</a></li><li><a href="global.html#stopFileExists">stopFileExists</a></li><li><a href="global.html#stopFileOf">stopFileOf</a></li><li><a href="global.html#strOpt">strOpt</a></li><li><a href="global.html#strReq">strReq</a></li><li><a href="global.html#stripComments">stripComments</a></li><li><a href="global.html#subsetLedger">subsetLedger</a></li><li><a href="global.html#subsetMaskOf">subsetMaskOf</a></li><li><a href="global.html#summaryOf">summaryOf</a></li><li><a href="global.html#takeRoundLockOrExit">takeRoundLockOrExit</a></li><li><a href="global.html#tallyDream">tallyDream</a></li><li><a href="global.html#tieBaseOf">tieBaseOf</a></li><li><a href="global.html#timeFamilyOf">timeFamilyOf</a></li><li><a href="global.html#timeFamilyTextOf">timeFamilyTextOf</a></li><li><a href="global.html#timeMsOf">timeMsOf</a></li><li><a href="global.html#timeStatOf">timeStatOf</a></li><li><a href="global.html#timeTextOf">timeTextOf</a></li><li><a href="global.html#tms">tms</a></li><li><a href="global.html#todayTW">todayTW</a></li><li><a href="global.html#trailingFailures">trailingFailures</a></li><li><a href="global.html#trainFromBarOf">trainFromBarOf</a></li><li><a href="global.html#tryWriteText">tryWriteText</a></li><li><a href="global.html#unitKeyOf">unitKeyOf</a></li><li><a href="global.html#unitNotionalOf">unitNotionalOf</a></li><li><a href="global.html#violationMark">violationMark</a></li><li><a href="global.html#violationSince">violationSince</a></li><li><a href="global.html#warmupOf">warmupOf</a></li><li><a href="global.html#wholeBarsOf">wholeBarsOf</a></li><li><a href="global.html#writeJson">writeJson</a></li><li><a href="global.html#writeTextReq">writeTextReq</a></li></ul>
+    
+</nav>
+
+<div id="main">
+    
+    <h1 class="page-title">domain/timeFamily.mjs</h1>
+    
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+import signFlipMaxZ from 'w-statistic/src/signFlipMaxZ.mjs'
+import { adjSideOf, adjBothOf, seriesOf, pTextOf, TIME_BLOCKS, DAYS_WEEK } from '../eval/timeStat.mjs'
+
+
+//從多個成品挑最好者之校正(規則 R-EV-64; tools/timeFamily.mjs 用; 純函數, 不讀寫檔)
+//  緣由: 從多個成品中挑出最好者, 其時間誤差之 p 偏小(6 個皆無內容者, 最小之 p ≤ 0.05 之機會遠高於 5%)
+//  作法: 各成品之逐週超額(評估結果檔之 metrics.nullSideAct.byWeek; 隨機組先依整段期間之單數比換算, 兩側調整後相加; 與 time.both 同一口徑)放在各週之第 1 日, 成為逐日序列;
+//    交給 w-statistic 之 signFlipMaxZ: 塊長 28 日、塊界每次移 7 日各算一次而取較大之 p(鄰塊可能相依, 不移動塊界者誤判率逾名目值); 同一塊之正負號用於全部成品, 以全部成品之最大統計量為對照
+//  捨入殘差先歸 0: signFlipMaxZ 不把理論上為 0 而只剩捨入殘差之塊視為 0 —— 直接用 byWeek.excess(評估器由已歸零之逐日超額每 7 日一加, 界線同逐日者), 不由四欄之逐週值重算(週內互抵者之量級過小, 界線會失準)
+//  族內塊數多於 14 而不能窮舉者, 各成品自己之 p(pRaw)亦以同一批抽出之正負號估計
+//  限制: 塊與塊之間須獨立(相依短於 28 日)、無內容時各塊之超額對稱; 平時小賺而少數塊大賠者失效(p 偏小)
+//FLIP_BLOCK, 塊長(日; 同時間統計之最長者); FLIP_STEP, 塊界之步長(日); FLIP_COUNT, 翻號次數之上限(2^塊數 ≤ 此值者窮舉, 即 14 塊以內之結果與種子無關)
+let FLIP_BLOCK = TIME_BLOCKS[TIME_BLOCKS.length - 1]
+let FLIP_STEP = DAYS_WEEK
+let FLIP_COUNT = 16384
+
+const ITEM_MSG = 'must be { name, byWeek } with byWeek = metrics.nullSideAct.byWeek of a full evaluation'
+//weekSideOf, 一側之逐週值(null = 兩者皆無單); 四個陣列等長且為有限數者回原物件, 否則 undefined
+let weekSideOf = (v, nW) => {
+    if (v === null) {
+        return { orders: new Array(nW).fill(0), pnl: new Array(nW).fill(0), nullOrders: new Array(nW).fill(0), nullPnl: new Array(nW).fill(0) }
+    }
+    let ok = isPlainObj(v) &amp;&amp; ['orders', 'pnl', 'nullOrders', 'nullPnl'].every((k) => Array.isArray(v[k]) &amp;&amp; v[k].length === nW &amp;&amp; v[k].every((x) => Number.isFinite(x)))
+    return ok ? v : undefined
+}
+
+/**
+ * 從多個成品挑最好者之校正:各成品之逐週超額(依單數比調整、兩側相加)以 w-statistic 之 signFlipMaxZ 檢定(塊長 28 日、塊界每次移 7 日),回傳各成品自己之 p 與校正後之 p
+ * 全部成品須為同一評估期間(byWeek 之 from 與 days 相同);無單、隨機組無單(無從調整)或超額全為 0 之成品不參與,於該列註明
+ *
+ * @param {Array&lt;Object>} items 輸入各成品 { name, byWeek }(byWeek 為完整評估之 metrics.nullSideAct.byWeek);應含參與挑選之全部成品,只給最好的幾個者校正不足
+ * @returns {Object} 回傳 { from, days, n(參與之成品數), nBlock(參與翻號之塊數), exact(是否窮舉), pMin(可得之最小 p), rows: [{ name, ratio, excess, z, pRaw, p, note }] };不參與者之 z、pRaw、p 為 null 而 note 為理由,參與者 note 為 null
+ * @example
+ * let r = timeFamilyOf([{ name: 'a', byWeek: mA.nullSideAct.byWeek }, { name: 'b', byWeek: mB.nullSideAct.byWeek }])
+ */
+let timeFamilyOf = (items) => {
+    if (!Array.isArray(items) || items.length === 0) {
+        throw new Error('invalid items: must be a non-empty array')
+    }
+    let first = null
+    let rows = items.map((it, i) => {
+        let w = isPlainObj(it) ? it.byWeek : null
+        if (!isPlainObj(w) || typeof w.from !== 'string' || !Number.isInteger(w.days) || w.days &lt; 1) {
+            throw new Error(`invalid items[${i}]: ${ITEM_MSG}`)
+        }
+        let nW = Math.ceil(w.days / DAYS_WEEK)
+        let [l, s] = [weekSideOf(w.long, nW), weekSideOf(w.short, nW)]
+        if (l === undefined || s === undefined) {
+            throw new Error(`invalid items[${i}]: ${ITEM_MSG}`)
+        }
+        first = first || w
+        if (w.from !== first.from || w.days !== first.days) {
+            throw new Error(`invalid items[${i}]: must cover the same evaluation period as items[0]`)
+        }
+        let a = adjBothOf(adjSideOf(l), adjSideOf(s))
+        //excess, 逐週之合計超額(選配; 須為等長之有限數陣列, 兩側皆無單或無從調整者為 null): 評估器由已歸零之逐日超額相加而得 ⇒ 逐日超額全為 0 之成品於此亦全為 0; 未給者由四欄推算
+        let ex = w.excess
+        let exOk = ex === undefined || (ex === null ? a.kind !== 'ok' : Array.isArray(ex) &amp;&amp; ex.length === nW &amp;&amp; ex.every((x) => Number.isFinite(x)))
+        if (!exOk) {
+            throw new Error(`invalid items[${i}]: ${ITEM_MSG}`)
+        }
+        let row = { name: String(it.name), ratio: a.kind === 'ok' ? a.orders / a.nullOrders : null, excess: null, z: null, pRaw: null, p: null, note: null }
+        if (a.kind !== 'ok') {
+            return { row: { ...row, note: a.kind === 'none' ? '無單' : '隨機組於某側無單, 無從按單數調整' }, x: null }
+        }
+        let wk = ex === undefined ? seriesOf(a) : ex
+        let x = new Array(w.days).fill(0)
+        wk.forEach((v, k) => {
+            x[k * DAYS_WEEK] = v
+        })
+        let zero = x.every((v) => v === 0)
+        return { row: { ...row, excess: wk.reduce((p, v) => p + v, 0), note: zero ? '逐週超額全為 0' : null }, x: zero ? null : x }
+    })
+    let use = rows.filter((r) => r.x !== null)
+    let out = { from: first.from, days: first.days, n: use.length, nBlock: 0, exact: null, pMin: null, rows: rows.map((r) => r.row) }
+    if (use.length === 0) {
+        return out
+    }
+    let t = signFlipMaxZ(use.map((r) => r.x), FLIP_BLOCK, { step: FLIP_STEP, count: FLIP_COUNT })
+    let fin = (v) => (Number.isFinite(v) ? v : null)
+    use.forEach((r, j) => {
+        Object.assign(r.row, { z: fin(t.z[j]), pRaw: fin(t.pRaw[j]), p: fin(t.p[j]) })
+    })
+    return { ...out, nBlock: t.nBlock, exact: t.exact, pMin: t.pMin }
+}
+
+/**
+ * timeFamilyOf 之回傳之文字(tools/timeFamily.mjs 之輸出;開頭兩行為說明,其後每個成品一行,依校正後之 p 由小至大)
+ *
+ * @param {Object} r 輸入 timeFamilyOf 之回傳
+ * @returns {String} 回傳文字
+ * @example
+ * console.log(timeFamilyTextOf(timeFamilyOf(items)))
+ */
+let timeFamilyTextOf = (r) => {
+    let f = (v, d) => (v === null ? '—' : v.toFixed(d))
+    let key = (x) => (x.p === null ? Infinity : x.p)
+    let rows = r.rows.slice().sort((a, b) => (key(a) === key(b) ? (b.z ?? -Infinity) - (a.z ?? -Infinity) : key(a) - key(b)))
+    return [
+        `多個成品之校正(組成對照之逐週超額;${r.from} 起 ${r.days} 日;參與 ${r.n} 個、不參與 ${r.rows.length - r.n} 個;塊長 ${FLIP_BLOCK} 日、塊界每次移 ${FLIP_STEP} 日;參與翻號之塊 ${r.nBlock} 個${r.pMin === null ? '' : `,p 不可能小於 ${pTextOf(r.pMin)}`})`,
+        '校正後之 p = 全部成品皆無挑選內容時, 最好者之統計量不小於該成品者之機會; 須給入參與挑選之全部成品。塊數少時 p 大只代表分辨不出(6 個成品宜至少 7 塊); 平時小賺而少數幾塊大賠者 p 偏小, 不可採信',
+        ...rows.map((x) => `  ${x.name}: 損益超額 ${f(x.excess, 4)}(單數比 ${f(x.ratio, 2)}) | z ${f(x.z, 2)} | 自己之 p ${pTextOf(x.pRaw)} | 校正後之 p ${pTextOf(x.p)}${x.note === null ? '' : ` | 不參與: ${x.note}`}`),
+    ].join('\n')
+}
+
+
+export { timeFamilyOf, timeFamilyTextOf, FLIP_BLOCK, FLIP_STEP, FLIP_COUNT }
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+    
+    
+</div>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Dec 26 2026 15:02:58 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+</footer>
+
+<script>prettyPrint();</script>
+<script src="scripts/polyfill.js"></script>
+<script src="scripts/linenumber.js"></script>
+
+
+
+</body>
+</html>
