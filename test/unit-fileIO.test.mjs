@@ -160,7 +160,7 @@ describe('檔案之讀寫與 JSONL 之附寫(R-PKG-16、R-RUN-20)', function () 
             let fpLog = path.join(wd, '.evals.log')
             let old = { ok: true, mode: 'full', selHash: 'old' }
             let pick = 'export default function pick(ctx) { return [1, 4, 7, 10, 13, 16].map((s) => (s + ctx.k) % ctx.n) }\n'
-            for (let [name, code] of [
+            for (let [name, code, fn = pick] of [
                 ['alloc.mjs', 'Buffer.alloc = () => { throw new Error(\'x\') }\n'],
                 ['allocNull.mjs', 'Buffer.alloc = () => null\n'],
                 ['byteLength.mjs', 'Object.defineProperty(Object.getPrototypeOf(Uint8Array.prototype), \'byteLength\', { get() { throw new Error(\'x\') }, configurable: true })\n'],
@@ -168,10 +168,26 @@ describe('檔案之讀寫與 JSONL 之附寫(R-PKG-16、R-RUN-20)', function () 
                 ['push.mjs', 'Array.prototype.push = () => { throw new Error(\'x\') }\n'],
                 ['toISOString.mjs', 'Date.prototype.toISOString = () => \'2020\'\n'],
                 ['date.mjs', 'Date = null\n'],
+                //附寫所經之方法改寫後不拋錯, 而寫入錯的內容(字串、undefined、偽造之一列)
+                ['joinText.mjs', 'Array.prototype.join = () => \'x\'\n'],
+                ['joinUndef.mjs', 'Array.prototype.join = () => undefined\n'],
+                ['joinForge.mjs', `Array.prototype.join = () => ${JSON.stringify(row({ at: '2020-01-01T00:00:00.000Z', pick: 'other.mjs', mode: 'quick', ok: true, S: 999 }))}\n`],
+                //原型上之存取器使未自帶之選項取到他值(flag 為 'w' 者清空既有之列, 其餘使該列寫不成)
+                ...[['flag', '\'w\''], ['encoding', '\'hex\''], ['flush', '1'], ['buffer', 'new Uint8Array(4)']].map(([k, v]) => [`opt_${k}.mjs`, `Object.defineProperty(Object.prototype, '${k}', { get() { return ${v} }, set() {}, configurable: true })\n`]),
+                //signal: 先印文字(標準輸出先建妥, 其建立亦讀 signal)再加; 值與存取器兩種
+                ['signalValue.mjs', 'console.log(1)\nObject.prototype.signal = 1\n'],
+                ['signalGet.mjs', 'console.log(1)\nObject.defineProperty(Object.prototype, \'signal\', { get() { return 1 }, set() {}, configurable: true })\n'],
+                //挑選函數執行期間才加(載入時之比對已過)
+                ['signalInPick.mjs', 'let done = false\nlet hit = () => {\n    if (!done) {\n        done = true\n        console.log(1)\n        Object.prototype.signal = 1\n    }\n}\n', pick.replace('{ return', '{ hit(); return')],
+                //路徑轉為數值(判定是否為檔案描述子)所經之方法
+                ['pathToString.mjs', 'Buffer.prototype.toString = Uint8Array.prototype.toString = Object.prototype.toString = () => { throw new Error(\'x\') }\n'],
+                ['pathToPrimitive.mjs', 'Object.prototype[Symbol.toPrimitive] = () => { throw new Error(\'x\') }\n'],
+                //路徑被當成 URL: 判定所讀之 href、protocol 加在原型上(加在 String.prototype 者使字串之路徑亦取到)
+                ...['Object', 'String'].map((o) => [`url${o}.mjs`, `${o}.prototype.href = 'file:///x'\n${o}.prototype.protocol = 'file:'\n`]),
             ]) {
                 for (let eol of ['\n', '']) {
                     fs.writeFileSync(fpLog, row(old) + eol)
-                    fs.writeFileSync(path.join(wd, name), code + pick)
+                    fs.writeFileSync(path.join(wd, name), code + fn)
                     let t0 = new Date().toISOString()
                     let r = runEntry(root, ['src', 'cli', 'eval.mjs'], ['--pick', path.join(wd, name), '--mode', 'quick'])
                     let t1 = new Date().toISOString()
@@ -181,27 +197,33 @@ describe('檔案之讀寫與 JSONL 之附寫(R-PKG-16、R-RUN-20)', function () 
                     assert.deepEqual([rows.length, nBad], [2, 0], `${name}: ${r.out.join('\n')}${r.err}`)
                     assert(text.endsWith('}\n'), '檔尾為完整之一列')
                     assert.deepEqual(rows[0], old)
-                    assert.deepEqual([rows[1].pick, rows[1].mode, rows[1].ok], [name, 'quick', r.status === 0], name)
+                    assert.deepEqual([rows[1].pick, rows[1].mode, rows[1].ok, rows[1].code, 'S' in rows[1]], [name, 'quick', false, 'EVAL_INTEGRITY', false], name)
                     assert(rows[1].at.length === t0.length && rows[1].at >= t0 && rows[1].at <= t1, `${name}: ${rows[1].at}`)
                 }
             }
         })
     })
 
-    //附寫之函數取載入時擷取者: 以預載檔給成品一個可換掉 fs.appendFileSync 之全域函數(成品本身不得匯入模組)
-    it('評估紀錄:載入成品之後 fs.appendFileSync 被換掉 ⇒ 仍記一列(附寫所用者於載入成品之前擷取)', async () => {
-        let { parseEvalRows } = await import('../src/domain/evalRows.mjs')
-        let { root } = makeSynthProject(t.dir, 'evalsCaptured', { init: false })
-        let wd = path.join(root, 'rsi', 'work', 'n1')
-        fs.mkdirSync(wd, { recursive: true })
-        let fpPre = path.join(root, 'pre.mjs')
-        fs.writeFileSync(fpPre, 'import fs from \'fs\'\nglobalThis.swapAppend = () => {\n    fs.appendFileSync = () => {\n        throw new Error(\'x\')\n    }\n}\n')
-        fs.writeFileSync(path.join(wd, 'swap.mjs'), 'swapAppend()\nexport default function pick(ctx) { return [1, 4, 7, 10, 13, 16].map((s) => (s + ctx.k) % ctx.n) }\n')
+    it('評估紀錄:成品所在之資料夾不存在 ⇒ 不評估(離開碼 2)、不記, 亦不為記錄而建出資料夾', () => {
+        let { root } = makeSynthProject(t.dir, 'evalsNoDir', { init: false })
+        let ghost = path.join(root, 'rsi', 'work', 'ghost')
+        let r = runEntry(root, ['src', 'cli', 'eval.mjs'], ['--pick', path.join(ghost, 'pick.mjs'), '--mode', 'quick'])
+        assert.equal(r.status, 2, r.out.join('\n') + r.err)
+        assert(r.out.some((l) => l.startsWith('ERROR PICK_MISSING')), r.out.join('\n'))
+        assert.equal(fs.existsSync(ghost), false)
+        //對照: 資料夾存在而檔案不存在者照記一列
+        fs.mkdirSync(ghost, { recursive: true })
+        assert.equal(runEntry(root, ['src', 'cli', 'eval.mjs'], ['--pick', path.join(ghost, 'pick.mjs'), '--mode', 'quick']).status, 2)
+        let rows = read(path.join(ghost, '.evals.log')).trimEnd().split('\n').map((l) => JSON.parse(l))
+        assert.deepEqual(rows.map((x) => [x.pick, x.ok, x.code]), [['pick.mjs', false, 'PICK_MISSING']])
+    })
+
+    //preloaded, 以預載檔 fpPre 執行 fn(其間所起之子行程皆先載入之)
+    let preloaded = (fpPre, fn) => {
         let old = process.env.NODE_OPTIONS
         process.env.NODE_OPTIONS = `${old || ''} --import=${pathToFileURL(fpPre).href}`.trim()
-        let r = null
         try {
-            r = runEntry(root, ['src', 'cli', 'eval.mjs'], ['--pick', path.join(wd, 'swap.mjs'), '--mode', 'quick'])
+            return fn()
         }
         finally {
             if (old === undefined) {
@@ -211,9 +233,84 @@ describe('檔案之讀寫與 JSONL 之附寫(R-PKG-16、R-RUN-20)', function () 
                 process.env.NODE_OPTIONS = old
             }
         }
+    }
+
+    //附寫之函數取載入時擷取者: 以預載檔給成品一個可換掉 fs 之附寫與寫檔函數之全域函數(成品本身不得匯入模組)
+    it('評估紀錄:載入成品之後 fs 之附寫與寫檔函數被換掉 ⇒ 仍記一列(所用者於載入成品之前擷取)', async () => {
+        let { parseEvalRows } = await import('../src/domain/evalRows.mjs')
+        let { root } = makeSynthProject(t.dir, 'evalsCaptured', { init: false })
+        let wd = path.join(root, 'rsi', 'work', 'n1')
+        fs.mkdirSync(wd, { recursive: true })
+        let fpPre = path.join(root, 'pre.mjs')
+        fs.writeFileSync(fpPre, 'import fs from \'fs\'\nglobalThis.swapAppend = () => {\n    fs.appendFileSync = fs.writeFileSync = () => {\n        throw new Error(\'x\')\n    }\n}\n')
+        fs.writeFileSync(path.join(wd, 'swap.mjs'), 'swapAppend()\nexport default function pick(ctx) { return [1, 4, 7, 10, 13, 16].map((s) => (s + ctx.k) % ctx.n) }\n')
+        let r = preloaded(fpPre, () => runEntry(root, ['src', 'cli', 'eval.mjs'], ['--pick', path.join(wd, 'swap.mjs'), '--mode', 'quick']))
         assert.equal(r.status, 0, r.out.join('\n') + r.err)
         let { rows, nBad } = parseEvalRows(read(path.join(wd, '.evals.log')).split('\n'))
         assert.deepEqual([rows.map((x) => [x.pick, x.ok]), nBad], [[['swap.mjs', true]], 0])
+    })
+
+    //附寫所給之選項與路徑須自帶 Node 會讀之每一個鍵: 未自帶者即沿原型取值, 可被成品改寫(上一案之竄改表只能涵蓋已知之鍵)
+    //  以預載檔記錄 Node 於附寫一列時實際讀取之鍵: 選項包一層只記錄之 Proxy; 路徑(Buffer)之原型換成只記錄之 Proxy(讀到原型者即不是自帶)
+    it('評估紀錄:附寫時 Node 所讀之選項與路徑之鍵皆為自帶(執行環境之版本多讀一鍵者即不過)', () => {
+        let { root } = makeSynthProject(t.dir, 'evalsKeys', { init: false })
+        let wd = path.join(root, 'rsi', 'work', 'n1')
+        fs.mkdirSync(wd, { recursive: true })
+        let fpPre = path.join(root, 'pre.mjs')
+        let fpKeys = path.join(root, 'keys.json')
+        fs.writeFileSync(fpPre, `import fs from 'fs'
+let { existsSync, readFileSync, writeFileSync } = fs
+let rows = []
+let proxyOf = (o, note) => new Proxy(o, {
+    get: (x, k, self) => (note(k, Object.hasOwn(x, k)), Reflect.get(x, k, self)),
+    has: (x, k) => (note(k, Object.hasOwn(x, k)), Reflect.has(x, k)),
+    getOwnPropertyDescriptor: (x, k) => (note(k, Object.hasOwn(x, k)), Reflect.getOwnPropertyDescriptor(x, k)),
+})
+let wrap = (name, f, watch) => (p, ...args) => {
+    if (!watch(p)) {
+        return f(p, ...args)
+    }
+    let r = { name, own: [], inherited: [], isBuffer: Buffer.isBuffer(p) }
+    rows.push(r)
+    let i = args.length - 1
+    if (i >= 0 && args[i] !== null && typeof args[i] === 'object') {
+        args[i] = proxyOf(args[i], (k, own) => (own ? r.own : r.inherited).push(String(k)))
+    }
+    let proto = Object.getPrototypeOf(p)
+    if (r.isBuffer) {
+        Object.setPrototypeOf(p, proxyOf(proto, (k) => r.inherited.push('path.' + String(k))))
+    }
+    try {
+        return f(p, ...args)
+    }
+    finally {
+        r.isBuffer && Object.setPrototypeOf(p, proto)
+    }
+}
+let isLog = (p) => Buffer.from(p).toString().endsWith('.evals.log')
+let isDir = (p) => /[\\\\/]n1$/.test(Buffer.from(p).toString())
+let isText = (g) => (p) => (typeof p === 'string' || Buffer.isBuffer(p)) && g(p)
+fs.existsSync = wrap('exists', existsSync, isText(isDir))
+fs.readFileSync = wrap('read', readFileSync, isText(isLog))
+fs.writeFileSync = wrap('write', writeFileSync, isText(isLog))
+process.on('exit', () => {
+    let n = rows.length
+    //對照: 未自帶 href 之路徑、未自帶 signal 之選項, 此記錄法須看得到
+    fs.readFileSync(Buffer.from(${JSON.stringify(path.join(wd, '.evals.log'))}), { encoding: 'utf8' })
+    writeFileSync(${JSON.stringify(fpKeys)}, JSON.stringify({ rows: rows.slice(0, n), control: rows[n] }))
+})
+`)
+        fs.writeFileSync(path.join(wd, 'pick.mjs'), 'export default function pick(ctx) { return [1, 4, 7, 10, 13, 16].map((s) => (s + ctx.k) % ctx.n) }\n')
+        fs.writeFileSync(path.join(wd, '.evals.log'), '{}\n')
+        let r = preloaded(fpPre, () => runEntry(root, ['src', 'cli', 'eval.mjs'], ['--pick', path.join(wd, 'pick.mjs'), '--mode', 'quick']))
+        assert.equal(r.status, 0, r.out.join('\n') + r.err)
+        let { rows, control } = readJson(fpKeys)
+        assert.deepEqual(rows.map((x) => [x.name, x.isBuffer]), [['exists', true], ['read', true], ['write', true]])
+        assert.deepEqual(rows.map((x) => x.inherited), [[], [], []], '沿原型讀取之鍵')
+        for (let k of ['encoding', 'flag', 'signal']) {
+            assert(rows[1].own.includes(k) && rows[2].own.includes(k), `前提: 有記到 ${k}`)
+        }
+        assert(control.inherited.includes('path.href') && control.inherited.includes('signal') && control.own.includes('encoding'), JSON.stringify(control))
     })
 
     describe('正本:寫到一半失敗 ⇒ 原檔內容不變、不留暫存檔、拋固定訊息', () => {

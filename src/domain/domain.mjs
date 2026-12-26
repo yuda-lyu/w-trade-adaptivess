@@ -3,10 +3,13 @@ import path from 'path'
 import iseint from 'wsemi/src/iseint.mjs'
 import isPidAlive from 'wsemi/src/isPidAlive.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+import mdTable from 'wsemi/src/mdTable.mjs'
+import strOneline from 'wsemi/src/strOneline.mjs'
 import { createRsi, nodeIdOf, specHash, makeNode, peekRound, makePaths, effectiveCatalogOf } from '../engineApi.mjs'
 import { writeFileAtomic, sha } from '../engineProtocol.mjs'
 import { getSettings, readJson, writeJson, FD_ROOT, inputMsgOf } from '../cfg.mjs'
-import { scoreOf } from '../eval/score.mjs'
+import { scoreOf, timePOf, timePassOf, timeMaxOf, timeMarkOf } from '../eval/score.mjs'
+import { pTextOf, TIME_STAT_VERSION } from '../eval/timeStat.mjs'
 import { normUnit } from '../eval/unit.mjs'
 import { profileKeyOf, PROFILE_MSG } from '../eval/profile.mjs'
 import { checkEvalSettings, configMsgOf } from '../eval/barGrid.mjs'
@@ -29,7 +32,7 @@ import { resolveRunConfig, stopFileOf, stopFileExists, pauseFileOf, pauseFileExi
 import { maxArmsOf, refCountsOf, reverifyParOf, docLimitsOf, preflightOf, resourceCfgOf } from '../arsi/rsiNums.mjs'
 import { makeTexts, GUIDE, guideText, OUT_SATURATED_NOTE } from './texts.mjs'
 import { nullDrawsOf, nullFloorText, phaseCountOf, phaseText, phaseCountOfMetrics, phaseCountOfAll } from './factsText.mjs'
-import { makeVerify, summaryOf, notesOf, isHalfOf, scanTrace, UNTRACED_HEAD, shortShareOf, sideFlowIssueOfSt, sideFlowCfgOf, extSurfaceOf, extFlagIssue, extBoardMeansOf, runNodeProc, setGuardExtra, guardExtraOf, EXT_FLAG_HEAD, dirWorkIdsOf, dirNodeIdsOf, allowWorkOf } from './verify.mjs'
+import { makeVerify, summaryOf, notesOf, TIME_HEAD, timeNoteOf, SIDE_ACT_HEAD, sideActNoteOf, isHalfOf, scanTrace, UNTRACED_HEAD, shortShareOf, sideFlowIssueOfSt, sideFlowCfgOf, extSurfaceOf, extFlagIssue, extBoardMeansOf, runNodeProc, setGuardExtra, guardExtraOf, EXT_FLAG_HEAD, dirWorkIdsOf, dirNodeIdsOf, allowWorkOf } from './verify.mjs'
 import { PEAK_HEAD, TWIN_HEAD, isEvalHint as isTwoHint, evalHintBody, evalHintsOfDocs } from './verifyEvalHints.mjs'
 import { exposureCfgOf, exposureOf, isExposureHint, exposureHintOf } from './verifyExposure.mjs'
 import { memberCfgOfSt, memberRecentCapableOf, memberSigOf, memberTagsOf, memberEligibleOf, memberRowOf, isMemberHint, memberHintOf, memberRowOfTree } from './verifyMember.mjs'
@@ -224,6 +227,7 @@ let recentExcessOf = (m) => {
 //compSplitOf, 組成對照之兩版之判定(規則 R-REC-14、R-REC-38; 純函數): m = 節點之正本 metrics, pMax = 階梯 1 之虛無 p
 //  builtin = 內建之組成對照(nullSideAct)之現行條件(超額 > 0、p ≤ pMax、組成可重現之比例 < 0.8)是否成立; recent = recentSideOf(m);
 //  recentOk = 近期版之條件(超額 > 0、p ≤ 同一個 pMax)是否成立(無值者 null); split = 有近期版之值且兩版一過一不過
+//  只比較上列原有之條件; 時間誤差之 p 不在此(hasContentOf 另看; 缺其值或未過者另行標示, 不算「活躍度定義不一致」; 規則 R-EV-64)
 let compSplitOf = (m, pMax) => {
     let c = m && m.nullSideAct
     let builtin = !!c && typeof c.excess === 'number' && c.excess > 0 && typeof c.p === 'number' && c.p <= pMax && !(typeof c.share === 'number' && c.share >= 0.8)
@@ -233,9 +237,23 @@ let compSplitOf = (m, pMax) => {
 }
 //hasContentOf, 「有內容」(規則 R-REC-14、R-REC-38; 純函數; 單一定義 —— 搜尋地圖之量尺與各處之「有內容」、看板與輪末摘要之並列、選配之主鍵 rsi.rankBy 與補位之底共用; 規則 R-REC-49 ⑤):
 //  內建之組成對照之現行條件成立、未自述 notContent, 且有近期活躍度版之值者其條件亦成立(無其值者不看此項); pMax = 階梯 1 之虛無 p
-let hasContentOf = (n, pMax) => {
+//  timeP(選配; 規則 R-EV-64; = settings.score.ladder1.timeP): 給了者, 內建版與(有其值之)近期活躍度版各另須其時間誤差之 p(time.both.pTime)≤ timeP(無其值者不成立; 取值與 scoreOf 共用 timePassOf); 未給者不看(判定逐位不變)
+let hasContentOf = (n, pMax, timeP) => {
     let m = n && n.raw && n.raw.metrics
-    let s = compSplitOf(m, pMax); return s.builtin && s.recentOk !== false && extSurfaceOf(m).notContent.length === 0
+    let s = compSplitOf(m, pMax)
+    return s.builtin && s.recentOk !== false && extSurfaceOf(m).notContent.length === 0 && timePassOf(m && m.nullSideAct, timeP) && (s.recent === null || timePassOf(s.recent, timeP))
+}
+//timeMarksOf, 「有內容」之原有條件成立者之時間誤差之標示(規則 R-EV-64; 純函數; 看板、搜尋地圖、做夢任務書共用; 只標示、不改判定):
+//  內建版: p 大於門檻(timeMaxOf: timeP, 未給者 nullP)⇒ '時間誤差未過(<p>)'、無其值 ⇒ '無時間誤差之值'(timeMarkOf);
+//  近期活躍度版(只在給了 timeP 者, 未給者該值不入任何判定): 無其值 ⇒ '近期版未算時間誤差,須補算'、大於 timeP ⇒ '近期版之時間誤差未過(<p>)'; 原有條件不成立者回空陣列
+let timeMarksOf = (n, pMax, timeP, timeMax) => {
+    if (!hasContentOf(n, pMax)) {
+        return []
+    }
+    let m = n.raw.metrics
+    let r = timeP === undefined ? null : recentSideOf(m)
+    let rp = r === null ? null : timePOf(r)
+    return [timeMarkOf(m.nullSideAct, timeMax), r === null || (rp !== null && rp <= timeP) ? '' : (rp === null ? '近期版未算時間誤差,須補算' : `近期版之時間誤差未過(${pTextOf(rp)})`)].filter(Boolean)
 }
 //neutralDeltaOf(排序鍵所讀之「成品 − 中性執行」之差; 規則 R-REC-40; 取值之唯一來源)於 diagRead.mjs 定義(排序鍵、重放之紀錄與重放另載入 neutralExec 與否之判定共用; 不各自內嵌)
 //rankKeyOf, 排序鍵(規則 R-REC-40; 純函數; 看板與搜尋地圖之「最佳 / 最高」、節點任務書之參考節點、補位之底共用此單一定義): n = 樹上之節點(讀 score.S、raw.replays、raw.metrics)
@@ -1087,8 +1105,15 @@ let makeProject = (st = getSettings(), inject = {}) => {
     //  取值經 evalScoreOf(與評估器之 scoreOf、設定之預檢、任務書同一函數; 排程第 606 項: 數字字串轉為數值; 組裝時之預檢已確認其有效);
     //  nullP 為 0 者取 0(排程第 612 項 ①; R-EV-57: 同一個鍵於 scoreOf 與此處之解讀相同; 原: `|| 0.05` 使 0 取 0.05, 搜尋地圖標「有內容」者較 scoreOf 之階梯 1 寬)
     let contentPMax = () => evalScoreOf(st.score, 'score').ladder1.nullP
+    //contentTimeP, 時間誤差之 p 之上限(settings.score.ladder1.timeP; 選配; 未給 = undefined ⇒ 不納入判定, 只標示; 與 scoreOf 同一個值; 規則 R-EV-64)
+    let contentTimeP = () => evalScoreOf(st.score, 'score').ladder1.timeP
+    //timeClause, 說明文字用: 給了 timeP 者多一句, 未給者為空字串
+    let timeClause = () => (contentTimeP() === undefined ? '' : `、時間誤差之 p ≤ ${contentTimeP()}`)
+    //timeMarksNode, 時間誤差之標示(模組層之 timeMarksOf); timeCellOf, 組成對照之時間誤差之 p(無其值者 —)
+    let timeMarksNode = (n) => timeMarksOf(n, contentPMax(), contentTimeP(), timeMaxOf(st.score))
+    let timeCellOf = (c) => pTextOf(timePOf(c))
     //hasContentNode, 「有內容」(模組層之 hasContentOf; 搜尋地圖、並列、主鍵、補位之底共用; 規則 R-REC-49 ⑤)
-    let hasContentNode = (n) => hasContentOf(n, contentPMax())
+    let hasContentNode = (n) => hasContentOf(n, contentPMax(), contentTimeP())
     //actSplitOf, 「活躍度定義不一致」(規則 R-REC-38): 有近期活躍度版之值、且其條件與內建之組成對照之現行條件一過一不過者回 compSplitOf 之結果, 否則 null;
     //  擴充診斷自述 notContent 者不標(其組成對照本即不計為挑選內容; 規則 R-REC-22)
     let actSplitOf = (n) => {
@@ -1131,7 +1156,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         }
         let descOf = (n) => {
             let h = readJson(path.join(st.records.workDir, n.id, 'harness_full.json'))
-            return h && h.pickMeta && h.pickMeta.desc ? String(h.pickMeta.desc).replace(/\|/g, '/').replace(/\s+/g, ' ').slice(0, 160) : ''
+            return h && h.pickMeta && h.pickMeta.desc ? strOneline(String(h.pickMeta.desc), 160) : ''
         }
         let pBt = `${st.periods.backtest.start.slice(0, 10)} ~ ${st.periods.backtest.end.slice(0, 10)}`
         L.push(byKey ? (byC ? '## 節點一覽(未被否決者在前;其內依挑選內容由高至低 —— 見表前之「主鍵」一段)' : '## 節點一覽(未被否決者在前;其內依排序鍵由高至低 —— 見表前之「排序鍵」一段)') : '## 節點一覽(未被否決者在前;其內依回測期之 S 由高至低)')
@@ -1144,7 +1169,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         let sfBase = sideFlowCfgOf(st.score && st.score.sideFlow).baseShort
         L.push('「同訊號量超額」= 與訊號量相當之隨機選集比;「同活躍度超額」= 與活躍度分層相同之隨機選集比(兩者皆於選集之每隻訊號數偏離全體隨機逾 10% 時才有,「—」表示訊號量與全體隨機相當)。「下單之做空比例」= 做空單 ÷ 全部下單(訓練期之診斷 / 回測期;全體隨機約 ' + `${sfBase.train} / ${sfBase.backtest}` + '):席次之做多比例正常而兩期皆遠高(或遠低)於隨機者,下單流量偏在一側 —— 是兩側活躍度不對稱所致之組成,不是挑選內容。「換種子與同分次序之 S」= 迴圈同時換亂數種子與同分次序(ctx.meta.tie、同一進場棒之訊號先後)重放之 S:含隨機抽取或主鍵大量同分之成品其結果隨之波動,與主分數相差很大者主分數不可靠;「—」= 第一次重放之選集與 S 皆與主分數相同,不依賴兩者。其右一欄 = 正本與各次重放之平均(S;組成對照之超額 / 近期活躍度之組成對照之超額):**判定量會隨抽取而變之成品,以這個平均判內容,不以單抽**。')
         L.push('')
-        L.push('**「組成對照」= 同側同活躍度虛無**:把選集之每一隻換成同方向、活躍度名次相鄰之隨機一隻。「可重現」= 該隨機替換之等效年化 ÷ 成品之等效年化:接近 100% 表示成品之績效來自「方向 × 活躍度」之組成,不是挑中了哪幾隻(0% = 組成是逆風)。**「幾何對照」**再匹配該側內之止盈 / 止損三等分(只供判讀、不入階梯)。**有無挑選內容,以這兩欄之超額與 p 判讀**;標「*」者其每隻訊號數與做多比例皆與全體隨機相近(組成對照不入階梯 1)。')
+        L.push('**「組成對照」= 同側同活躍度虛無**:把選集之每一隻換成同方向、活躍度名次相鄰之隨機一隻。「可重現」= 該隨機替換之等效年化 ÷ 成品之等效年化:接近 100% 表示成品之績效來自「方向 × 活躍度」之組成,不是挑中了哪幾隻(0% = 組成是逆風)。**「幾何對照」**再匹配該側內之止盈 / 止損三等分(只供判讀、不入階梯)。**有無挑選內容,先以這兩欄之超額與 p 初判**;p 只含「換一批隨機策略」之起伏,不含「換一段期間」之起伏,故另看**「時間誤差之 p」**(定義見合約 §5):' + `前者已過而後者 > ${timeMaxOf(st.score)} 者標「時間誤差未過」(尚未排除期間運氣;週數少時只代表分辨不出)、無其值者標「無時間誤差之值」(升版前之評估,或週數不足而無從估計)。` + '標「*」者其每隻訊號數與做多比例皆與全體隨機相近(組成對照不入階梯 1)。')
         L.push('')
         //擴充診斷自帶之看板值(規則 R-REC-21): 各診斷於回傳物件帶 board / boardLabel 者列於「擴充診斷之看板值」一欄(「診斷名 值」; 多個以分號相隔); 欄名之意義列於表前
         let extCellsOf = (n) => extSurfaceOf(n.raw && n.raw.metrics).cells
@@ -1226,8 +1251,16 @@ let makeProject = (st = getSettings(), inject = {}) => {
             L.push('')
         }
         let keyNoteAt = L.length
-        L.push(`| 節點 | 臂 | 起點 | S | 最差相位 | ${phT('相位', nodes)}平均 | 階梯 | 否決 | 虛無均 | 超額 | z | 虛無 p | 同訊號量超額 / p | 同活躍度超額 / p | 組成對照之超額 / p / 可重現 | 幾何對照之超額 / p | 換種子與同分次序之 S | 正本與重放之 S 之均;超額之均(組成對照 / 近期活躍度版)${anyXm ? ';擴充診斷之看板值之均' : ''} | 擴充診斷之看板值 |${anyMember ? ' 成員穩健性(保持率 中位 / 最小;負之半庫 / 半庫數) |' : ''} 每隻訊號數 | 做多比例 | 下單之做空比例(訓練期 / 回測期) | 月均單 | 最大持倉 | 選集大小 | 可信度 |${formGate ? ' 形式 |' : ''} 輪 | 成品之機制(自述) |`)
-        L.push(`|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|${anyMember ? '---|' : ''}${formGate ? '---|' : ''}`)
+        //各表經 mdTable 逐格轉換(成品之自述、擴充診斷之看板值、臂之名稱等為外來文字, 可含豎線與換行; 規則 R-REC-56); 選用之欄以 [] 或 [值] 併入, 欄名與各列同一個條件
+        let heads = [
+            '節點', '臂', '起點', 'S', '最差相位', `${phT('相位', nodes)}平均`, '階梯', '否決', '虛無均', '超額', 'z', '虛無 p',
+            '同訊號量超額 / p', '同活躍度超額 / p', '組成對照之超額 / p / 時間誤差之 p / 可重現', '幾何對照之超額 / p', '換種子與同分次序之 S',
+            `正本與重放之 S 之均;超額之均(組成對照 / 近期活躍度版)${anyXm ? ';擴充診斷之看板值之均' : ''}`, '擴充診斷之看板值',
+            ...(anyMember ? ['成員穩健性(保持率 中位 / 最小;負之半庫 / 半庫數)'] : []),
+            '每隻訊號數', '做多比例', '下單之做空比例(訓練期 / 回測期)', '月均單', '最大持倉', '選集大小', '可信度',
+            ...(formGate ? ['形式'] : []),
+            '輪', '成品之機制(自述)',
+        ]
         //正本與各次重放之平均(規則 R-EV-24): S、組成對照之超額、近期活躍度之組成對照之超額; 無重放(結果不依賴種子與同分次序)者即正本
         let avgOf = (n) => {
             let m = n.raw && n.raw.metrics
@@ -1245,12 +1278,43 @@ let makeProject = (st = getSettings(), inject = {}) => {
         }
         let sorted = byKey ? sortedK : sortedS
         let f1 = (x) => (typeof x === 'number' ? x.toFixed(1) : '')
-        for (let n of sorted) {
+        L.push(mdTable(heads, sorted.map((n) => {
             let m = n.raw && n.raw.metrics
             let nu = m && m.null
             let sd = n.raw && Array.isArray(n.raw.seedS) && n.raw.seedS.length ? n.raw.seedS.map((v) => f1(v)).join(' / ') : '—'
-            L.push(`| \`${n.id}\` | ${armsLabel(n)}${hintOf(n, TWIN_HEAD) ? ' 選集與他節點相同' : ''} | ${n.spec.base ? String(n.spec.base).slice(0, 8) : '無'} | **${n.score ? n.score.S : ''}**${keyNoteOf(n)}${hintOf(n, PEAK_HEAD) ? ' 單峰交付' : ''}${expoMark(n)} | ${m ? f1(m.op.eqYr.min) : ''} | ${m ? f1(m.op.eqYr.mean) : ''} | ${n.score ? n.score.ladder : ''} | ${vetoedOf(n) ? '是' : '否'} | ${nu ? f1(nu.mean) : ''} | ${nu ? f1(nu.excess) : ''} | ${nu ? f1(nu.z) : ''} | ${nu ? nu.p : ''} | ${m && m.nullVol ? `${f1(m.nullVol.excess)} / ${m.nullVol.p}` : '—'} | ${m && m.nullAct ? `${f1(m.nullAct.excess)} / ${m.nullAct.p}` : '—'} | ${m && m.nullSideAct ? `${f1(m.nullSideAct.excess)} / ${m.nullSideAct.p} / ${typeof m.nullSideAct.share === 'number' ? `${Math.round(m.nullSideAct.share * 100)}%` : '—'}${m.nullSideAct.triggered === false ? ' *' : ''}${ncOf(n).length ? ' ※' : ''}` : '—'}${actSplitOf(n) ? ' 活躍度定義不一致' : ''} | ${m && m.nullSideGeo ? `${f1(m.nullSideGeo.excess)} / ${m.nullSideGeo.p}` : '—'} | ${sd} | ${avgOf(n)} | ${extCellsOf(n).map((c) => `${c.name} ${c.value}`).join(';') || '—'} |${anyMember ? ` ${memberCellOf(n)} |` : ''} ${m && m.sel && typeof m.sel.sigPerPick === 'number' ? m.sel.sigPerPick.toFixed(2) : ''} |${m && m.sel && typeof m.sel.longRatio === 'number' ? m.sel.longRatio.toFixed(2) : ''} | ${n.raw && n.raw.train && typeof n.raw.train.shortShare === 'number' && shortShareOf(m) !== null ? `${n.raw.train.shortShare.toFixed(2)} / ${shortShareOf(m).toFixed(2)}` : '—'} | ${m ? m.op.monthlyOrders.mean.toFixed(0) : ''} | ${m ? m.op.peakHold.max : ''} | ${m && m.sel ? f1(m.sel.sizeMean) : ''} | ${(n.evidence && n.evidence.trust) || '未審'}${formGate ? ` | ${formLabelOf(formOf(n))}` : ''} | ${roundName(n.round)} | ${descOf(n)} |`)
-        }
+            return [
+                `\`${n.id}\``,
+                `${armsLabel(n)}${hintOf(n, TWIN_HEAD) ? ' 選集與他節點相同' : ''}`,
+                n.spec.base ? String(n.spec.base).slice(0, 8) : '無',
+                `**${n.score ? n.score.S : ''}**${keyNoteOf(n)}${hintOf(n, PEAK_HEAD) ? ' 單峰交付' : ''}${expoMark(n)}`,
+                m ? f1(m.op.eqYr.min) : '',
+                m ? f1(m.op.eqYr.mean) : '',
+                n.score ? n.score.ladder : '',
+                vetoedOf(n) ? '是' : '否',
+                nu ? f1(nu.mean) : '',
+                nu ? f1(nu.excess) : '',
+                nu ? f1(nu.z) : '',
+                nu ? nu.p : '',
+                m && m.nullVol ? `${f1(m.nullVol.excess)} / ${m.nullVol.p}` : '—',
+                m && m.nullAct ? `${f1(m.nullAct.excess)} / ${m.nullAct.p}` : '—',
+                `${m && m.nullSideAct ? `${f1(m.nullSideAct.excess)} / ${m.nullSideAct.p} / ${timeCellOf(m.nullSideAct)} / ${typeof m.nullSideAct.share === 'number' ? `${Math.round(m.nullSideAct.share * 100)}%` : '—'}${m.nullSideAct.triggered === false ? ' *' : ''}${ncOf(n).length ? ' ※' : ''}` : '—'}${actSplitOf(n) ? ' 活躍度定義不一致' : ''}${timeMarksNode(n).map((s) => ` ${s}`).join('')}`,
+                m && m.nullSideGeo ? `${f1(m.nullSideGeo.excess)} / ${m.nullSideGeo.p}` : '—',
+                sd,
+                avgOf(n),
+                extCellsOf(n).map((c) => `${c.name} ${c.value}`).join(';') || '—',
+                ...(anyMember ? [memberCellOf(n)] : []),
+                m && m.sel && typeof m.sel.sigPerPick === 'number' ? m.sel.sigPerPick.toFixed(2) : '',
+                m && m.sel && typeof m.sel.longRatio === 'number' ? m.sel.longRatio.toFixed(2) : '',
+                n.raw && n.raw.train && typeof n.raw.train.shortShare === 'number' && shortShareOf(m) !== null ? `${n.raw.train.shortShare.toFixed(2)} / ${shortShareOf(m).toFixed(2)}` : '—',
+                m ? m.op.monthlyOrders.mean.toFixed(0) : '',
+                m ? m.op.peakHold.max : '',
+                m && m.sel ? f1(m.sel.sizeMean) : '',
+                (n.evidence && n.evidence.trust) || '未審',
+                ...(formGate ? [formLabelOf(formOf(n))] : []),
+                roundName(n.round),
+                descOf(n),
+            ]
+        })))
         L.push('')
         L.push('## 各可選臂')
         L.push('')
@@ -1259,10 +1323,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
         let armNoteAt = L.length
         L.push('「含此臂之節點」= 指派到此臂之節點(已試);「其中交付版未作用」= 試過後於交付版關閉、或交付版未實現此臂者(節點一覽之「臂」欄標「未作用」)。**最佳 S 與最佳超額只計此臂於交付版作用中之節點** —— 未作用者之分數是其餘各臂之成績。臂之定義經修訂後,原節點依新定義不屬該臂者(節點一覽標「依修訂後之定義不屬此臂」)不算試過:該臂若無其他節點,列於表末之「未試之可選臂」。')
         L.push('')
-        L.push('| 臂 | 層 | 名稱 | 含此臂之節點 | 其中交付版未作用 | 回測期最佳 S | 回測期最佳超額 |')
-        L.push('|---|---|---|---|---|---|---|')
         let untried = []
-        for (let a of selectable) {
+        L.push(mdTable(['臂', '層', '名稱', '含此臂之節點', '其中交付版未作用', '回測期最佳 S', '回測期最佳超額'], selectable.map((a) => {
             let ns = nodes.filter((n) => n.spec.arms.includes(a.id))
             if (!ns.some((n) => triedArmsOf(n).includes(a.id))) {
                 untried.push(a.id)
@@ -1280,8 +1342,16 @@ let makeProject = (st = getSettings(), inject = {}) => {
             let kbNote = (n) => (byC ? `(依挑選內容;${contentValOf(n) === null ? `${noValueWhy(n)},排序鍵 ${kvOf(n).toFixed(1)}` : `內容 ${contentValOf(n).toFixed(1)}`})` : `(依排序鍵;排序鍵 ${kvOf(n).toFixed(1)})`)
             //rsi.formGate 開啟者(規則 R-REC-54): 次序不變, 於最佳 S 之後註明該成品之形式(kb: 依鍵之最佳; 未因鍵改選者其 S 即最大值)
             let kbForm = formGate && ss.length && kb ? ` ${formLabelOf(formOf(kb))}` : ''
-            L.push(`| ${a.id} | ${a.layer} | ${a.title} | ${ns.length} | ${ns.length - act.length || '—'} | ${ss.length ? (kbHit ? `${kb.score.S.toFixed(1)}${kbNote(kb)}` : Math.max(...ss).toFixed(1)) : '—'}${kbForm} | ${ex.length ? Math.max(...ex).toFixed(1) : '—'} |`)
-        }
+            return [
+                a.id,
+                a.layer,
+                a.title,
+                ns.length,
+                ns.length - act.length || '—',
+                `${ss.length ? (kbHit ? `${kb.score.S.toFixed(1)}${kbNote(kb)}` : Math.max(...ss).toFixed(1)) : '—'}${kbForm}`,
+                ex.length ? Math.max(...ex).toFixed(1) : '—',
+            ]
+        })))
         L.push('')
         L.push(`未試之可選臂(${untried.length}):${untried.join('、') || '無'}`)
         L.push('')
@@ -1328,7 +1398,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         let ncOf = (n) => extSurfaceOf(n.raw && n.raw.metrics).notContent
         //hasContent, 「有內容」(規則 R-REC-14、R-REC-38): 內建之組成對照之現行條件成立、未自述 notContent, 且有近期活躍度版之值者其條件亦成立(無其值者不看此項)
         //  定義在模組層之 hasContentOf(並列、主鍵與補位之底共用同一定義; 規則 R-REC-49 ⑤)
-        let hasContent = (n) => hasContentOf(n, pMax)
+        let hasContent = (n) => hasContentOf(n, pMax, contentTimeP())
         let trustOf = (n) => (n.evidence && n.evidence.trust) || null
         let vetoedOf = (n) => !!(n.score && n.score.flags && n.score.flags.vetoed)
         let sOf = (n) => (n.score && typeof n.score.S === 'number' ? n.score.S : null)
@@ -1392,18 +1462,22 @@ let makeProject = (st = getSettings(), inject = {}) => {
         L.push('')
         //近期活躍度版之組成對照(規則 R-REC-38): 樹上至少一個節點有其值時, 「有內容」之說明多一句(無則逐字不變)
         let nRecent = nodes.filter((n) => recentSideOf(n.raw && n.raw.metrics)).length
-        let recentClause = nRecent ? `成品另有近期活躍度版之組成對照(擴充診斷 \`nullRecentAct\` 之 \`side\`;樹上 ${nRecent} 個節點有其值)者,另須其超額 > 0、p ≤ ${pMax}:內建版以決策日以前之累計活躍度匹配,不扣除「近期才變活躍 / 變安靜」之組成;近期版以近窗之活躍度匹配,又不匹配依靜態累計活躍度挑選者之挑選變數 —— 單看任一版皆可能誤判,故兩版皆過才計;一過一不過者(${nodes.filter((n) => actSplitOf(n)).length} 個)於譜系標「活躍度定義不一致」,不計入「有內容」與量尺。` : ''
-        L.push(`**「有內容」**= 組成對照(同側同活躍度虛無)之超額 > 0、p ≤ ${pMax},且組成可重現之比例 < 80%(扣掉「方向 × 活躍度」後仍贏過隨機);未被否決。擴充診斷自述「組成對照不是挑選內容之量」之成品(例:執行規則非中性且本身帶來大增益者,其組成對照共用該規則)不計入,譜系於其組成對照後註明理由。${recentClause}**「可信」**= 做夢審計為 trusted。`)
+        let recentClause = nRecent ? `成品另有近期活躍度版之組成對照(擴充診斷 \`nullRecentAct\` 之 \`side\`;樹上 ${nRecent} 個節點有其值)者,另須其超額 > 0、p ≤ ${pMax}${timeClause()}:內建版以決策日以前之累計活躍度匹配,不扣除「近期才變活躍 / 變安靜」之組成;近期版以近窗之活躍度匹配,又不匹配依靜態累計活躍度挑選者之挑選變數 —— 單看任一版皆可能誤判,故兩版皆過才計;一過一不過者(${nodes.filter((n) => actSplitOf(n)).length} 個)於譜系標「活躍度定義不一致」,不計入「有內容」與量尺。` : ''
+        L.push(`**「有內容」**= 組成對照(同側同活躍度虛無)之超額 > 0、p ≤ ${pMax}${timeClause()},且組成可重現之比例 < 80%(扣掉「方向 × 活躍度」後仍贏過隨機);未被否決。擴充診斷自述「組成對照不是挑選內容之量」之成品(例:執行規則非中性且本身帶來大增益者,其組成對照共用該規則)不計入,譜系於其組成對照後註明理由。${recentClause}**此為機械判準,不等於已證實有挑選內容**:p 不含「換一段期間」之起伏,譜系並列時間誤差之 p(定義見合約 §5),其餘條件成立而該 p > ${timeMaxOf(st.score)} 者標「時間誤差未過(p 值)」、無其值者標「無時間誤差之值」(${contentTimeP() === undefined ? '只標示,不改判定' : '設定 `score.ladder1.timeP` 已納入判定:兩者皆不計入;有近期活躍度版之值而未算時間誤差者標「近期版未算時間誤差,須補算」'})。**「可信」**= 做夢審計為 trusted。`)
         L.push('')
         L.push('## 1. 逐輪趨勢')
         L.push('')
         let keyNoteAt = L.length
-        L.push('**進度之量尺 = 「有內容且可信」者之最高者**,列其 S / 最差相位 / ' + phT('相位', nodes) + '平均 / 對組成對照之超額 / 組成之水準(組成對照之均;S ≈ 組成之水準 + 挑選內容,判進度以超額為主)。**「挑選內容」= 超額之均**:選集之每隻訊號數為全體隨機之 2 倍以上者用近期活躍度版之組成對照,其餘用內建者,取正本與各次重放之平均;挑選內容最高者不等於 S 最高者時兩者並列。「本輪最高 S」含組成,不作量尺。' + (formGate ? '**量尺只計〔機制〕**(設定 `rsi.formGate`;形式 = 做夢之審計所定或主控補記):量尺與「量尺之子集」只取形式為〔機制〕之成品,〔線索〕與未歸類者之最高另列於末欄,只看出趨勢、不是進度;其餘之「最高」次序不變,於節點之後註明形式。' : ''))
+        L.push('**進度之量尺 = 「有內容且可信」者之最高者**,列其 S / 最差相位 / ' + phT('相位', nodes) + '平均 / 對組成對照之超額 / 組成之水準(組成對照之均;S ≈ 組成之水準 + 挑選內容,判進度以超額為主)。**「挑選內容」= 超額之均**:選集之每隻訊號數為全體隨機之 2 倍以上者用近期活躍度版之組成對照,其餘用內建者,取正本與各次重放之平均;挑選內容最高者不等於 S 最高者時兩者並列。最高者是從多個成品挑出,其 p 與時間誤差之 p 皆偏小,校正作法見合約 §5。「本輪最高 S」含組成,不作量尺。' + (formGate ? '**量尺只計〔機制〕**(設定 `rsi.formGate`;形式 = 做夢之審計所定或主控補記):量尺與「量尺之子集」只取形式為〔機制〕之成品,〔線索〕與未歸類者之最高另列於末欄,只看出趨勢、不是進度;其餘之「最高」次序不變,於節點之後註明形式。' : ''))
         L.push('')
-        L.push('| 輪 | 節點(探索 / 驗證) | 新試之臂 | 本輪最高 S(含組成) | 量尺:截至該輪「有內容且可信」之最高者(S / 最差相位 / ' + phT('相位', nodes) + '平均 / 超額 / 組成之水準) | 截至該輪「有內容」之最高 S(含部分可信與未審) | 做夢之方向(向內 / 向外;探索中押新家族者) | 前次方向之回顧(成立 / 不成立 / 其他) | 整體研判(集中度 / 進度 / 局部最佳點之風險) |' + (formGate ? ' 〔線索〕之最高(供趨勢參考;「有內容且可信」之〔線索〕與未歸類者) |' : ''))
-        L.push('|---|---|---|---|---|---|---|---|---|' + (formGate ? '---|' : ''))
+        let headsRound = [
+            '輪', '節點(探索 / 驗證)', '新試之臂', '本輪最高 S(含組成)',
+            `量尺:截至該輪「有內容且可信」之最高者(S / 最差相位 / ${phT('相位', nodes)}平均 / 超額 / 組成之水準)`,
+            '截至該輪「有內容」之最高 S(含部分可信與未審)', '做夢之方向(向內 / 向外;探索中押新家族者)', '前次方向之回顧(成立 / 不成立 / 其他)', '整體研判(集中度 / 進度 / 局部最佳點之風險)',
+            ...(formGate ? ['〔線索〕之最高(供趨勢參考;「有內容且可信」之〔線索〕與未歸類者)'] : []),
+        ]
         let seenArms = new Set()
-        for (let r of rounds) {
+        L.push(mdTable(headsRound, rounds.map((r) => {
             let ns = nodes.filter((n) => n.round === r)
             let upTo = nodes.filter((n) => n.round <= r && !vetoedOf(n) && trustOf(n) !== 'untrusted')
             let nV = ns.filter((n) => typeOfNode(n) === 'verify').length
@@ -1436,11 +1510,22 @@ let makeProject = (st = getSettings(), inject = {}) => {
             }
             let cand = upTo.filter((n) => hasContent(n) && trustOf(n) === 'trusted' && (!formGate || isMech(n)))
             let gauge = gaugeCellOf(cand, formGate ? '—(尚無〔機制〕之成品)' : '—')
-            let clueCell = formGate ? ` ${gaugeCellOf(upTo.filter((n) => hasContent(n) && trustOf(n) === 'trusted' && !isMech(n)), '—')} |` : ''
+            let clueCell = formGate ? [gaugeCellOf(upTo.filter((n) => hasContent(n) && trustOf(n) === 'trusted' && !isMech(n)), '—')] : []
             let exps = dirs.filter((x) => x.type !== 'verify')
             let hasFam = dirs.some((x) => typeof x.newFamily === 'boolean')
-            L.push(`| ${roundName(r)} | ${ns.length}(${ns.length - nV} / ${nV}) | ${newArms.length} | ${tagOf(ns)} | ${gauge} | ${tagOf(upTo.filter(hasContent))} | ${d ? `${dirs.length - nOut} / ${nOut};${hasFam ? `${exps.filter((x) => x.newFamily === true).length} / ${exps.length}` : '未標'}` : '—'} | ${pd && pd.total ? `${pd.confirmed || 0} / ${pd.refuted || 0} / ${pd.total - (pd.confirmed || 0) - (pd.refuted || 0)}` : '—'} | ${ov ? `${lab(ov.coverage)} / ${lab(ov.progress)} / ${lab(ov.localOptimum)}` : '—'} |${clueCell}`)
-        }
+            return [
+                roundName(r),
+                `${ns.length}(${ns.length - nV} / ${nV})`,
+                newArms.length,
+                tagOf(ns),
+                gauge,
+                tagOf(upTo.filter(hasContent)),
+                d ? `${dirs.length - nOut} / ${nOut};${hasFam ? `${exps.filter((x) => x.newFamily === true).length} / ${exps.length}` : '未標'}` : '—',
+                pd && pd.total ? `${pd.confirmed || 0} / ${pd.refuted || 0} / ${pd.total - (pd.confirmed || 0) - (pd.refuted || 0)}` : '—',
+                ov ? `${lab(ov.coverage)} / ${lab(ov.progress)} / ${lab(ov.localOptimum)}` : '—',
+                ...clueCell,
+            ]
+        })))
         //量尺之子集(規則 R-REC-27): 擴充診斷自述 subset(子集之名稱)之成品, 依子集另列其內「有內容且可信」之最高者 —— 與上表之量尺並列、不取代
         //  子集之定義(例: 時效 ≥ 15)由診斷自述, 迴圈不寫死哪一個診斷; 另列該診斷之覆蓋(幾個候選有此診斷之值), 無值者不屬任何子集
         {
@@ -1477,24 +1562,23 @@ let makeProject = (st = getSettings(), inject = {}) => {
         L.push('')
         L.push('「已試之臂」「含此層之節點」依指派之臂計(試過後於交付版關閉者也算試過);**「其中有內容者」與其最高 S 只計此層之臂於交付版作用中之節點**(未作用之臂見看板之節點一覽)。')
         L.push('')
-        L.push('| 層 | 可選臂 | 已試之臂 | 含此層之節點 | 其中最近 2 輪 | 其中有內容者 | 有內容者之最高 S | 未試之臂 |')
-        L.push('|---|---|---|---|---|---|---|---|')
         let last2 = rounds.slice(-2)
         let tried = new Set(nodes.flatMap((n) => triedArmsOf(n)))
         let layerIds = [...new Set(selectable.map((a) => a.layer))].sort()
-        for (let ly of layerIds) {
+        L.push(mdTable(['層', '可選臂', '已試之臂', '含此層之節點', '其中最近 2 輪', '其中有內容者', '有內容者之最高 S', '未試之臂'], layerIds.map((ly) => {
             let arms = selectable.filter((a) => a.layer === ly)
             let ns = nodes.filter((n) => layersOf(n).includes(ly))
             let cs = ns.filter((n) => activeLayersOf(n).includes(ly) && hasContent(n) && !vetoedOf(n) && trustOf(n) !== 'untrusted')
             let un = arms.filter((a) => !tried.has(a.id)).map((a) => a.id)
-            L.push(`| ${ly} ${catalog.layers[ly] || ''} | ${arms.length} | ${arms.length - un.length} | ${ns.length} | ${ns.filter((n) => last2.includes(n.round)).length} | ${cs.length} | ${tagOf(cs)} | ${un.join('、') || '—'} |`)
-        }
+            return [`${ly} ${catalog.layers[ly] || ''}`, arms.length, arms.length - un.length, ns.length, ns.filter((n) => last2.includes(n.round)).length, cs.length, tagOf(cs), un.join('、') || '—']
+        })))
         L.push('')
         L.push('## 3. 譜系(起點鏈;縮排 = 以上一層為起點)')
         L.push('')
         //機制家族: 取最近一份有歸類之做夢文件(synthesis.overview.families); 節點 id 以完整或前綴比對
         let famDoc = records.listDreamDocs().filter((d) => d.synthesis && d.synthesis.overview && Array.isArray(d.synthesis.overview.families) && d.synthesis.overview.families.length).sort((a, b) => b.round - a.round)[0] || null
-        let fams = famDoc ? famDoc.synthesis.overview.families : []
+        //  家族名為做夢 agent 所寫: 於讀入處併為一行並限長(與共同儲存區同為 160 字; 規則 R-REC-56), 其後之比對與輸出皆用此值
+        let fams = famDoc ? famDoc.synthesis.overview.families.map((f) => ({ ...f, name: strOneline(String(f.name), 160) })) : []
         let famOf = (n) => {
             let f = fams.find((x) => (x.nodes || []).some((id) => typeof id === 'string' && id.length >= 8 && n.id.startsWith(id))); return f ? f.name : null
         }
@@ -1511,7 +1595,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         }
         let descOf = (n) => {
             let h = readJson(path.join(st.records.workDir, n.id, 'harness_full.json'))
-            return h && h.pickMeta && h.pickMeta.desc ? String(h.pickMeta.desc).replace(/\|/g, '/').replace(/\s+/g, ' ').slice(0, 90) : ''
+            return h && h.pickMeta && h.pickMeta.desc ? strOneline(String(h.pickMeta.desc), 90) : ''
         }
         L.push(`各列:臂(輪;類型;S;組成對照之超額 / p;可信度)〔機制家族${famDoc ? `:做夢 ${roundName(famDoc.round)} 之歸類` : ':尚未歸類'}〕;有起點者另列**相對起點之差**(ΔS、Δ超額);「用到」= 成品所用之 \`ctx\` 介面(資訊源之線索);末為成品之自述。**譜系不等於機制家族**:不同譜系可押同一種結構。`)
         L.push('')
@@ -1540,7 +1624,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             let xs = extSurfaceOf(n.raw && n.raw.metrics).cells.map((x) => `${x.name} ${x.value}`).join('、')
             //兩版一過一不過(規則 R-REC-38): 於組成對照之後標「活躍度定義不一致」與兩版之判定(notContent 者不標; 兩者不並存)
             let sp = actSplitOf(n)
-            L.push(`${'  '.repeat(lv)}- \`${n.id.slice(0, 8)}\` ${armsLabel(n)}(${roundName(n.round)};${typeOfNode(n) === 'verify' ? '驗證' : '探索'};S ${f1(sOf(n))};組成對照 ${c ? `${f1(c.excess)} / p ${c.p}` : '—'}${ncOf(n).length ? `(不計為挑選內容 —— ${ncOf(n).map((x) => `${x.name}: ${x.text}`).join(';')})` : ''}${sp ? `(活躍度定義不一致 —— 內建版${sp.builtin ? '過' : '不過'}、近期活躍度版${sp.recentOk ? '過' : '不過'}:近期版之超額 ${f1(sp.recent.excess)} / p ${sp.recent.p})` : ''};${trustOf(n) || '未審'}${formGate ? `;${formLabelOf(formOf(n))}` : ''}${vetoedOf(n) ? ';否決' : ''}${xMark(n) ? `;**${xMark(n).slice(1, -1)}**` : ''}${hasContent(n) ? ';**有內容**' : ''}${delta}${xs ? `;擴充診斷 ${xs}` : ''}${memberMark(n, true)})〔${famOf(n) || '未歸類'}〕${use.length ? `;用到 ${use.join('、')}` : ''}${ds ? `;${ds}` : ''}`)
+            L.push(`${'  '.repeat(lv)}- \`${n.id.slice(0, 8)}\` ${armsLabel(n)}(${roundName(n.round)};${typeOfNode(n) === 'verify' ? '驗證' : '探索'};S ${f1(sOf(n))};組成對照 ${c ? `${f1(c.excess)} / p ${c.p} / 時間誤差之 p ${timeCellOf(c)}` : '—'}${ncOf(n).length ? `(不計為挑選內容 —— ${ncOf(n).map((x) => `${x.name}: ${x.text}`).join(';')})` : ''}${sp ? `(活躍度定義不一致 —— 內建版${sp.builtin ? '過' : '不過'}、近期活躍度版${sp.recentOk ? '過' : '不過'}:近期版之超額 ${f1(sp.recent.excess)} / p ${sp.recent.p})` : ''};${trustOf(n) || '未審'}${formGate ? `;${formLabelOf(formOf(n))}` : ''}${vetoedOf(n) ? ';否決' : ''}${xMark(n) ? `;**${xMark(n).slice(1, -1)}**` : ''}${hasContent(n) ? ';**有內容**' : ''}${timeMarksNode(n).map((s) => `;${s}`).join('')}${delta}${xs ? `;擴充診斷 ${xs}` : ''}${memberMark(n, true)})〔${famOf(n) || '未歸類'}〕${use.length ? `;用到 ${use.join('、')}` : ''}${ds ? `;${ds}` : ''}`)
             for (let k of (kids.get(n.id) || []).slice().sort((a, b) => a.round - b.round)) {
                 line(k, lv + 1)
             }
@@ -1701,8 +1785,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 excess: n.raw && n.raw.metrics && n.raw.metrics.null ? n.raw.metrics.null.excess : null,
                 vetoed: !!(n.score && n.score.flags && n.score.flags.vetoed),
                 worst: n.raw && n.raw.metrics && n.raw.metrics.op ? n.raw.metrics.op.eqYr.min : null,
-                //組成對照(同側同活躍度虛無; 選集之方向或活躍度偏離全體隨機時才有): 超額、p、組成可重現之比例
-                comp: n.raw && n.raw.metrics && n.raw.metrics.nullSideAct ? { excess: n.raw.metrics.nullSideAct.excess, p: n.raw.metrics.nullSideAct.p, share: n.raw.metrics.nullSideAct.share, triggered: n.raw.metrics.nullSideAct.triggered !== false } : null,
+                //組成對照(同側同活躍度虛無; 選集之方向或活躍度偏離全體隨機時才有): 超額、p、時間誤差之 p(timeP; 無其值者 null)與其標示(marks; 規則 R-EV-64)、組成可重現之比例
+                comp: n.raw && n.raw.metrics && n.raw.metrics.nullSideAct ? { excess: n.raw.metrics.nullSideAct.excess, p: n.raw.metrics.nullSideAct.p, timeP: timePOf(n.raw.metrics.nullSideAct), marks: timeMarksNode(n), share: n.raw.metrics.nullSideAct.share, triggered: n.raw.metrics.nullSideAct.triggered !== false } : null,
                 //幾何對照(同側 × 止盈 / 止損三等分 × 活躍度): 只供判讀
                 geo: n.raw && n.raw.metrics && n.raw.metrics.nullSideGeo ? { excess: n.raw.metrics.nullSideGeo.excess, p: n.raw.metrics.nullSideGeo.p } : null,
                 nEvals: d && d.harness && d.harness.checks && typeof d.harness.checks.nEvals === 'number' ? d.harness.checks.nEvals : null,
@@ -2216,14 +2300,14 @@ let makeProject = (st = getSettings(), inject = {}) => {
     let FILL_RETRY_MAX = 3
     //retryOf, 狀態檔之待重試 → [{ id, n, last, source, [force] }](n = 連續失敗之次數、last = 最後之錯誤、source = 最近一次失敗來自輪末之附算 'round' 或命令列之補算 'cli';
     //  輪末只自動重試來源為輪末者, 輪末之時長才可預期; 舊格式之字串陣列視為 n 1; 無來源者視為命令列;
-    //  force = 強制重算(--force)而失敗之項目 { postfit?: true, ext?: [診斷名] }: 其後之重試(輪末或命令列)對這些項目續為強制重算, 直到成功(不判為「已現行」而移出待重試); 無者不帶此鍵)
-    //  成員穩健性(規則 R-REC-51)之強制重算而失敗者另帶 member: true(有者才帶; 其餘之形不變)
+    //  force = 強制重算(--force)而失敗之項目 { postfit?: true, ext?: [診斷名], time?: true }: 其後之重試(輪末或命令列)對這些項目續為強制重算, 直到成功(不判為「已現行」而移出待重試); 無者不帶此鍵)
+    //  時間誤差(規則 R-EV-64)與成員穩健性(規則 R-REC-51)之強制重算而失敗者另帶 time: true、member: true(有者才帶; 其餘之形不變)
     let forceOf = (v) => {
         if (!isObjF(v)) {
             return null
         }
         let ext = Array.isArray(v.ext) ? [...new Set(v.ext.filter((s) => typeof s === 'string' && s.length > 0))].sort() : []
-        let out = { ...(v.postfit === true ? { postfit: true } : {}), ...(ext.length ? { ext } : {}), ...(v.member === true ? { member: true } : {}) }
+        let out = { ...(v.postfit === true ? { postfit: true } : {}), ...(ext.length ? { ext } : {}), ...(v.time === true ? { time: true } : {}), ...(v.member === true ? { member: true } : {}) }
         return Object.keys(out).length ? out : null
     }
     let retryOf = (arr) => (Array.isArray(arr) ? arr : []).map((x) => (typeof x === 'string' ? { id: x, n: 1, last: null, source: 'cli' } : (x && typeof x === 'object' && typeof x.id === 'string' ? { id: x.id, n: Number.isInteger(x.n) && x.n > 0 ? x.n : 1, last: typeof x.last === 'string' ? x.last : null, source: x.source === 'round' ? 'round' : 'cli', ...(forceOf(x.force) ? { force: forceOf(x.force) } : {}) } : null))).filter(Boolean)
@@ -2328,6 +2412,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
         }
         return rr.code === 2 ? 'config' : 'transient'
     }
+    //timeStateOf, 正本之組成對照是否帶現行之時間誤差(規則 R-EV-64; planFill 之 nodes[].time): 無組成對照者 null(不適用); 有現行版本之值 true; 無其值(評估於加入本欄之前)或版本不同(w-statistic 之輸出改變後)false
+    let timeStateOf = (m) => (isObjF(m.nullSideAct) ? isObjF(m.nullSideAct.time) && m.nullSideAct.time.ver === TIME_STAT_VERSION : null)
     //fillNodesOf, 樹與工作夾之現況(planFill 之 nodes); 無成品檔或無正本之數字者略過並列出
     let fillNodesOf = () => {
         let nodes = []
@@ -2342,7 +2428,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             }
             let hf = readJson(path.join(wd, 'harness_full.json'), null)
             let ext = isObjF(n.raw.metrics.ext) ? n.raw.metrics.ext : {}
-            nodes.push({ id: r.id, pickHash: pickHashOf(fs.readFileSync(fpPick)), evaluatedAt: hf && typeof hf.at === 'string' ? hf.at : null, extNames: Object.keys(ext).filter((k) => isObjF(ext[k])), fill: readFill(st.rsi.root, r.id), selHash: typeof n.raw.metrics.selHash === 'string' ? n.raw.metrics.selHash : null })
+            nodes.push({ id: r.id, pickHash: pickHashOf(fs.readFileSync(fpPick)), evaluatedAt: hf && typeof hf.at === 'string' ? hf.at : null, extNames: Object.keys(ext).filter((k) => isObjF(ext[k])), fill: readFill(st.rsi.root, r.id), selHash: typeof n.raw.metrics.selHash === 'string' ? n.raw.metrics.selHash : null, time: timeStateOf(n.raw.metrics) })
         }
         return { nodes, skipped }
     }
@@ -2410,6 +2496,44 @@ let makeProject = (st = getSettings(), inject = {}) => {
         })
         return surf
     }
+    //TIME_SAME, 補入時間誤差之前核對之欄: 重放所得之組成對照與正本之各值須逐一相同(選集指紋只涵蓋選集與下單序列, 不涵蓋帳本之損益、虛無之抽數與評估期間)
+    let TIME_SAME = ['draws', 'half', 'mean', 'sd', 'p', 'z', 'excess', 'sigPerPick']
+    //timeMissOf, 重放之結果可否補入: 可者 null, 否則理由; m0 = 正本之 metrics, m1 = 重放之 metrics
+    let timeMissOf = (m0, m1) => {
+        if (!isObjF(m1.nullSideAct) || !isObjF(m1.nullSideAct.time)) {
+            return '重放之輸出無時間誤差之值'
+        }
+        return TIME_SAME.every((k) => Object.is(m0.nullSideAct[k], m1.nullSideAct[k])) ? null : '組成對照之值與正本不同(帳本、設定或評估器已變),未併入'
+    }
+    //GEO_SAME, 補入幾何對照之時間誤差之前另核對之欄: 同上, 另含兩個等分數(settings.eval.geoTp、geoSl 可於其後改變, 而選集指紋與組成對照之值不隨之變); TIME_GEO_NOTE, 不同者之註明
+    let GEO_SAME = [...TIME_SAME, 'nTp', 'nSl']
+    let TIME_GEO_NOTE = '幾何對照之設定或值已變,未補其時間誤差'
+    //mergeTime, 補算所得之時間誤差併入樹與節點文件(規則 R-EV-64): 只補 nullSideAct.time 與 nullSideGeo.time, 其餘數字、分數、階梯不動(逐週值 byWeek 不入樹與節點文件);
+    //  幾何對照之各值或等分數與正本不同者不補其時間誤差(該對照不動), 組成對照者照補; 回傳註明之文字(正本無幾何對照、或兩者相同者 null)
+    //  節點文件之補充說明之該列換成本次之值(無此列者緊接組成對照一列之後), 組成對照一列換成現行之語句(值仍為正本者; sideActNoteOf 為唯一之產生處); 寫入之序同 mergeExt(先節點文件、後樹)
+    let mergeTime = (nodeId, m1) => {
+        let m0 = rsi.store.getNode(nodeId).raw.metrics
+        let geoOk = isObjF(m0.nullSideGeo) && isObjF(m1.nullSideGeo) && isObjF(m1.nullSideGeo.time) && GEO_SAME.every((k) => Object.is(m0.nullSideGeo[k], m1.nullSideGeo[k]))
+        let geoNote = isObjF(m0.nullSideGeo) && !geoOk ? TIME_GEO_NOTE : null
+        let merge = (m) => ({ ...m, nullSideAct: { ...m.nullSideAct, time: m1.nullSideAct.time }, ...(geoOk && isObjF(m.nullSideGeo) ? { nullSideGeo: { ...m.nullSideGeo, time: m1.nullSideGeo.time } } : {}) })
+        let d = records.getNodeDoc(nodeId, { strict: true })
+        if (d && d.harness) {
+            let isMemo = (s) => /^\(\d{4}-\d{2}-\d{2} 補入組成對照之時間誤差:/.test(String(s))
+            let notes = (Array.isArray(d.harness.notes) ? d.harness.notes : []).filter((s) => !String(s).startsWith(TIME_HEAD) && !isMemo(s))
+            let i = notes.findIndex((s) => String(s).startsWith(SIDE_ACT_HEAD))
+            if (i >= 0) {
+                notes[i] = sideActNoteOf(m0)
+            }
+            notes.splice(i >= 0 ? i + 1 : notes.length, 0, timeNoteOf(m1.nullSideAct.time, timeMaxOf(st.score)))
+            notes.push(`(${todayTW()} 補入組成對照之時間誤差:選集指紋與組成對照之各值與正本相同,其餘數字未動${geoNote ? `;${geoNote}` : ''})`)
+            d.harness = { ...d.harness, notes, ...(isObjF(d.harness.raw) && isObjF(d.harness.raw.metrics) && isObjF(d.harness.raw.metrics.nullSideAct) ? { raw: { ...d.harness.raw, metrics: merge(d.harness.raw.metrics) } } : {}) }
+            records.putNodeDoc(d)
+        }
+        rsi.store.updateNode(nodeId, (x) => {
+            x.raw = { ...x.raw, metrics: merge(x.raw.metrics) }
+        })
+        return geoNote
+    }
     //mergePostfit, 求解窗後段之值寫入節點文件: harness.postfit = { at, key, row }、摘要之該列(以 POSTFIT_HEAD 開頭者)換成本次之值; 不動樹與其他數字
     let mergePostfit = (nodeId, pf) => {
         let d = records.getNodeDoc(nodeId)
@@ -2421,17 +2545,18 @@ let makeProject = (st = getSettings(), inject = {}) => {
         records.putNodeDoc(d)
     }
     //fillPlanOf, 只求計畫(不評估、不寫任何檔; 命令列 --mode fill --dry): planFill 之結果另帶 skipped
-    //forcedOfRetry, 待重試之 force 欄 → planFill 之 forced { <節點 id>: { postfit?, ext? } }(強制重算而失敗者續為強制重算)
+    //forcedOfRetry, 待重試之 force 欄 → planFill 之 forced { <節點 id>: { postfit?, ext?, time?, member? } }(強制重算而失敗者續為強制重算)
     let forcedOfRetry = (retry) => Object.fromEntries(retry.filter((x) => x.force).map((x) => [x.id, x.force]))
     //  member(選配; 規則 R-REC-51): true 且成員穩健性開啟(settings.rsi.memberCheck)者另計畫合格之成品之成員穩健性; 未給或 false 者計畫與未加入本項時相同
     //fillDrawsOf, 補算之虛無抽數(nullDraws; fill、extFill、fillPlanOf 共用; 排程第 547 項): 未給(undefined 或 null)= null(沿用設定之值); 正整數(數字或其數字字串; 轉為數值後才使用)原樣;
     //  給了而不是正整數(0、負數、小數、非數字、布林、物件)⇒ 拋 invalid opt.nullDraws: must be a positive integer(不帶輸入值; 原: 不合者被靜默當成未給而依設定評估 —— 與使用者所要之縮減不同, 且不報錯)
     let fillDrawsOf = (v) => cfgNumOf(v, null, 'opt.nullDraws', 'posInt')
-    let fillPlanOf = ({ targets = null, postfit = true, ext = true, force = false, nullDraws = null, member = false } = {}) => {
+    //  time(選配; 規則 R-EV-64; 預設 false = 計畫與未加入本項時相同): true 者另計畫正本之組成對照無現行之時間誤差者(--mode fill 給 true; 輪末之附算與 extFill 不給)
+    let fillPlanOf = ({ targets = null, postfit = true, ext = true, force = false, nullDraws = null, member = false, time = false } = {}) => {
         nullDraws = fillDrawsOf(nullDraws)
         let { nodes, skipped } = fillNodesOf()
         let fst = readFillState()
-        let p = planFill({ nodes, diags: diagsOf(toolboxDir), registry: fst.registry, evaluator: evaluatorFpOf(st), now: new Date().toISOString(), targets, postfit, ext, force, forced: forcedOfRetry(fst.retry), nullDraws, member: member === true ? memberPlanOf(nodes) : null })
+        let p = planFill({ nodes, diags: diagsOf(toolboxDir), registry: fst.registry, evaluator: evaluatorFpOf(st), now: new Date().toISOString(), targets, postfit, ext, force, forced: forcedOfRetry(fst.retry), nullDraws, member: member === true ? memberPlanOf(nodes) : null, time: time === true })
         return { ...p, skipped }
     }
     //fill, 附算與補算之執行
@@ -2453,12 +2578,16 @@ let makeProject = (st = getSettings(), inject = {}) => {
     //    已不需計算(完整選項之計畫中為現行)或已不在樹上者移除; 其餘沿用。無紀錄者狀態檔不帶此欄(與改前逐位相同)
     //  member(選配; 規則 R-REC-51; 預設 false = 與未加入本項時相同): true 且成員穩健性開啟者另計畫合格之成品之成員穩健性(targets 內者執行: 每個成品依序 K 次半庫之完整評估, 全部成功才算成功;
     //    targets 以外者入待補算之 member, 一併處理待補算不取); 待重試與不重試之失敗之紀錄之重算計畫(完整選項)於本次計畫此項者另含之
+    //  time(選配; 規則 R-EV-64; 預設 false): true 者另補入正本之組成對照所缺之時間誤差(評估於加入本欄之前、或統計之版本較舊之節點): 與擴充診斷之補算共用同一次完整評估(無待補之診斷者另跑一次, 不載入診斷),
+    //    核對選集指紋與組成對照之各值與正本相同後才併入(幾何對照另行核對, 不同者只補組成對照並註明: 結果之 timeNote); 以樹為準(不記補算檔與不重試之失敗之紀錄: 未補入者下一次 --mode fill 照樣列入計畫)
+    //    暫時性之失敗(含節點文件已寫而樹未寫成)同其他項目入待重試; 強制重算而失敗者記 force.time, 其後之 --mode fill 續為強制重算直到成功(樹上仍有舊值者不因「已現行」而略過);
+    //    未計畫本項之執行(輪末之附算、extFill)不重算本項: 帶 force.time 者照留待重試, 未強制者不為本項而留(樹上無現行之值, 下一次 --mode fill 自會列入計畫)
     //  skip(選配; 輪末之做夢之後之一次所用)= { postfit: [id], member: [id] }: 計畫中所列成品之該項目不執行(同一輪之派做夢之前已執行過者; 失敗者照舊於待重試, 下一次輪末重試)
     //  stage(選配)= 'preDream': 輪末之派做夢之前之一次(摘要之列之寫法見 fillLinesOf; 不更新待重試與不重試之失敗之紀錄, 回傳另帶 tasks; 待重試已達上限之列由做夢之後之一次列出)
     //  prior(選配; 輪末之做夢之後之一次所用)= 同一輪之派做夢之前之一次之回傳(results、tasks): 併入本次之結果以記待重試與不重試之失敗(每輪記一次)
     //  停止檔(排程第 545 項; source 'cli' 者): 工作者於取下一個成品之前檢查狀態根之停止檔 STOP(runner.mjs 之 stopFileExists; 與 g_rsi.mjs 之輪次同一個檔); 存在 ⇒ 不再取新成品、已取者做完、正常結束,
     //    回傳帶 stopped = { file(相對專案根)、done(已取而完成之成品數)、rest(未取之成品數) } 並於 lines 寫「因停止檔提前結束」; 未因停止檔而結束者不帶此鍵(與改前相同)
-    let fill = async ({ targets = null, postfit = true, ext = true, force = false, nullDraws = null, par = null, runEval = runEvalDefault, storeAfter = true, onEach = null, source = 'cli', backlogSec = 0, member = false, skip = null, stage = null, prior = null } = {}) => {
+    let fill = async ({ targets = null, postfit = true, ext = true, force = false, nullDraws = null, par = null, runEval = runEvalDefault, storeAfter = true, onEach = null, source = 'cli', backlogSec = 0, member = false, time = false, skip = null, stage = null, prior = null } = {}) => {
         nullDraws = fillDrawsOf(nullDraws)
         let t0 = Date.now()
         let tCap0 = clockOf()
@@ -2470,7 +2599,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         let evaluator = evaluatorFpOf(st)
         let { nodes, skipped } = fillNodesOf()
         //forced: 前次強制重算而失敗者(待重試之 force 欄)續為強制重算, 直到成功
-        let plan = planFill({ nodes, diags: diagsOf(toolboxDir), registry: prevReg, evaluator, now, targets, postfit, ext, force, forced: forcedOfRetry(fsr.retry), nullDraws, member: member === true ? memberPlanOf(nodes) : null })
+        let plan = planFill({ nodes, diags: diagsOf(toolboxDir), registry: prevReg, evaluator, now, targets, postfit, ext, force, forced: forcedOfRetry(fsr.retry), nullDraws, member: member === true ? memberPlanOf(nodes) : null, time: time === true })
         //skip(輪末之做夢之後之一次): 同一輪之派做夢之前已執行過之項目不再執行(每一項每輪至多一次; 未給者計畫不變)
         let skipPf = isObjF(skip) && Array.isArray(skip.postfit) ? new Set(skip.postfit) : null
         let skipM = isObjF(skip) && Array.isArray(skip.member) ? new Set(skip.member) : null
@@ -2480,9 +2609,9 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 tasks: plan.tasks.map((t) => {
                     let pf = t.postfit && !(skipPf && skipPf.has(t.nodeId))
                     let mb = !!t.member && !(skipM && skipM.has(t.nodeId))
-                    let fo = t.forced ? { postfit: t.forced.postfit === true && pf, ext: t.forced.ext, ...(t.forced.member === true && mb ? { member: true } : {}) } : null
-                    return { nodeId: t.nodeId, postfit: pf, ext: t.ext, keys: { postfit: pf ? t.keys.postfit : null, ext: t.keys.ext, ...(mb ? { member: t.keys.member } : {}) }, ...(mb ? { member: true } : {}), ...(fo && (fo.postfit || fo.ext.length || fo.member) ? { forced: fo } : {}) }
-                }).filter((t) => t.postfit || t.ext.length > 0 || t.member === true),
+                    let fo = t.forced ? { postfit: t.forced.postfit === true && pf, ext: t.forced.ext, ...(t.forced.time === true ? { time: true } : {}), ...(t.forced.member === true && mb ? { member: true } : {}) } : null
+                    return { nodeId: t.nodeId, postfit: pf, ext: t.ext, keys: { postfit: pf ? t.keys.postfit : null, ext: t.keys.ext, ...(mb ? { member: t.keys.member } : {}) }, ...(t.time ? { time: true } : {}), ...(mb ? { member: true } : {}), ...(fo && (fo.postfit || fo.ext.length || fo.time || fo.member) ? { forced: fo } : {}) }
+                }).filter((t) => t.postfit || t.ext.length > 0 || t.time === true || t.member === true),
             }
         }
         //待補算之一併處理(規則 R-REC-41): 待補算之成品(plan.backlog)依樹之索引之序, 以同一套計畫求其待算(force 不及於此)
@@ -2560,13 +2689,16 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 }
             }
             let got = {}
-            if (task.ext.length) {
+            //擴充診斷與時間誤差共用同一次完整評估(時間誤差之補入: 規則 R-EV-64); 只補時間誤差者不載入任何診斷(--ext-only none)
+            let gotTime = null
+            let head = task.ext.length ? '擴充診斷' : '時間誤差'
+            if (task.ext.length || task.time) {
                 let fpOut = path.join(st.rsi.root, FILL_DIR, `${id}.extfill.tmp-${process.pid}.json`)
                 rmQuiet(fpOut)
                 let rr = null
                 let tRun = Date.now()
                 try {
-                    rr = await runEval({ nodeId: id, kind: 'ext', args: ['--pick', fpPick, '--mode', 'full', ...(nullDraws !== null ? ['--null', String(nullDraws)] : []), '--ext-only', task.ext.join(','), '--out', fpOut, '--no-log'] })
+                    rr = await runEval({ nodeId: id, kind: task.ext.length ? 'ext' : 'time', args: ['--pick', fpPick, '--mode', 'full', ...(nullDraws !== null ? ['--null', String(nullDraws)] : []), '--ext-only', task.ext.length ? task.ext.join(',') : 'none', '--out', fpOut, '--no-log'] })
                 }
                 catch (err) {
                     rr = { code: null, timeout: false, error: String((err && err.message) || err) }
@@ -2577,11 +2709,11 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 rmQuiet(fpOut)
                 if ((rr && rr.timeout) || !rr || rr.code !== 0 || !fresh || !o || o.ok !== true || !isObjF(o.metrics)) {
                     kinds.push(failKindOf(rr, o))
-                    errs.push(`擴充診斷:${rr && rr.timeout ? '逾時' : String((o && o.error) || (rr && rr.error) || (rr && rr.code !== 0 ? `離開碼 ${rr.code}` : (!fresh ? '結果檔不是本次之輸出(未寫出或早於本次之起算)' : `離開碼 ${rr ? rr.code : '—'}`))).split('\n')[0].slice(0, 200)}`)
+                    errs.push(`${head}:${rr && rr.timeout ? '逾時' : String((o && o.error) || (rr && rr.error) || (rr && rr.code !== 0 ? `離開碼 ${rr.code}` : (!fresh ? '結果檔不是本次之輸出(未寫出或早於本次之起算)' : `離開碼 ${rr ? rr.code : '—'}`))).split('\n')[0].slice(0, 200)}`)
                 }
                 else if (o.metrics.selHash !== canonSel.get(id)) {
                     kinds.push('reverify')
-                    errs.push(`擴充診斷:選集指紋與正本不同(${o.metrics.selHash} vs ${canonSel.get(id)}):評估器或成品已變,未併入`)
+                    errs.push(`${head}:選集指紋與正本不同(${o.metrics.selHash} vs ${canonSel.get(id)}):評估器或成品已變,未併入`)
                 }
                 else {
                     //診斷之輸出為 { error } 者(診斷本身拋錯; 評估器以 { error } 記之)記為該診斷之失敗、不補入、不快取
@@ -2608,6 +2740,19 @@ let makeProject = (st = getSettings(), inject = {}) => {
                         kinds.push('transient')
                         errs.push(`擴充診斷:重放之輸出無所指之診斷(${missNames.join('、')})`)
                     }
+                    if (task.time) {
+                        let why = timeMissOf(rsi.store.getNode(id).raw.metrics, o.metrics)
+                        if (why === null) {
+                            gotTime = o.metrics
+                        }
+                        else {
+                            kinds.push('reverify')
+                            errs.push(`時間誤差:${why}`)
+                        }
+                    }
+                }
+                if (task.time) {
+                    res.time = gotTime ? 'ok' : 'failed'
                 }
                 res.ext = { ok: task.ext.filter((nm) => got[nm]), failed: task.ext.filter((nm) => !got[nm]) }
             }
@@ -2672,6 +2817,12 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 }
             }
             let gotNames = Object.keys(got)
+            if (gotTime) {
+                let geoNote = mergeTime(id, gotTime)
+                if (geoNote) {
+                    res.timeNote = geoNote
+                }
+            }
             if (row || gotNames.length || mrow) {
                 let at = new Date().toISOString()
                 let doc = fillDocOf(readFill(st.rsi.root, id), { nodeId: id, at, ...(row ? { postfit: { key: task.keys.postfit, row, canon: { selHash: typeof canonSel.get(id) === 'string' ? canonSel.get(id) : null, at: evalAt.get(id) || null } } } : {}), ...(gotNames.length ? { ext: Object.fromEntries(gotNames.map((nm) => [nm, { key: task.keys.ext[nm], value: got[nm] }])) } : {}), ...(mrow ? { member: { key: task.keys.member, row: mrow, canon: { selHash: typeof canonSel.get(id) === 'string' ? canonSel.get(id) : null, at: evalAt.get(id) || null } } } : {}) })
@@ -2694,7 +2845,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         let one = async (task, order) => {
             let id = task.nodeId
             //member: 只在任務有成員穩健性之項目時才帶此鍵(其餘之結果之形與未加入本項時相同)
-            let res = { order, nodeId: id, postfit: null, ext: { ok: [], failed: [] }, error: null, ...(task.member ? { member: null } : {}) }
+            let res = { order, nodeId: id, postfit: null, ext: { ok: [], failed: [] }, error: null, ...(task.time ? { time: null } : {}), ...(task.member ? { member: null } : {}) }
             let errs = []
             let kinds = []
             try {
@@ -2708,6 +2859,9 @@ let makeProject = (st = getSettings(), inject = {}) => {
                     res.postfit = 'failed'
                 }
                 res.ext = { ok: [], failed: task.ext.slice() }
+                if (task.time) {
+                    res.time = 'failed'
+                }
                 if (task.member) {
                     res.member = 'failed'
                     delete res.memberHit
@@ -2716,7 +2870,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             res.error = errs.length ? errs.join(';') : null
             //kind: 有暫時性之失敗者 'transient'(入待重試); 只有重跑結果相同之失敗或須重驗者為其類(不入待重試); 無失敗為 null
             res.kind = kinds.includes('transient') ? 'transient' : (FILL_NO_RETRY_KINDS.find((k) => kinds.includes(k)) || null)
-            log(`附算 ${id.slice(0, 8)}: ${[task.postfit ? `求解窗後段 ${res.postfit === 'ok' ? '成功' : '失敗'}` : null, task.ext.length ? `擴充診斷 補入 ${res.ext.ok.join('、') || '無'}${res.ext.failed.length ? `、失敗 ${res.ext.failed.join('、')}` : ''}` : null, task.member ? `成員穩健性 ${res.member === 'ok' ? `成功${res.memberHit ? '(命中成員依賴之提示)' : ''}` : '失敗'}` : null].filter(Boolean).join(';')}${res.error ? `(${res.error.slice(0, 200)})` : ''}`)
+            log(`附算 ${id.slice(0, 8)}: ${[task.postfit ? `求解窗後段 ${res.postfit === 'ok' ? '成功' : '失敗'}` : null, task.ext.length ? `擴充診斷 補入 ${res.ext.ok.join('、') || '無'}${res.ext.failed.length ? `、失敗 ${res.ext.failed.join('、')}` : ''}` : null, task.time ? `時間誤差 ${res.time === 'ok' ? `補入${res.timeNote ? `(${res.timeNote})` : ''}` : '失敗'}` : null, task.member ? `成員穩健性 ${res.member === 'ok' ? `成功${res.memberHit ? '(命中成員依賴之提示)' : ''}` : '失敗'}` : null].filter(Boolean).join(';')}${res.error ? `(${res.error.slice(0, 200)})` : ''}`)
             results.push(res)
         }
         //併行數: 依 fillParOf(跨套件規格 K3、K4、K7: 無效用預設、數字字串轉型、上限 8)
@@ -2842,7 +2996,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                     return x
                 }
                 let ks = [p.kind, x.kind].filter(Boolean)
-                return { ...x, postfit: x.postfit !== null ? x.postfit : p.postfit, ...(x.member !== undefined || p.member !== undefined ? { member: x.member !== undefined ? x.member : p.member } : {}), error: [p.error, x.error].filter(Boolean).join(';') || null, kind: ks.includes('transient') ? 'transient' : (ks[0] || null) }
+                return { ...x, postfit: x.postfit !== null ? x.postfit : p.postfit, ...(x.time !== undefined || p.time !== undefined ? { time: x.time !== undefined ? x.time : p.time } : {}), ...(x.member !== undefined || p.member !== undefined ? { member: x.member !== undefined ? x.member : p.member } : {}), error: [p.error, x.error].filter(Boolean).join(';') || null, kind: ks.includes('transient') ? 'transient' : (ks[0] || null) }
             })
             return [...out, ...prev.filter((p) => !seen.has(p.nodeId))]
         }
@@ -2855,8 +3009,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
                     return t
                 }
                 let km = t.keys.member || p.keys.member
-                let fo = { postfit: !!((t.forced && t.forced.postfit) || (p.forced && p.forced.postfit)), ext: t.forced ? t.forced.ext : [], ...((t.forced && t.forced.member) || (p.forced && p.forced.member) ? { member: true } : {}) }
-                return { nodeId: t.nodeId, postfit: t.postfit || p.postfit, ext: t.ext, keys: { postfit: t.keys.postfit || p.keys.postfit, ext: t.keys.ext, ...(km ? { member: km } : {}) }, ...(t.member || p.member ? { member: true } : {}), ...(fo.postfit || fo.ext.length || fo.member ? { forced: fo } : {}) }
+                let fo = { postfit: !!((t.forced && t.forced.postfit) || (p.forced && p.forced.postfit)), ext: t.forced ? t.forced.ext : [], ...((t.forced && t.forced.time) || (p.forced && p.forced.time) ? { time: true } : {}), ...((t.forced && t.forced.member) || (p.forced && p.forced.member) ? { member: true } : {}) }
+                return { nodeId: t.nodeId, postfit: t.postfit || p.postfit, ext: t.ext, keys: { postfit: t.keys.postfit || p.keys.postfit, ext: t.keys.ext, ...(km ? { member: km } : {}) }, ...(t.time || p.time ? { time: true } : {}), ...(t.member || p.member ? { member: true } : {}), ...(fo.postfit || fo.ext.length || fo.time || fo.member ? { forced: fo } : {}) }
             })
             return [...out, ...prev.filter((p) => !seen.has(p.nodeId))]
         }
@@ -2876,7 +3030,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         let forceNext = new Map()
         for (let [id, p0] of prevRetry) {
             if (p0.force) {
-                forceNext.set(id, { postfit: p0.force.postfit === true, ext: new Set(p0.force.ext || []), member: p0.force.member === true })
+                forceNext.set(id, { postfit: p0.force.postfit === true, ext: new Set(p0.force.ext || []), time: p0.force.time === true, member: p0.force.member === true })
             }
         }
         {
@@ -2886,10 +3040,13 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 if (!x) {
                     continue
                 }
-                let cur = forceNext.get(tk.nodeId) || { postfit: false, ext: new Set(), member: false }
+                let cur = forceNext.get(tk.nodeId) || { postfit: false, ext: new Set(), time: false, member: false }
                 let fo = tk.forced || { postfit: false, ext: [] }
                 if (tk.postfit) {
                     cur.postfit = fo.postfit === true && x.postfit === 'failed'
+                }
+                if (tk.time) {
+                    cur.time = fo.time === true && x.time === 'failed'
                 }
                 if (tk.member) {
                     cur.member = fo.member === true && x.member === 'failed'
@@ -2907,15 +3064,17 @@ let makeProject = (st = getSettings(), inject = {}) => {
         }
         let forceOfId = (id) => {
             let c = forceNext.get(id)
-            return c ? forceOf({ postfit: c.postfit, ext: [...c.ext], member: c.member }) : null
+            return c ? forceOf({ postfit: c.postfit, ext: [...c.ext], time: c.time, member: c.member }) : null
         }
         let pendingIds = null
         try {
             let forced2 = Object.fromEntries(cand.map((id) => [id, forceOfId(id)]).filter((x) => x[1]))
             //完整選項: 本次計畫成員穩健性者(member: true 且開啟)另含之(規則 R-REC-51); 未計畫者與未加入本項時相同(--mode fill --no-member、extFill 與直接呼叫 fill 而未給 member 者)
             let ns2 = fillNodesOf().nodes
-            let p2 = planFill({ nodes: ns2, diags: diagsOf(toolboxDir), registry: plan.registry, evaluator, now, targets: cand, postfit: true, ext: true, force: false, forced: forced2, member: member === true ? memberPlanOf(ns2) : null })
-            pendingIds = new Set(p2.tasks.map((x) => x.nodeId))
+            let p2 = planFill({ nodes: ns2, diags: diagsOf(toolboxDir), registry: plan.registry, evaluator, now, targets: cand, postfit: true, ext: true, force: false, forced: forced2, member: member === true ? memberPlanOf(ns2) : null, time: true })
+            //時間誤差(規則 R-EV-64): 本次計畫此項者、或強制重算而失敗者(force.time)才以之留在待重試; 其餘(輪末之附算: 樹上無現行之值者)不因此項而留
+            let timeDue = (x) => x.time === true && (time === true || !!(forced2[x.nodeId] && forced2[x.nodeId].time))
+            pendingIds = new Set(p2.tasks.filter((x) => x.postfit || x.ext.length > 0 || x.member === true || timeDue(x)).map((x) => x.nodeId))
         }
         catch (err) {
             log(`附算之待重試之重算失敗(照留候選): ${String((err && err.message) || err).slice(0, 200)}`)
@@ -2935,7 +3094,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
             let taskById = new Map(tasksB.map((x) => [x.nodeId, x]))
             for (let x of resB.filter((r) => FILL_NO_RETRY_KINDS.includes(r.kind))) {
                 let tk = taskById.get(x.nodeId)
-                if (tk) {
+                //只有時間誤差之項目失敗者不記(輪末不計畫此項, 無從以指紋比對; 下一次 --mode fill 依樹之現況再列入)
+                if (tk && (x.postfit === 'failed' || x.ext.failed.length > 0 || x.member === 'failed')) {
                     blMap.set(x.nodeId, { id: x.nodeId, kind: x.kind, sig: fillSigOf(tk, { postfit: x.postfit === 'failed', ext: x.ext.failed, member: x.member === 'failed' }) })
                 }
             }
@@ -2993,7 +3153,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             out.lines.push(`附算之待重試已達上限(連續失敗 ${FILL_RETRY_MAX} 次;只列、不再於輪末自動重試,以 \`node g_rsi.mjs --mode fill --only <id>\` 個別處理):${capped.map((id) => id.slice(0, 8)).join('、')}`)
         }
         if (blocked.length) {
-            let whyOf = { reverify: '須重驗:選集指紋與正本不同', capital: '持倉超過研究用本金', integrity: '內建物件被改(完整性檢查未過)', config: '參數或設定不合' }
+            let whyOf = { reverify: '須重驗:選集指紋或組成對照之值與正本不同', capital: '持倉超過研究用本金', integrity: '內建物件被改(完整性檢查未過)', config: '參數或設定不合' }
             out.lines.push(`附算之失敗而不重試:${blocked.map((x) => `${x.id.slice(0, 8)}(${whyOf[x.kind]})`).join('、')}`)
         }
         if (fsr.note) {
@@ -3301,7 +3461,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             })
             if (d && d.harness) {
                 let head = Array.isArray(d.harness.notes) && /以改版後之評估器重跑/.test(String(d.harness.notes[0] || '')) ? [d.harness.notes[0]] : []
-                d.harness = { ...d.harness, raw: { ...(d.harness.raw || {}), train }, notes: [...head, ...notesOf(n.raw.metrics, n.raw.seedS, train, n.raw.replays, isHalfOf(hf.pickMeta), st.score && st.score.sideFlow)], ...(d.harness.checks ? { checks: { ...d.harness.checks, issues: next } } : {}) }
+                d.harness = { ...d.harness, raw: { ...(d.harness.raw || {}), train }, notes: [...head, ...notesOf(n.raw.metrics, n.raw.seedS, train, n.raw.replays, isHalfOf(hf.pickMeta), st.score && st.score.sideFlow, timeMaxOf(st.score))], ...(d.harness.checks ? { checks: { ...d.harness.checks, issues: next } } : {}) }
                 records.putNodeDoc(d)
             }
             k++

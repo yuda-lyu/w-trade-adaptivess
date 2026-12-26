@@ -11,6 +11,7 @@ import claraMedoids from 'w-cluster/src/claraMedoids.mjs'
 import { writeFileAtomic } from '../engineProtocol.mjs'
 import { objReq, strReq, badInput } from '../arsi/inputs.mjs'
 import { loadLedger } from '../eval/ledger.mjs'
+import { numBarOf } from '../eval/ledgerBuild.mjs'
 import { checkEvalSettings, trainFromBarOf, periodAt } from '../eval/barGrid.mjs'
 import { PROFILE_FORMAT, PROFILE_FILE, profileKeyOfBody, normProfile } from '../eval/profile.mjs'
 
@@ -261,12 +262,13 @@ let warmupOf = (L, limitBar) => {
         if (!Number.isInteger(b)) {
             continue
         }
+        //與 px.f64 之寫法為同一個函數(建帳本者; 規則 R-EV-63): 缺值為 NaN, 不當成 0
+        let g = numBarOf(r)
         if (b < 0) {
-            pre.push([b, Number(r.Close), r.time])
+            pre.push([b, g.Close, r.time])
         }
         else if (b < limitBar && b < L.nBars) {
-            //與 px.f64 之寫法同一口徑(src/eval/ledgerBuild.mjs): 開高低收直接轉數值; 成交量缺值或非數字者帳本記 0
-            let v = [Number(r.Open), Number(r.High), Number(r.Low), Number(r.Close), Number(r.Volumn) || 0]
+            let v = [g.Open, g.High, g.Low, g.Close, g.Volumn]
             for (let c = 0; c < 5; c++) {
                 let x = v[c]
                 let y = L.px[b * 5 + c]

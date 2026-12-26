@@ -7,6 +7,7 @@ import { makeProject } from '../src/domain/domain.mjs'
 import { specHash } from '../src/engineApi.mjs'
 import { EVAL_HINT, PEAK_HEAD, TWIN_HEAD, isRefPick, isEvalHint, evalHintBody, fullRowsOf, peakHintOf, twinHintOf, twinIndexOf, evalHintsOfDocs } from '../src/domain/verifyEvalHints.mjs'
 import { FD_ROOT, makeTmp } from './tools/synthLedger.mjs'
+import { dropTimeText } from './tools/timeText.mjs'
 
 
 //迴圈檢查之兩條機械提示(規則 R-REC-43 單峰交付、R-REC-44 選集與他節點相同; 只提示、不否決)
@@ -439,7 +440,7 @@ describe('迴圈檢查之兩條機械提示:單峰交付、選集與他節點相
             assert(!board.includes('單峰交付'))
         })
 
-        it('--mode validate 之重掃(rescanTraces)對全樹重產;看板之標記與表前一段;再掃不重寫;樹上皆無者看板不含任一字樣、表頭為改前原文', () => {
+        it('--mode validate 之重掃(rescanTraces)對全樹重產;看板之標記與表前一段;再掃不重寫;樹上皆無者看板不含任一字樣、表頭去掉時間誤差之字樣後為改前原文', () => {
             let x = mk()
             let j6 = x.jsonText(6)
             assert.equal(x.P.rescanTraces(), 3, '1(單峰交付)、2、4(選集與他節點相同)')
@@ -463,7 +464,7 @@ describe('迴圈檢查之兩條機械提示:單峰交付、選集與他節點相
             y.P.writeBoard()
             let b0 = y.rd('ARMS_BOARD.md')
             assert(!/單峰交付|選集與他節點相同/.test(b0))
-            assert(b0.split('\n').includes('| 節點 | 臂 | 起點 | S | 最差相位 | 七相位平均 | 階梯 | 否決 | 虛無均 | 超額 | z | 虛無 p | 同訊號量超額 / p | 同活躍度超額 / p | 組成對照之超額 / p / 可重現 | 幾何對照之超額 / p | 換種子與同分次序之 S | 正本與重放之 S 之均;超額之均(組成對照 / 近期活躍度版) | 擴充診斷之看板值 | 每隻訊號數 | 做多比例 | 下單之做空比例(訓練期 / 回測期) | 月均單 | 最大持倉 | 選集大小 | 可信度 | 輪 | 成品之機制(自述) |'))
+            assert(dropTimeText(b0).split('\n').includes('| 節點 | 臂 | 起點 | S | 最差相位 | 七相位平均 | 階梯 | 否決 | 虛無均 | 超額 | z | 虛無 p | 同訊號量超額 / p | 同活躍度超額 / p | 組成對照之超額 / p / 可重現 | 幾何對照之超額 / p | 換種子與同分次序之 S | 正本與重放之 S 之均;超額之均(組成對照 / 近期活躍度版) | 擴充診斷之看板值 | 每隻訊號數 | 做多比例 | 下單之做空比例(訓練期 / 回測期) | 月均單 | 最大持倉 | 選集大小 | 可信度 | 輪 | 成品之機制(自述) |'))
             assert(b0.split('\n').some((l) => l.startsWith(`| \`${y.ids[6]}\` | A04_act | 無 | **8.8** |`)))
         })
 

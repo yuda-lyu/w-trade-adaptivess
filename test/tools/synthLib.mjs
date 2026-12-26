@@ -147,6 +147,11 @@ export let writeSynthLib = (dir, { key = 'SYN_1day', barHours = 24, nBars = 760,
     return { bars, F, strategies, key, window: w }
 }
 
+//feeDefault, 策略檔之費率改為預設(0.0005、未給、null 三種寫法輪流; 交給 writeSynthLib 之 edit): 皆用預設費率者之帳本鍵不含費率(合成策略庫之費率原逐隻相異)
+export let feeDefault = (i, s) => {
+    s.settings.rFee = [0.0005, undefined, null][i % 3]
+}
+
 //readCol, 讀帳本資料夾內之一個二進位欄為定型陣列(複製為自有之緩衝, 免位元組位移未對齊)
 export let readCol = (dir, name, Ctor) => {
     let b = fs.readFileSync(path.join(dir, name))

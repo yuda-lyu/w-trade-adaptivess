@@ -2,10 +2,12 @@ import crypto from 'crypto'
 import iseint from 'wsemi/src/iseint.mjs'
 import { P, copyRange, copyAll, pushOwn, assertIntrinsics, violationMark, violationSince, isIntegrityError, integrityError, adoptError, snapData, handOut, isMutableSnap, isBrand } from './intrinsics.mjs'
 import { tieBaseOf, isSrcIdx } from './ledger.mjs'
-import { normUnit } from './unit.mjs'
+import { normUnit, isNotionalAt } from './unit.mjs'
 import { onBarGrid, evalNumsOf, evalListsOf, wholeBarsOf } from './barGrid.mjs'
 import { cfgNumOf, cfgListOf, evalRunNumsOf } from './cfgNum.mjs'
 import { isProfile } from './profile.mjs'
+import isenum from 'wsemi/src/isenum.mjs'
+import { timeStatOf, sideTimeOf, DAY_COLS } from './timeStat.mjs'
 
 const { ObjectFreeze, ObjectSeal, ObjectHasOwn, ReflectApply, ArrayIsArray, ArrayPrototypeJoin, ArrayBufferIsView, NumberCtor, NumberIsInteger, NumberIsFinite, MathFloor, MathRound, MathMax, MathMin, MathImul, StringCtor, JSONStringify, StructuredClone, ErrorCtor, MapPrototypeGet, MapPrototypeSet, MapPrototypeHas, MapPrototypeDelete, MapPrototypeKeys, MapIteratorNext, SetPrototypeGetSize, SetPrototypeValues, SetIteratorNext, TypedArrayPrototypeGetLength, TypedArrayPrototypeGetToStringTag, Int8ArrayCtor, Uint8ArrayCtor, Uint16ArrayCtor, Int32ArrayCtor, Uint32ArrayCtor, Float32ArrayCtor, Float64ArrayCtor } = P
 
@@ -29,6 +31,9 @@ const { ObjectFreeze, ObjectSeal, ObjectHasOwn, ReflectApply, ArrayIsArray, Arra
 //  新鮮度 fresh[H]: 各決策之選集於其後 H 日內之訊號(每窗獨立之 book); eqYr_H = 各窗損益之平均 ÷ (H/365.25) ÷ 各窗最大同時持倉之最大值 × 100
 //    (基礎單位者: 損益依名義、分母為各窗峰值持倉名義之最大值)
 //  同劑量虛無 null: 同決策時點、同每次選集大小、同 tag 與同 accept, 選集改自全部項目均勻不放回隨機挑, 重複 draws 次 ⇒ op 等效年化(相位平均)之虛無分佈與 p 值
+//  時間誤差(規則 R-EV-64): 各虛無之 z 與 p 之誤差只含「換一批隨機策略」之起伏, 不含「換一段時間」之起伏 ⇒ 勝過全部抽樣不可單獨稱有內容;
+//    同側同活躍度虛無與同側同幾何虛無另給 time(分側; 隨機組先依整段期間之單數比換算, 由逐日超額之 7、14、28 日塊推得之標準誤、z、p; 算法見 ./timeStat.mjs), 前者另給逐週值 byWeek; 擴充診斷之 simulate 給 opts.byDay 者另回 byDay、replaceNull 給 opt.time 者另回 time、並有 api.timeStat
+//    損益依**進場日**歸屬; 各相位依日曆日對齊後相加、再除以相位數; 只增輸出(設定未給 score.ladder1.timeP 者, 既有欄之值逐位不變)
 //  無前視: 挑選函數只拿到 ctx, 其統計一律以決策棒 b 為界(出場棒 < b 者才算已結); accept 只拿到訊號當下之資訊; 帳本陣列不外露
 //  評估器之狀態不受模組之寫入影響(規則 R-EV-35; 挑選模組、擴充診斷模組與評估器同在一個 realm):
 //    ① 資料不共用: 交給模組之物件一律為複本或凍結物件 —— ctx.meta(每次 runPick 另給一份; 評估器排序用之 tie、幾何分組用之 tp / sl 不外露)、
@@ -410,7 +415,7 @@ let makeEvaluator = (L, cfg = {}) => {
         ntAll[s] = ntGiven[s]
     }
     //UN / unitCfg, 基礎單位(規則 R-EV-43; 選配): 帳本帶 L.unitN(Float64Array(nBars); 每根棒之基礎單位名義)與 L.unit(交易規則、緩衝、研究用本金)者, 績效依實際名義計
-    //  兩者須同時給或同時不給; 給而不合(型別以內部槽判定、長度非 nBars、含非正或非有限之值; L.unit 不合 normUnit)即拒絕建評估器; 名義為評估器自己之複本
+    //  兩者須同時給或同時不給; 給而不合(型別以內部槽判定、長度非 nBars、含非正或非有限之值〔收盤為缺值之棒之 NaN 不在此限: 該棒沒有單; 規則 R-EV-63〕; L.unit 不合 normUnit)即拒絕建評估器; 名義為評估器自己之複本
     //  皆未給 ⇒ UN 為 null: 每單 1 單位, 各數字與輸出之欄位與未加入本功能時逐位相同
     let UN = null
     let unitCfg = null
@@ -427,7 +432,7 @@ let makeEvaluator = (L, cfg = {}) => {
             UN = new Float64Array(nBars)
             for (let i = 0; i < nBars; i++) {
                 let v = un0[i]
-                if (!(v > 0 && v < Infinity)) {
+                if (!isNotionalAt(v, i, L.px)) {
                     throw new ErrorCtor('invalid L.unitN: must be a Float64Array of length L.nBars with positive finite values (base-unit notional of each bar)')
                 }
                 UN[i] = v
@@ -968,11 +973,12 @@ let makeEvaluator = (L, cfg = {}) => {
     //    col 另帶 side(Float64Array(8): 做多之 [單數, 損益, 已結單數, 獲利單數] + 做空之同四項)與 tags(Map: tag 字串 → { orders, pnl })時, 另把每張單歸到其策略之方向與其決策視窗之 tag(損益歸因用)
     //    col 再帶 grp(Float64Array(N_GROUP * 4): 各子帳之 [單數, 損益, 已結單數, 獲利單數])時, 另把每張單歸到其策略所屬之子帳(未分帳者皆歸子帳 0; 規則 R-EV-33)
     //  ordKey(選配)= 同一進場棒之訊號先後所依之各策略次序(Uint32Array(n); 預設 = tie; 見 ordTieOf); 只影響逐訊號模擬之排序
+    //  day(選配)= { slot, acc }(dayBufOf 所建; 時間誤差用; 規則 R-EV-64): 給定時把每張已下單之單依其**進場日**累加至 acc 之 [做多單數, 做多損益, 做空單數, 做空損益](第 d 日起於第 d * DAY_COLS 格; 損益之定義同 side: 只計已結之單); 不影響任何數字
     let tagKeyOf = (t) => (t === null || t === undefined ? null : (typeof t === 'string' ? t : JSON.stringify(t)).slice(0, 40))
     //inSim, 逐訊號模擬(有 accept 者)進行中: 不得重入 —— 模擬共用 closeL / closeS / closeP 等暫存, 擴充診斷之執行規則內再呼叫 simulate / replaceNull 會改到外層模擬之計數
     let inSim = false
     const REENTRY_MSG = '逐訊號模擬不得於執行規則(accept)之內再呼叫(simulate / replaceNull 之重入)'
-    let simWindows = (wins, accept, col = null, ordKey = null) => {
+    let simWindows = (wins, accept, col = null, ordKey = null, day = null) => {
         if (inSim) {
             throw new ErrorCtor(REENTRY_MSG)
         }
@@ -1057,10 +1063,13 @@ let makeEvaluator = (L, cfg = {}) => {
                 }
             }
             : null
+        //逐日收集(day): 迴圈內只用定型陣列(規則 R-EV-35 ②)
+        let daySlot = day ? day.slot : null
+        let dayAcc = day ? day.acc : null
         //候選訊號(進場棒, 序號, 單之位置, 視窗序)
         let cj = []
         let cw = []
-        let cs = col ? [] : null
+        let cs = col || day ? [] : null
         //cg, 各候選訊號之子帳(只在全收而須依子帳歸因時收集; 逐訊號之路徑另有 gOf)
         let cg = !accept && attr && col.grp ? [] : null
         for (let w = 0; w < wins.length; w++) {
@@ -1115,6 +1124,13 @@ let makeEvaluator = (L, cfg = {}) => {
                     }
                 }
                 let x = L.ext[j]
+                if (dayAcc) {
+                    let o = daySlot[L.ent[j]] + (L.mode[cs[i]] > 0 ? 0 : 2)
+                    dayAcc[o]++
+                    if (x >= 0) {
+                        dayAcc[o + 1] += UN ? L.pnl[j] * wN : L.pnl[j]
+                    }
+                }
                 if (x >= 0) {
                     totalPnl += UN ? L.pnl[j] * wN : L.pnl[j]
                     nClosed++
@@ -1327,6 +1343,13 @@ let makeEvaluator = (L, cfg = {}) => {
                 }
                 hash = MathImul(hash ^ (j + 1), 16777619) >>> 0
                 let x = L.ext[j]
+                if (dayAcc) {
+                    let o = daySlot[t] + (md > 0 ? 0 : 2)
+                    dayAcc[o]++
+                    if (x >= 0) {
+                        dayAcc[o + 1] += UN ? L.pnl[j] * wN : L.pnl[j]
+                    }
+                }
                 if (x >= 0) {
                     totalPnl += UN ? L.pnl[j] * wN : L.pnl[j]
                     if (UN) {
@@ -1376,13 +1399,37 @@ let makeEvaluator = (L, cfg = {}) => {
         return { totalPnl, nSignals: nSig, nOrders, nClosed, nWin, nUnsettled, peak, hash, ...(UN ? { peakN } : {}) }
     }
 
+    //dayAxisOf, 逐日收集之時間軸(規則 R-EV-64): b0 = 各相位之第一個決策棒之最早者, nDays = 自 b0 至各相位之最後一個決策視窗之終點之日數(各相位共用同一軸 ⇒ 依日曆日對齊), slot = 各棒之日於累加陣列之起始格
+    //  nWhole = 其中之整日數: 決策間隔不是整日者末日可只有一部分, nDays 進位而該日之單照計; 完整之週(估標準誤之門檻)以 nWhole 計
+    let dayAxisOf = (runs) => {
+        let b0 = Infinity
+        let b1 = -Infinity
+        for (let r of runs) {
+            let nd = r.bars.length
+            if (nd > 0) {
+                b0 = Math.min(b0, r.bars[0])
+                b1 = Math.max(b1, r.bars[nd - 1] + cad)
+            }
+        }
+        if (!(b1 > b0)) {
+            return { b0: 0, nDays: 0, nWhole: 0, slot: new Int32Array(0) }
+        }
+        let slot = new Int32Array(nBars + 2)
+        for (let i = b0; i < slot.length; i++) {
+            slot[i] = Math.floor((i - b0) / bpd) * DAY_COLS
+        }
+        return { b0, nDays: Math.ceil((b1 - b0) / bpd), nWhole: Math.floor((b1 - b0) / bpd), slot }
+    }
+    //dayBufOf, 一次收集之累加處(交給 simWindows 之 day); ax 為 null(不收集; 只留求解窗已結束之席者)⇒ null
+    let dayBufOf = (ax) => (ax === null ? null : { slot: ax.slot, acc: new Float64Array(ax.nDays * DAY_COLS) })
+
     //opOf, 操作績效(視窗 = 決策間隔, 首尾相接, book 連續)
-    //  opt(選配)= { k0, col, ordKey }: k0 為 bars[0] 之決策序(切片重放時使 accept 收到之 sig.k 與挑選函數之 ctx.k 一致; 預設 0); col、ordKey 見 simWindows
+    //  opt(選配)= { k0, col, ordKey, day }: k0 為 bars[0] 之決策序(切片重放時使 accept 收到之 sig.k 與挑選函數之 ctx.k 一致; 預設 0); col、ordKey、day 見 simWindows
     //  基礎單位(規則 R-EV-43; UN 有者): 等效年化之分母改為最大同時持倉名義, 另帶 peakNotional; opt.capCheck 為真(evalPolicy 之操作績效)且峰值持倉名義超過研究用本金 ⇒ 拋錯(capitalError)
     let opOf = (sels, bars, tags, accept, opt = null) => {
         let k0 = opt && Number.isInteger(opt.k0) ? opt.k0 : 0
         let wins = bars.map((b, k) => ({ b, e: b + cad, sel: sels[k], tag: tags ? tags[k] : null, k: k + k0 }))
-        let r = simWindows(wins, accept, opt && opt.col ? opt.col : null, opt && opt.ordKey ? opt.ordKey : null)
+        let r = simWindows(wins, accept, opt && opt.col ? opt.col : null, opt && opt.ordKey ? opt.ordKey : null, opt && opt.day ? opt.day : null)
         let days = bars.length * cadenceDays
         let years = days / 365.25
         //pkN, 等效年化之分母: 基礎單位者為最大同時持倉名義, 否則為最大同時持倉單數(每單 1 單位)
@@ -1732,7 +1779,8 @@ let makeEvaluator = (L, cfg = {}) => {
     //    某一個為「全部」時(subMask 涵蓋成品之全部子帳、或 decMask 全為 1), 等同不給該項、只給另一項; 兩者皆為「全部」(或另一項未給)時, 亂數之取用與選集與未給 more 時逐位相同
     //  給 more 者回傳另帶 pnl(Float64Array(draws); 各抽之損益和(已結之單; 每單 1 單位, 基礎單位者為依名義之 u)之相位平均; 定義同 opOf 之 totalPnl); 未給者回傳之形狀(含可列舉之鍵)不變
     //  鄰域內無未用之策略時該席從缺(同既有寫法; 保留之席先占位, 故部分替換時較易發生)
-    let nullGroupActOf = (runs, accept, draws, seed, half, grp, nGrp, actDays = 0, more = null) => {
+    //  ax(選配; 規則 R-EV-64; 預設 null = 不收集、回傳之形狀不變)= dayAxisOf 之時間軸: 回傳另帶 day(各抽一個 Float64Array(nDays * DAY_COLS); 各相位之和, 未除以相位數); 只多收集, 不改抽樣與任何既有之值
+    let nullGroupActOf = (runs, accept, draws, seed, half, grp, nGrp, actDays = 0, more = null, ax = null) => {
         let subMask = more && more.subMask ? more.subMask : null
         let decMask = more && more.decMask ? more.decMask : null
         //排名之前置(actRankPrep): 活躍度之窗、同值之次序、各組於排序後陣列內之起點 gStart
@@ -1748,6 +1796,7 @@ let makeEvaluator = (L, cfg = {}) => {
         let nSig = 0
         let nSlot = 0
         let EMPTY_SEL = new Int32Array(0)
+        let dayBufs = ax ? Array.from({ length: draws }, () => dayBufOf(ax)) : null
         for (let ri = 0; ri < runs.length; ri++) {
             let r = runs[ri]
             let nd = r.bars.length
@@ -1822,7 +1871,7 @@ let makeEvaluator = (L, cfg = {}) => {
                         rs[k] = out.slice(0, m).sort()
                     }
                 }
-                let o = opOf(rs, r.bars, r.tags, accept, r.k0 ? { k0: r.k0 } : null)
+                let o = opOf(rs, r.bars, r.tags, accept, dayBufs ? { k0: r.k0, day: dayBufs[d] } : (r.k0 ? { k0: r.k0 } : null))
                 acc[d] += o.eqYr
                 if (accP) {
                     accP[d] += o.totalPnl
@@ -1842,6 +1891,9 @@ let makeEvaluator = (L, cfg = {}) => {
         vals.thirds = wantThirds ? accT.map((x) => x.reduce((s, v) => s + v, 0) / Math.max(1, draws) / runs.length) : null
         if (accP) {
             vals.pnl = Float64Array.from(accP, (v) => v / runs.length)
+        }
+        if (dayBufs) {
+            vals.day = dayBufs.map((x) => x.acc)
         }
         return vals
     }
@@ -1939,14 +1991,15 @@ let makeEvaluator = (L, cfg = {}) => {
     //nullSideActOf, 組 = 方向(做多 0 / 做空 1)
     //  actDays(選配; 預設 0 = 累計進場數; 規則 R-EV-42): > 0 時活躍度改為決策棒以前最近 actDays 日之進場數(同 nullGroupActOf; 即擴充診斷 api.replaceNull 之 actDays); 未給者之行為與輸出逐位不變
     let sideGrp = null
-    let nullSideActOf = (runs, accept, draws, seed, half = 50, actDays = 0) => {
+    //  ax(選配; 規則 R-EV-64): 見 nullGroupActOf
+    let nullSideActOf = (runs, accept, draws, seed, half = 50, actDays = 0, ax = null) => {
         if (!sideGrp) {
             sideGrp = new Int32Array(n)
             for (let s = 0; s < n; s++) {
                 sideGrp[s] = L.mode[s] > 0 ? 0 : 1
             }
         }
-        return nullGroupActOf(runs, accept, draws, seed, half, sideGrp, 2, actDays)
+        return nullGroupActOf(runs, accept, draws, seed, half, sideGrp, 2, actDays, null, ax)
     }
     //profileGrpOf, 依側寫之分組(規則 R-EV-62; api.replaceNull 之 groupBy 用; 須有側寫): 型別碼 t = 三分位(0 / 1 / 2; 無型別〔設計段無計入單〕者 3)、側 = 做多 0 / 做空 1
     //  'sideType' ⇒ 組 = 側 × 4 + t(8 組); 'sideDecileType' ⇒ 組 = (側 × 10 + 活躍度十分位) × 4 + t(80 組); 回 { grp(Int32Array(n)), nGroups }(快取; 呼叫端不得改寫)
@@ -2000,9 +2053,9 @@ let makeEvaluator = (L, cfg = {}) => {
         geoCache.set(ck, out)
         return out
     }
-    let nullSideGeoOf = (runs, accept, draws, seed, half = 50, nTp = 3, nSl = 3) => {
+    let nullSideGeoOf = (runs, accept, draws, seed, half = 50, nTp = 3, nSl = 3, ax = null) => {
         let g = sideGeoGroups(nTp, nSl)
-        return nullGroupActOf(runs, accept, draws, seed, half, g.grp, g.nGroups)
+        return nullGroupActOf(runs, accept, draws, seed, half, g.grp, g.nGroups, 0, null, ax)
     }
 
     //ordersOf, 下單集中度(一個相位): 由 col(見 simWindows)彙整後歸零
@@ -2261,11 +2314,15 @@ let makeEvaluator = (L, cfg = {}) => {
             opt.onRuns(runs)
         }
         //操作績效; 同時收集下單集中度(各相位分別彙整後取平均; 不影響任何既有數字)
+        //obsDay, 成品之逐日單數與損益(分側; 時間誤差用; 規則 R-EV-64); 時間軸 dayAx 由各相位共用
+        //  只留求解窗已結束之席者(afterFitOnly)不給時間誤差 ⇒ 不收集(兩者皆為 null; 其各虛無之抽樣與既有欄不變)
+        let dayAx = afterFitOnly ? null : dayAxisOf(runs)
+        let obsDay = dayBufOf(dayAx)
         let col = { strat: new Int32Array(n), bar: new Int32Array(nBars + 2), side: new Float64Array(8), tags: new Map(), grp: new Float64Array(N_GROUP * 4) }
         let ords = []
         //  基礎單位(規則 R-EV-43): 各相位之操作績效之最大同時持倉名義超過研究用本金即中止(capCheck; 只對成品之操作績效 —— 新鮮度、各虛無與對照、擴充診斷之重放不檢)
         let ops = runs.map((r) => {
-            let o = opOf(r.sels, r.bars, r.tags, accept, { col, k0: r.k0, capCheck: true, phase: r.phase })
+            let o = opOf(r.sels, r.bars, r.tags, accept, { col, k0: r.k0, capCheck: true, phase: r.phase, day: obsDay })
             ords.push(ordersOf(col, r.bars))
             return o
         })
@@ -2348,10 +2405,18 @@ let makeEvaluator = (L, cfg = {}) => {
                 let ge = v.filter((x) => x >= obs).length
                 return { draws: nullDraws, half, mean: r4(s.mean), sd: r4(s.sd), p: r4((1 + ge) / (1 + nullDraws)), z: s.sd > 0 ? r4((obs - s.mean) / s.sd) : 0, excess: r4(obs - s.mean), sigPerPick: r4(v.comp.sigPerPick), share: obs > 0 ? r4(Math.max(0, s.mean) / obs) : null, ...(v.thirds ? { thirdsMean: v.thirds.map(r4) } : {}) }
             }
-            nulSide = { ...pack(nullSideActOf(runs, accept, nullDraws, seed + 2750159, half)), triggered: devSig || devLong }
+            //time(規則 R-EV-64): 分側(合計、做多、做空)之 { excess, ratio, seTime, zTime, pTime, block, df, nWeeks, nActive, blocks } 與統計之版本 ver; 單位同 op.bySide 之 pnl(不是等效年化: 未除以最大同時持倉) ——
+            //  excess 為依單數比調整後之損益超額, 其正負可與等效年化之超額不同(成品與隨機組之峰值持倉或單數不同時)
+            //byWeek: 自 from(時間軸之起點)起每 7 日一格; 各側之成品與隨機組平均之逐週單數與損益(未調整之值; 進場日歸屬; 各相位平均; 未四捨五入)與逐週之合計超額 excess(調整後; 由已歸零之逐日超額相加)
+            //  —— 只供多個成品之校正(tools/timeFamily.mjs; 合約 §5); 節點文件與樹不存此欄(verify.mjs 於存入前去掉), 評估之結果檔保留
+            //只留求解窗已結束之席者(dayAx 為 null)兩欄皆不附
+            let vSide = nullSideActOf(runs, accept, nullDraws, seed + 2750159, half, 0, dayAx)
+            let tSide = dayAx === null ? null : sideTimeOf(obsDay.acc, vSide.day, runs.length, dayAx.nWhole)
+            nulSide = { ...pack(vSide), triggered: devSig || devLong, ...(tSide === null ? {} : { time: tSide.time, byWeek: { from: timeOf(dayAx.b0), ...tSide.week } }) }
             let nTp = cfgRun.geoTp
             let nSl = cfgRun.geoSl
-            nulGeo = { ...pack(nullSideGeoOf(runs, accept, nullDraws, seed + 6700417, half, nTp, nSl)), nTp, nSl }
+            let vGeo = nullSideGeoOf(runs, accept, nullDraws, seed + 6700417, half, nTp, nSl, dayAx)
+            nulGeo = { ...pack(vGeo), nTp, nSl, ...(dayAx === null ? {} : { time: sideTimeOf(obsDay.acc, vGeo.day, runs.length, dayAx.nWhole).time }) }
         }
         //評估期間三等分(依決策序; 各段自空倉起算、各自計等效年化): 績效是否集中於某一段; 有算虛無時另給各段之隨機挑(至多 16 抽)之均
         let thirds = []
@@ -2428,7 +2493,7 @@ let makeEvaluator = (L, cfg = {}) => {
         //擴充診斷(opt.ext = [{ name, fn }]; 由呼叫端自共用工具區之 metrics/ 載入; 規則 R-EV-21): 每個 fn(api) 回一個可序列化之物件(建議含 text: 一行說明)
         //  api 全為唯讀之複本與函數 —— 擴充診斷拿不到帳本、也改不了 S、階梯、selHash 與任何既有欄; 單一診斷拋錯或輸出過大只記 error, 不影響評估
         //    n、meta、nullDraws、phases[{ phase, bars, sels, tags }](成品之逐決策選集之複本)、obs{ mean, byPhase, thirds }
-        //    simulate(selsByPhase, tagsByPhase?, opts?) → { mean, byPhase, thirds, bySide, byGroup }: 以成品之執行規則重放另一組選集(各相位之決策數須與成品相同)
+        //    simulate(selsByPhase, tagsByPhase?, opts?) → { mean, byPhase, thirds, bySide, byGroup[, byDay] }: 以成品之執行規則重放另一組選集(各相位之決策數須與成品相同)
         //      selsByPhase: 各相位一個陣列, 其元素為一次決策之選集 —— 陣列、定型陣列或 Set(序號), 或 { ids, group?, tag? }(ids / group 同為陣列、定型陣列或 Set); 其他種類(可迭代物、類陣列、原始值)拒收
         //        複本只用擷取之參照(不經可被改寫之迭代器; 排程第 497 項); 形狀不合者於比對內建物件之後拋 invalid selsByPhase… / invalid tagsByPhase… / invalid opts.accept / invalid opts.orderSalt(V19、V20: 不帶輸入值)
         //      opts.orderSalt(選配; 整數; 規則 R-EV-32): 只換「同一進場棒之多個訊號之先後」之次序(見 ordTieOf); 0 或未給 = 成品本身之次序
@@ -2437,9 +2502,13 @@ let makeEvaluator = (L, cfg = {}) => {
         //      opts.accept(選配; 規則 R-EV-28): 以傳入之 (sig, book) => 布林 取代成品之執行規則重放 —— 依持倉簿狀態之執行規則(E 層)
         //        其「同選集、換執行規則」之配對(中性、同比例隨機放行之安慰劑)可寫成擴充診斷; 未給 = 成品之執行規則(行為不變)
         //      bySide{ long, short }{ orders, pnl, winRate }: 該次重放之兩側下單數與損益(各相位平均; 同 metrics.op.bySide 之定義)
-        //    replaceNull({ grp?, nGroups?, groupBy?, actDays?, half?, draws?, onlyGroups?, onlyDecisions? }) → { draws, mean, sd, p, z, excess, thirdsMean }: 配對隨機替換(組預設 = 方向; 活躍度預設 = 累計進場數, actDays > 0 改為近期)
+        //      byDay{ long, short }{ orders, pnl }(規則 R-EV-64; 只在 opts.byDay 為 true 時附): 該次重放之兩側逐日單數與損益(各為一般陣列, 一日一個值、未四捨五入; 依進場日歸屬; 各相位依日曆日對齊後平均; 第 0 日 = 各相位之第一個決策棒之最早者)
+        //        同一次評估之各次 simulate 之時間軸相同 ⇒ 可逐日對照; 兩份 { orders, pnl } 交給 timeStat 即得含「換一段時間」之起伏之 z 與 p(給逐日而非逐週: 時間誤差須對全部切點取平均; 逐週值 = 每 7 日一加)
+        //        預設不附: 一次約 2 萬字元, 而診斷之輸出上限為 20,000 字元 —— 預設附上者, 把 simulate 之回傳原樣放進輸出之既有診斷會因超過上限而失敗
+        //    replaceNull({ grp?, nGroups?, groupBy?, actDays?, half?, draws?, onlyGroups?, onlyDecisions?, time? }) → { draws, mean, sd, p, z, excess, thirdsMean[, time] }: 配對隨機替換(組預設 = 方向; 活躍度預設 = 累計進場數, actDays > 0 改為近期)
         //      groupBy(規則 R-EV-62; 須有側寫): 'sideType' = 側 × 型別、'sideDecileType' = 側 × 活躍度十分位 × 型別(組內仍依決策當下之活躍度名次 ± half 抽); 'side' 或未給 = 方向(不變)
         //      grp(選配): 陣列或定型陣列(長度 = 策略數 n; 元素依 Int32 轉型後須為 0 ~ nGroups - 1 之整數)、nGroups(給 grp 時須為正整數); 複本只用擷取之參照(排程第 497 項); 不合者拋 invalid opt.grp / invalid opt.nGroups(V19、V20)
+        //      time(選配; 布林; null / undefined 視同 false; 規則 R-EV-64): 為 true 時回傳另附 time(分側之時間誤差; 定義同 metrics.nullSideAct.time; 給 onlyDecisions 者, 成品之逐日值為其遮罩內決策之重放); 未給者回傳逐位不變
         //      只替換一部分之席(選配; 規則 R-EV-38; 兩者可並用; null / undefined 視同未給; 皆未給時行為與回傳逐位不變):
         //        onlyGroups: [g…](子帳 0 ~ 3; 見 phases[].groups; 元素依 iseint): 只把所列子帳之席做配對隨機替換, 其餘席原樣(未分帳之決策其席皆屬子帳 0)
         //          —— 合成內每條線之挑選內容 = 成品 − 只換該線之均; 成品未分帳者回 { applicable: false, reason }(不重放、不拋錯)
@@ -2455,6 +2524,9 @@ let makeEvaluator = (L, cfg = {}) => {
         //      匹配「成品於評估期間至該決策為止之同側之席」之名次分佈抽取(與 replaceNull 同一套排名與 ± half 之抽取; 同一決策內不重複; 鄰域全已用者從缺; 至該決策為止成品無該側之席者側內均勻)
         //      pool = 'phase' 時池改為成品於本相位全部決策之同側之席(狀態序列本身跨時間置換之對照用; 不是只用決策棒以前之資訊); 預設 'toDate' 即上述「至該決策為止」
         //      draws 之預設同 replaceNull、上限 64(給了而不合者拋 invalid opt.draws; 其餘 invalid statesByPhase… / invalid opt / invalid opt.actDays / invalid opt.pool; V19、V20); 不進逐訊號模擬(不受重入之限)
+        //    timeStat(obs, ref)(規則 R-EV-64)→ { excess, ratio, seTime, zTime, pTime, block, df, nWeeks, nActive, blocks } 或 null: 一側之逐日值對另一組之時間誤差; obs、ref 皆為 { orders, pnl }(同 simulate 之 byDay.long; 一日一個有限數之陣列或定型陣列、四者等長、orders 不為負),
+        //      ref 先依單數比(Σobs.orders ÷ Σref.orders)換算再逐日相減(算法同 metrics.nullSideAct.time; 見 ./timeStat.mjs); 兩組皆無單、或 obs 有單而 ref 無單者為 null; 不進逐訊號模擬
+        //      用途: 分側之比較 —— obs = simulate(…, …, { byDay: true }) 之 byDay.long(或 short), ref = 各隨機組(例: fillRandom)之同兩欄之逐日平均
         //    sideGroups()、geoGroups(nTp, nSl) → { grp, nGroups }; summarize(vals) → 同上之統計(vals 為陣列或定型陣列, 選配之 vals.thirds 同; 複本只用擷取之參照, 不合者拋 invalid vals / invalid vals.thirds); rand(k) → 亂數產生器(與成品、既有虛無之亂數互不相干)
         //    market(bar, nBack?)、factor(ki, bar, nBack?)、series(name, bar, nBack?)(規則 R-EV-36): 棒序 < bar 之最近 nBack 根之 K 線 / 因子 / 外部序列之值(複本; 由舊至新; nBack 預設 180)
         //      取值與 ctx.market / ctx.factor / ctx.series 於決策棒 bar 之呼叫逐位相同(同一份實作); bar 須為 0 ~ K 棒數之整數(否則拋錯; 訊息不帶輸入值), 名稱見 meta.keyNames / meta.seriesNames
@@ -2575,6 +2647,17 @@ let makeEvaluator = (L, cfg = {}) => {
                         }
                     }
                 }
+                //opts.byDay(選配; 布林; undefined / null 視同 false; 規則 R-EV-64): 為 true 時回傳另附逐日值
+                let withDay = false
+                if (bad === null) {
+                    let oDay = sOpt !== null && sOpt !== undefined ? readOpt(sOpt, 'byDay') : undefined
+                    if (oDay === true) {
+                        withDay = true
+                    }
+                    else if (oDay !== undefined && oDay !== null && oDay !== false) {
+                        bad = 'invalid opts.byDay: must be a boolean'
+                    }
+                }
                 for (let i = 0; bad === null && i < runs.length; i++) {
                     let nd = runs[i].bars.length
                     //內部陣列以 pushOwn 定義自有元素(push 之 [[Set]] 會觸發原型上同名索引之 setter)
@@ -2627,6 +2710,7 @@ let makeEvaluator = (L, cfg = {}) => {
                     simScratch = { strat: new Int32Array(n), bar: new Int32Array(nBars + 2) }
                 }
                 let sc = { strat: simScratch.strat, bar: simScratch.bar, side: new Float64Array(8), tags: new Map(), grp: new Float64Array(N_GROUP * 4) }
+                let dayB = withDay ? dayBufOf(dayAx) : null
                 let ssAll = []
                 let os = runs.map((r, i) => {
                     //分帳: 元素為 { ids, group } 者**一律照用其 group(含全為 0 = 全部歸子帳 0)**; 未給 group 者才依席次序沿用成品同一決策之分帳(成品未分帳則無)
@@ -2642,12 +2726,13 @@ let makeEvaluator = (L, cfg = {}) => {
                         })
                         : null
                     ssAll.push(ss)
-                    return { eqYr: opOf(ss, r.bars, tg, acc, { k0: r.k0, col: sc, ordKey }).eqYr, t3 }
+                    return { eqYr: opOf(ss, r.bars, tg, acc, { k0: r.k0, col: sc, ordKey, day: dayB }).eqYr, t3 }
                 })
                 let byPhase = os.map((o) => o.eqYr)
                 let nP = Math.max(1, os.length)
                 let sideOf = (o) => ({ orders: r4(sc.side[o] / nP), pnl: r4(sc.side[o + 1] / nP), winRate: sc.side[o + 2] > 0 ? r4(sc.side[o + 3] / sc.side[o + 2]) : 0 })
-                return { mean: byPhase.reduce((a, v) => a + v, 0) / byPhase.length, byPhase, thirds: os.every((o) => o.t3) ? [0, 1, 2].map((g) => os.reduce((a, o) => a + o.t3[g], 0) / os.length) : null, bySide: { long: sideOf(0), short: sideOf(4) }, byGroup: groupRowsOf(sc.grp, ssAll, nP) }
+                let dayOf = (c) => Array.from({ length: dayAx.nDays }, (_, d) => dayB.acc[d * DAY_COLS + c] / nP)
+                return { mean: byPhase.reduce((a, v) => a + v, 0) / byPhase.length, byPhase, thirds: os.every((o) => o.t3) ? [0, 1, 2].map((g) => os.reduce((a, o) => a + o.t3[g], 0) / os.length) : null, bySide: { long: sideOf(0), short: sideOf(4) }, byGroup: groupRowsOf(sc.grp, ssAll, nP), ...(withDay ? { byDay: { long: { orders: dayOf(0), pnl: dayOf(1) }, short: { orders: dayOf(2), pnl: dayOf(3) } } } : {}) }
             }
             //(listOf、readOpt 已移至模組層: 與 api.summarize、api.simulate 與 pickOutOf 之 strict 共用)
             const REPLACE_GRP_MSG = 'invalid opt.grp: must be an array or typed array with one integer from 0 to opt.nGroups - 1 per strategy (api.n entries)'
@@ -2703,10 +2788,16 @@ let makeEvaluator = (L, cfg = {}) => {
                         }
                     }
                 }
+                //time(規則 R-EV-64; 選配; 布林; undefined / null 視同 false; 同 simulate 之 opts.byDay): 為 true 時才收集逐日值並附 time
+                let oTime = readOpt(o, 'time')
                 guardExt('ext')
                 if (optNull) {
                     throw new Error('invalid opt: must be an object')
                 }
+                if (oTime !== undefined && oTime !== null && oTime !== true && oTime !== false) {
+                    throw new ErrorCtor('invalid opt.time: must be a boolean')
+                }
+                let withTime = oTime === true
                 //grp / nGroups(使用者給 grp 者): 訊息依 V19、V20(原為中文之 replaceNull: grp 須為…; 排程第 497 項); 先 grp 之種類與長度、再 nGroups、最後 grp 之值域(值域依 nGroups)
                 if (grp === false || (grp !== null && grp.length !== n)) {
                     throw new Error(REPLACE_GRP_MSG)
@@ -2806,14 +2897,16 @@ let makeEvaluator = (L, cfg = {}) => {
                     return { applicable: false, reason: '成品未分帳(pick 未回傳 group): onlyGroups 不適用' }
                 }
                 let more = subMask !== null || decMask !== null ? { subMask, decMask } : null
-                let v = nullGroupActOf(runs, accept, drawsUse, seed + 49979687, halfUse, g.grp, g.nGroups, actUse, more)
+                let v = nullGroupActOf(runs, accept, drawsUse, seed + 49979687, halfUse, g.grp, g.nGroups, actUse, more, withTime ? dayAx : null)
                 if (!more) {
-                    return summarizeOf(Array.from(v), v.thirds)
+                    let base = summarizeOf(Array.from(v), v.thirds)
+                    return withTime ? { ...base, time: sideTimeOf(obsDay.acc, v.day, runs.length, dayAx.nWhole).time } : base
                 }
                 //給任一者: 另帶配對之成品值 obs(未給 onlyDecisions = 成品本身之 obs, 逐位相同; 給者 = 成品只留遮罩內決策之重放)與損益(每單 1 單位〔基礎單位者為依名義之 u〕; 已結之單; 各相位平均)
                 //  obsPnl = 成品, pnlMean / pnlSd = 各抽之均與標準差 —— 各遮罩為獨立重放(持倉簿各自起算、抽樣各自獨立), 損益與等效年化(以各自之峰值持倉正規化)皆不保證可跨遮罩相加
                 let ob = obs
                 let obP = 0
+                let obDay = obsDay
                 if (decMask === null) {
                     for (let i = 0; i < runs.length; i++) {
                         obP += ops[i].totalPnl
@@ -2821,11 +2914,12 @@ let makeEvaluator = (L, cfg = {}) => {
                 }
                 else {
                     ob = 0
+                    obDay = withTime ? dayBufOf(dayAx) : null
                     let EMPTY = new Int32Array(0)
                     for (let i = 0; i < runs.length; i++) {
                         let r = runs[i]
                         let ss = r.sels.map((s, k) => (decMask[i][k] ? s : EMPTY))
-                        let oo = opOf(ss, r.bars, r.tags, accept, r.k0 ? { k0: r.k0 } : null)
+                        let oo = opOf(ss, r.bars, r.tags, accept, { k0: r.k0, day: obDay })
                         ob += oo.eqYr
                         obP += oo.totalPnl
                     }
@@ -2833,7 +2927,7 @@ let makeEvaluator = (L, cfg = {}) => {
                 }
                 obP /= runs.length
                 let sp = statOf(Array.from(v.pnl))
-                return { ...summarizeOf(Array.from(v), v.thirds, ob), applicable: true, obs: ob, obsPnl: r4(obP), pnlMean: r4(sp.mean), pnlSd: r4(sp.sd) }
+                return { ...summarizeOf(Array.from(v), v.thirds, ob), ...(withTime ? { time: sideTimeOf(obDay.acc, v.day, runs.length, dayAx.nWhole).time } : {}), applicable: true, obs: ob, obsPnl: r4(obP), pnlMean: r4(sp.mean), pnlSd: r4(sp.sd) }
             }
             //fillRandom(statesByPhase, opt?)(規則 R-EV-46): 給定各決策之兩側席數 { short, long }, 依活躍度匹配產生 draws 組隨機選集(各為可直接交給 simulate 之 selsByPhase)
             //  第一段: 只以擷取之參照讀參數(listOf / readOpt / isArr: 不經迭代器、讀取拋錯即無效、值不取值不轉型); 形狀不合者記下第一處、其後不再讀
@@ -2953,7 +3047,7 @@ let makeEvaluator = (L, cfg = {}) => {
                 }
                 return v
             }
-            //  api 之十一個函數(simulate、summarize、replaceNull、fillRandom、sideGroups、geoGroups、rand、此三個與 stat〔規則 R-EV-59〕)皆於 apiOf 內以 apiFn 另包並凍結(每個診斷各一份函數物件: 一個診斷於函數物件上掛屬性、改 call 等, 不影響其他診斷)
+            //  api 之十二個函數(simulate、summarize、replaceNull、fillRandom、sideGroups、geoGroups、rand、此三個、stat〔規則 R-EV-59〕與 timeStat〔規則 R-EV-64〕)皆於 apiOf 內以 apiFn 另包並凍結(每個診斷各一份函數物件: 一個診斷於函數物件上掛屬性、改 call 等, 不影響其他診斷)
             let dataMarket = (bar, nBack = 180) => {
                 guardExt('ext')
                 return marketAt(barOf('market', bar), nBack, 'api.market')
@@ -2984,6 +3078,34 @@ let makeEvaluator = (L, cfg = {}) => {
                 let key = statKeyOf(days)
                 let cur = statCursorsAt(b)
                 return statAt(statBufOf(), b, key, cur.ce, cur.cx)
+            }
+            //timeStat(obs, ref)(規則 R-EV-64): 一側之逐日單數與損益對另一組之時間誤差(timeStatOf; 與 metrics.nullSideAct.time 同一份計算, 含單數調整)—— 診斷模組不得 import, 故由此提供
+            //  第一段: 只以擷取之參照複製 orders、pnl(readOpt、listOf: 不經迭代器、讀取拋錯即無效、元素不取值); 比對之後: 先驗兩者之形狀(四個陣列等長)、再逐元素依 wsemi isenum(有限數或其數字字串; 通過者以 Number 轉為數值; 單數不為負); 訊息依 V19、V20(不帶輸入值)
+            //  不進逐訊號模擬(不受 simulate / replaceNull 之重入之限)
+            let timeStat = (o, f) => {
+                let a = { orders: listOf(readOpt(o, 'orders')), pnl: listOf(readOpt(o, 'pnl')) }
+                let b = { orders: listOf(readOpt(f, 'orders')), pnl: listOf(readOpt(f, 'pnl')) }
+                guardExt('ext')
+                if (a.orders === null || a.pnl === null || a.orders.length !== a.pnl.length) {
+                    throw new ErrorCtor('invalid obs: must be an object { orders, pnl } of two arrays or typed arrays with the same length')
+                }
+                if (b.orders === null || b.pnl === null || b.orders.length !== a.pnl.length || b.pnl.length !== a.pnl.length) {
+                    throw new ErrorCtor('invalid ref: must be an object { orders, pnl } of two arrays or typed arrays with the same length as obs')
+                }
+                let numsOf = (v, nm, isCnt) => {
+                    let out = new Float64Array(v.length)
+                    for (let i = 0; i < v.length; i++) {
+                        let x = isenum(v[i]) ? Number(v[i]) : NaN
+                        if (!(isCnt ? x >= 0 : NumberIsFinite(x))) {
+                            throw new ErrorCtor(`invalid ${nm}[${i}]: must be a ${isCnt ? 'non-negative' : 'finite'} number`)
+                        }
+                        out[i] = x
+                    }
+                    return out
+                }
+                let sideOf = (v, nm) => ({ orders: numsOf(v.orders, `${nm}.orders`, true), pnl: numsOf(v.pnl, `${nm}.pnl`, false) })
+                //完整之週以整日數計: 長度同本次評估之逐日值(simulate 之 byDay)者取時間軸之整日數(末日可只有一部分), 其餘長度者每格皆為整日
+                return timeStatOf(sideOf(a, 'obs'), sideOf(b, 'ref'), a.pnl.length === dayAx.nDays ? dayAx.nWhole : a.pnl.length)
             }
             let rand = (k = 0) => mulberry32(seed + 32452843 + (NumberIsInteger(k) ? k : 0) * 7919)
             //apiOf, 每個擴充診斷各給一份 api(規則 R-EV-35 ①: meta 與各相位之選集 / tag 皆為該診斷自己之複本; 一個診斷改它, 不影響其他診斷)
@@ -3023,6 +3145,7 @@ let makeEvaluator = (L, cfg = {}) => {
                 rand: ObjectFreeze(apiFn(rand)),
                 fillRandom: ObjectFreeze(apiFn(fillRandom)),
                 stat: ObjectFreeze(apiFn(dataStat)),
+                timeStat: ObjectFreeze(apiFn(timeStat)),
             })
             for (let x of extOpt) {
                 let te = Date.now()

@@ -687,7 +687,7 @@ describe('策略之側寫與行為群之建置(規則 R-EV-60)', function () {
             assert.equal(msgOf(() => warmupOf(L, 10)), 'invalid K-line file: must be readable JSON')
         })
 
-        it('成交量缺值或非數字之列:以 buildLedger 由同一份 K 線檔建出之帳本(px 記 0)核對通過;成交量之數值不同仍拒', async () => {
+        it('成交量缺值或非數字之列:以 buildLedger 由同一份 K 線檔建出之帳本(px 記缺值 NaN)核對通過;成交量之數值不同仍拒', async () => {
             let lib = path.join(t.dir, 'lib_vol')
             writeSynthLib(lib, { key: 'SYN_1day', barHours: 24, nBars: 200, n: 4 })
             let kf = path.join(lib, 'ohlc', 'SYN_1day.json')
@@ -701,13 +701,17 @@ describe('策略之側寫與行為群之建置(規則 R-EV-60)', function () {
             let out = path.join(t.dir, 'led_vol')
             await buildLedger({ libraryRoot: lib, keyOhlc: 'SYN_1day', endTime: bars[180].time, barHours: 24, outDir: out, log: () => {} })
             let Lv = loadLedger(out)
-            //鑑別前提: 帳本把缺值與非數字之成交量記為 0, 數字字串轉為其值
-            assert.deepEqual([10, 11, 12, 13].map((b) => Lv.px[b * 5 + 4]), [0, 0, 0, 0])
+            //鑑別前提(規則 R-EV-63): 帳本把缺值與非數字之成交量記為 NaN, 數字字串轉為其值
+            assert.deepEqual([10, 11, 12, 13].map((b) => Lv.px[b * 5 + 4]), [NaN, NaN, NaN, NaN])
             assert.equal(Lv.px[14 * 5 + 4], Number(bars[14].Volumn))
             assert.equal(warmupOf(Lv, 180).compared, 900)
+            let mism = 'invalid K-line file: must match the ledger (px.f64) on the overlapping bars (rebuild the ledger or check source.keyOhlc)'
+            //缺值與真正之 0 不同: 帳本為缺值而 K 線檔為 0 者拒絕
+            fs.writeFileSync(kf, JSON.stringify(bars.map((b, i) => (i === 13 ? { ...b, Volumn: 0 } : b))), 'utf8')
+            assert.equal(msgOf(() => warmupOf(Lv, 180)), mism)
             bars[20].Volumn += 1
             fs.writeFileSync(kf, JSON.stringify(bars), 'utf8')
-            assert.equal(msgOf(() => warmupOf(Lv, 180)), 'invalid K-line file: must match the ledger (px.f64) on the overlapping bars (rebuild the ledger or check source.keyOhlc)')
+            assert.equal(msgOf(() => warmupOf(Lv, 180)), mism)
         })
 
         it('無檔、無 libraryRoot / keyOhlc ⇒ 無暖機;帳本無 px.f64 ⇒ 拋 invalid ledger: must have px.f64 …', () => {

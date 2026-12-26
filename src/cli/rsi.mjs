@@ -768,6 +768,7 @@ else if (mode === 'fill') {
     //  已算者不重算(快取之鍵 = 成品之內容雜湊 + 評估器之指紋 + 診斷之內容雜湊); 每個成品算完即寫入 ⇒ 中斷後再跑即續; 結束後重產看板與共同儲存區
     //  --only <id 前綴,…>、--force(本次範圍內者 —— 給 --only 者為所指者、未給者為全樹 —— 不論是否現行皆重算)、--no-postfit(只補擴充診斷)、--ext <診斷名,…> | none(預設 = metrics/ 之全部)、--null N(只作用於擴充診斷, 同 extfill)、--par N(併行數; 預設 settings.rsi.fillParallel 或 3)、
     //  --no-member(不算成員穩健性; 規則 R-REC-51: 開啟者預設算範圍內之合格之成品 —— 每個 K 次半庫之完整評估)
+    //  時間誤差(規則 R-EV-64): 正本之組成對照無現行之時間誤差者(評估於加入該欄之前之節點)一併補入 —— 與擴充診斷共用同一次完整評估, 選集指紋與組成對照之各值與正本相同才併入樹與節點文件; 給 --null(縮減抽數)者只列入待補算
     //  --dry: 只列待算之計畫(不評估、不寫任何檔); 離開碼 0 = 全部成功、5 = 有失敗(失敗者記為待重試)、2 = 參數不合、3 = 有輪次或另一次重算執行中、或狀態根有停止檔 STOP(本次不補算)
     //  停止檔 STOP(狀態根之直下; 同輪次): 補算進行中建立者 ⇒ 工作者於取下一個成品之前檢查、不再取新成品(已取者做完; 每個成品算完即寫入)、正常結束(離開碼依有無失敗為 0 或 5), 摘要寫明「因停止檔提前結束」與已完成 / 未完成之成品數
     let list = (k) => {
@@ -782,7 +783,7 @@ else if (mode === 'fill') {
     let targets = only ? P.rsi.store.listIndex().filter((x) => x.status === 'executed' && only.some((p) => x.id.startsWith(p))).map((x) => x.id) : null
     //par: 原值交 P.fillParOf 檢測(跨套件規格 K3、K4、K7: 無效者用預設、數字字串轉型、上限 8; 檢測之值即使用之值)
     //  --no-member: 不算成員穩健性(規則 R-REC-51; 成員穩健性開啟〔settings.rsi.memberCheck〕時預設算合格之成品; 關閉者此旗標無作用)
-    let opt = { targets, postfit: !process.argv.includes('--no-postfit'), ext, force: argOf('force', false) === true, nullDraws: nullArg, par: parArg, member: !process.argv.includes('--no-member') }
+    let opt = { targets, postfit: !process.argv.includes('--no-postfit'), ext, force: argOf('force', false) === true, nullDraws: nullArg, par: parArg, member: !process.argv.includes('--no-member'), time: true }
     //optLine, 命令列解析後之選項(--dry 與實跑皆印; 使維護者看到旗標實際解析成什麼): 範圍、求解窗後段、擴充診斷、強制重算、虛無抽數、併行; 計畫有成員穩健性之項目者另列其選項(否則逐字不變)
     let optLine = `選項(解析後):範圍 ${targets ? `${targets.length} 個節點(--only)` : '全樹'};求解窗後段 ${opt.postfit ? '算' : '不算(--no-postfit)'};擴充診斷 ${ext === true ? '全部' : (ext === false ? '不補(--ext none)' : ext.join('、'))};強制重算 ${opt.force ? '是' : '否'};虛無抽數 ${opt.nullDraws === null ? '依設定' : opt.nullDraws};併行 ${P.fillParOf(opt.par)}`
     let mc = P.memberCheck
@@ -791,9 +792,9 @@ else if (mode === 'fill') {
         try {
             let p = P.fillPlanOf(opt)
             console.log(`${optLine}${memberLine(p.tasks.some((t) => t.member))}`)
-            console.log(`附算之計畫(--dry;未評估、未寫檔):待算 ${p.tasks.length} 個成品(求解窗後段 ${p.tasks.filter((t) => t.postfit).length}、擴充診斷 ${p.tasks.reduce((s, t) => s + t.ext.length, 0)} 項${p.tasks.some((t) => t.member) ? `、成員穩健性 ${p.tasks.filter((t) => t.member).length}` : ''});現行 ${p.nCurrent} 個${p.skipped.length ? `;略過 ${p.skipped.length} 個(${p.skipped.join('、').slice(0, 300)})` : ''}`)
+            console.log(`附算之計畫(--dry;未評估、未寫檔):待算 ${p.tasks.length} 個成品(求解窗後段 ${p.tasks.filter((t) => t.postfit).length}、擴充診斷 ${p.tasks.reduce((s, t) => s + t.ext.length, 0)} 項${p.tasks.some((t) => t.time) ? `、時間誤差 ${p.tasks.filter((t) => t.time).length}` : ''}${p.tasks.some((t) => t.member) ? `、成員穩健性 ${p.tasks.filter((t) => t.member).length}` : ''});現行 ${p.nCurrent} 個${p.skipped.length ? `;略過 ${p.skipped.length} 個(${p.skipped.join('、').slice(0, 300)})` : ''}`)
             for (let t of p.tasks.slice(0, 200)) {
-                console.log(`- ${t.nodeId.slice(0, 8)}:${[t.postfit ? '求解窗後段' : null, t.ext.length ? `擴充診斷 ${t.ext.join('、')}` : null, t.member ? '成員穩健性' : null].filter(Boolean).join(';')}`)
+                console.log(`- ${t.nodeId.slice(0, 8)}:${[t.postfit ? '求解窗後段' : null, t.ext.length ? `擴充診斷 ${t.ext.join('、')}` : null, t.time ? '時間誤差' : null, t.member ? '成員穩健性' : null].filter(Boolean).join(';')}`)
             }
         }
         catch (err) {
@@ -820,7 +821,7 @@ else if (mode === 'fill') {
         console.log(`未執行: ${String((err && err.message) || err).split('\n')[0]}`)
         process.exit(2)
     }
-    let bad = r.results.filter((x) => x.postfit === 'failed' || x.ext.failed.length > 0 || x.member === 'failed')
+    let bad = r.results.filter((x) => x.postfit === 'failed' || x.ext.failed.length > 0 || x.time === 'failed' || x.member === 'failed')
     //storeLineOf, 看板寫不成者只列看板未能重產與共同儲存區之個數(不寫「已重產」: 兩者於同一步重產, 易被讀成皆已重產)
     let storeLineOf = (s) => (!s.ok ? `;共同儲存區 **未能重產**(${s.error})` : (s.boardFailed ? `;**臂看板未能重產**(原因見上;排除後執行 node g_rsi.mjs --mode board);共同儲存區 ${s.n} 個` : `;共同儲存區 已重產(${s.n} 個)`))
     console.log(`${optLine}${memberLine(r.results.some((x) => x.member !== undefined))}`)

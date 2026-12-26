@@ -5,6 +5,7 @@ import { getSettings } from '../src/cfg.mjs'
 import { makeProject, rankKeyOf } from '../src/domain/domain.mjs'
 import { specHash } from '../src/engineApi.mjs'
 import { makeTmp } from './tools/synthLedger.mjs'
+import { dropTimeText } from './tools/timeText.mjs'
 
 
 //排序鍵(規則 R-REC-40): 看板與搜尋地圖之「最佳 / 最高」、節點任務書之參考節點、補位之底共用一個鍵(rankKeyOf)
@@ -162,7 +163,7 @@ describe('排序鍵:量尺、參考節點、補位之底與「最佳」(規則 R
         let GAUGE0 = '**進度之量尺 = 「有內容且可信」者之最高者**,列其 S / 最差相位 / 七相位平均 / 對組成對照之超額 / 組成之水準(組成對照之均;S ≈ 組成之水準 + 挑選內容,判進度以超額為主)。**「挑選內容」= 超額之均**:選集之每隻訊號數為全體隨機之 2 倍以上者用近期活躍度版之組成對照,其餘用內建者,取正本與各次重放之平均;挑選內容最高者不等於 S 最高者時兩者並列。「本輪最高 S」含組成,不作量尺。'
         let noKeyText = (x, why) => {
             assert(x.board.split('\n').includes(HEAD0), `${why}: 看板標題為改前原文`)
-            assert(x.map.split('\n').includes(GAUGE0), `${why}: 搜尋地圖之說明為改前原文`)
+            assert(dropTimeText(x.map).split('\n').includes(GAUGE0), `${why}: 搜尋地圖之說明(去掉時間誤差之字樣後)為改前原文`)
             //(臂目錄之層名與臂名本有「排序鍵」二字 ⇒ 只核本規則之字樣)
             assert(!/依排序鍵|\*\*排序鍵\*\*|\(排序鍵 /.test(x.board) && !/依排序鍵|\*\*排序鍵\*\*/.test(x.map), `${why}: 看板與搜尋地圖無排序鍵之註記`)
             assert(x.refs.every((r) => r.why.startsWith('目前回測期 S 較高之節點(臂 ') && !r.why.includes('排序鍵')), `${why}: 參考節點之文字為改前之格式`)
@@ -221,7 +222,7 @@ describe('排序鍵:量尺、參考節點、補位之底與「最佳」(規則 R
             assert(x.map.includes(`其中 2 個屬此子集):排序鍵最高 \`${id8(x, 4)}\` 54.3〔依排序鍵 57.8〕(最差相位 -5.8`), x.map.split('\n').find((l) => l.startsWith('- 「子集甲」')))
             assert.equal(layerRow(x, 'A')[7], `54.3〔依排序鍵 57.8〕(\`${id8(x, 4)}\`)`)
             assert.equal(layerRow(x, 'B')[7], `54.3〔依排序鍵 57.8〕(\`${id8(x, 4)}\`)`)
-            assert.equal(x.map.split('\n').filter((l) => l.startsWith(GAUGE0) && l.includes('標「〔依排序鍵 …〕」者:該處之「最高」以**排序鍵**選取')).length, 1, '§1 之說明末加一句')
+            assert.equal(dropTimeText(x.map).split('\n').filter((l) => l.startsWith(GAUGE0) && l.includes('標「〔依排序鍵 …〕」者:該處之「最高」以**排序鍵**選取')).length, 1, '§1 之說明末加一句')
             //參考節點: 依鍵 4、2、3(文字註明依排序鍵與各節點之鍵)
             assert.deepEqual(x.refs.map((r) => kOfId(x, r.nodeId)), [4, 2, 3])
             assert.equal(x.refs[0].why, `目前排序鍵較高之節點(依排序鍵選取,不依單抽之 S;臂 A01_nt+B15_newKey;**回測期 S 54.27**、排序鍵 57.81(正本與各次重放之 S 之均)、最差相位 -5.8、對隨機挑之超額 14.0;審計:可信;其挑選模組在 ${x.rel}/rsi/work/${x.ids[4]}/pick.mjs)`)

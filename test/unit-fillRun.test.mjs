@@ -186,7 +186,7 @@ describe('附算與補算之執行(規則 R-REC-34)', function () {
         assert(r.lines[0].includes('**失敗 1**') && r.lines[0].includes('**失敗 2 項**'), r.lines[0])
         assert(r.lines[0].includes(`失敗者(再執行補算工具時重試):${ids[1].slice(0, 8)}`) && !r.lines[0].includes(`${ids[2].slice(0, 8)}(`), r.lines[0])
         assert.equal(r.lines[1], '待補算之成品(不在本次之範圍;以 `node g_rsi.mjs --mode fill` 補齊,可中斷續跑):求解窗後段 1 個;擴充診斷 dB 1 個')
-        assert.equal(r.lines[2], `附算之失敗而不重試:${ids[2].slice(0, 8)}(須重驗:選集指紋與正本不同)`)
+        assert.equal(r.lines[2], `附算之失敗而不重試:${ids[2].slice(0, 8)}(須重驗:選集指紋或組成對照之值與正本不同)`)
         //修好後只跑節點 1 ⇒ 節點 1 移出待重試
         let r2 = await P.fill({
             targets: [ids[1]],

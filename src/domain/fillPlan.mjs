@@ -3,6 +3,7 @@
 //    postfit  求解窗後段之值(評估器之 --period postfit; 規則 R-EV-41): 所留 / 所捨之席、所留之席之組成對照之超額 / z / p、前段 / 後段之超額 / z / p;
 //             評估器另帶近期活躍度版之組成對照(afterFit.sideActRecent)者一併帶出(有則帶、無則不帶)
 //    ext      擴充診斷(共用工具區 metrics/)之補算(規則 R-REC-27): 只補所缺或已過時之診斷
+//    time     組成對照之時間誤差(規則 R-EV-64; 選配 —— planFill 之 time 未給者無此項, 計畫之形不變): 評估於加入本欄之前、或統計之版本較舊之節點, 以完整評估重放所得者補入樹與節點文件; 以樹為準(有現行版本之值即為現行), 不另存補算檔
 //    member   成員穩健性(規則 R-REC-51; 選配 —— planFill 之 member 未給者無此項, 計畫、鍵與補算檔之形與未加入本項時相同): 合格之成品以隨機半庫重跑之讀數(判定在 verifyMember.mjs)
 //  每個成品之附算 / 補算之結果另存於狀態根之 fill/<節點 id>.json(fillDocOf 之結果; agent 不可寫之處 —— 節點之工作夾內之同名檔一律不讀), 以「快取之鍵」判定是否過時:
 //    鍵 = { pick: 成品檔之內容雜湊, evaluator: 評估器之指紋, diag?: 該診斷檔之內容雜湊(ext; member 之讀數依近期活躍度版之診斷者另帶 nullRecentAct 之雜湊), member?: 鹽與虛無抽數(只 member; verifyMember.mjs 之 memberSigOf)} —— 成品重做、評估器改版、診斷改寫、鹽或抽數改變 ⇒ 鍵不同 ⇒ 重算
@@ -38,7 +39,7 @@ let POSTFIT_HEAD = '求解窗後段(佐證;非正本):'
  */
 let MEMBER_HEAD = '成員穩健性(佐證;非正本):'
 /**
- * 不入待重試之失敗之分類:config(參數或設定不合)、capital(持倉超過研究用本金)、integrity(內建物件被改)、reverify(選集指紋與正本不同;屬重驗)—— 重跑結果相同,重試無益
+ * 不入待重試之失敗之分類:config(參數或設定不合)、capital(持倉超過研究用本金)、integrity(內建物件被改)、reverify(選集指紋或組成對照之值與正本不同;屬重驗)—— 重跑結果相同,重試無益
  *
  * @type {Array<String>}
  */
@@ -185,11 +186,12 @@ let extCurrent = (n, name, key, reg) => {
  * @param {Boolean} [opt.postfit=true] 輸入是否計畫 postfit
  * @param {Boolean|Array<String>} [opt.ext=true] 輸入是否計畫擴充診斷之補算;給陣列者只計畫其中之診斷(須為 diags 內之名)
  * @param {Boolean} [opt.force=false] 輸入是否不論是否現行皆重算(只作用於 targets 內之成品)
- * @param {Object|null} [opt.forced=null] 輸入前次強制重算而失敗、須續為強制重算者 { <節點 id>: { postfit?: true, ext?: [診斷名] } }(狀態檔之待重試所記;只作用於 targets 內之成品與本次所計畫之項目:所列之項目不論是否現行皆重算,直至成功),預設null
+ * @param {Object|null} [opt.forced=null] 輸入前次強制重算而失敗、須續為強制重算者 { <節點 id>: { postfit?: true, ext?: [診斷名], time?: true, member?: true } }(狀態檔之待重試所記;只作用於 targets 內之成品與本次所計畫之項目:所列之項目不論是否現行皆重算,直至成功),預設null
  * @param {Integer|null} [opt.nullDraws=null] 輸入擴充診斷之補算所用之虛無抽數(縮減者;正整數),預設null(未縮減)—— 併入擴充診斷之鍵(nulls),與所存之鍵不同者須補
+ * @param {Boolean} [opt.time=false] 輸入是否計畫組成對照之時間誤差之補入(規則 R-EV-64;依 opt.nodes 各項之 time:true = 有現行之值、false = 須補、其餘 = 無組成對照而不適用),預設false(任務與待補算之形與未加入本項時相同);給了 opt.nullDraws(縮減抽數)者不執行而列入待補算(抽數不同則與正本之組成對照不同)
  * @param {Object|null} [opt.member=null] 輸入成員穩健性之計畫 { sig(鹽與抽數;verifyMember.mjs 之 memberSigOf), eligible: [合格之成品 id], recent?: [讀數依近期活躍度版之診斷之成品 id(eligible 之子集;verifyMember.mjs 之 memberRecentCapableOf)], diagName?: 該診斷之名(給了 recent 者必給;diagRead.mjs 之 RECENT_DIAG) }(規則 R-REC-51),預設null(不計畫;任務、待補算與鍵之形與未加入本項時相同)—— 合格之成品於補算檔無同鍵之值、或所記之正本之選集指紋與現況不同者須算;
  *   recent 所列者之鍵另帶該診斷之內容雜湊(diag;診斷被改寫 ⇒ 鍵不同 ⇒ 重算;診斷檔不存在者為 null),且該成品之正本之診斷值非現行而本次不補該診斷者延後(不計畫、列入 backlog.member;全庫之值取正本、各半之值取現行之診斷,兩者不同版則讀數無意義 —— 與該診斷之補算同一個任務內才算,先補診斷、後算讀數);未給 recent 者鍵不帶 diag
- * @returns {Object} 回傳 { tasks: [{ nodeId, postfit, ext: [名], keys: { postfit, ext: { <名>: 鍵 }, [member: 鍵] }, [member: true], [forced: { postfit, ext: [名], [member: true] }] }], backlog: { postfit: [id], ext: { <名>: [id] }, [member: [id]] }, registry, nCurrent }(forced = 該任務內因強制(force 或 forced)而計畫之項目;無者不帶此鍵;成員穩健性之項目與待補算只在有者才帶)
+ * @returns {Object} 回傳 { tasks: [{ nodeId, postfit, ext: [名], keys: { postfit, ext: { <名>: 鍵 }, [member: 鍵] }, [time: true], [member: true], [forced: { postfit, ext: [名], [time: true], [member: true] }] }], backlog: { postfit: [id], ext: { <名>: [id] }, [time: [id]], [member: [id]] }, registry, nCurrent }(forced = 該任務內因強制(force 或 forced)而計畫之項目;無者不帶此鍵;時間誤差與成員穩健性之項目與待補算只在有者才帶)
  * @example
  * let p = planFill({ nodes: [{ id: 'a1', pickHash: 'p', evaluatedAt: null, extNames: [], fill: null }], evaluator: 'e', now: '2026-01-01T00:00:00Z' })
  * p.tasks[0].postfit // => true
@@ -258,6 +260,7 @@ let planFill = (opt) => {
     let tasks = []
     let backlog = { postfit: [], ext: Object.fromEntries(names.map((nm) => [nm, []])) }
     let blMember = []
+    let blTime = []
     let nCurrent = 0
     for (let n of [...nodes].sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0))) {
         if (!isObj(n) || !isStr(n.id) || !isStr(n.pickHash)) {
@@ -301,8 +304,15 @@ let planFill = (opt) => {
         if (needM0 && (deferM || !inT)) {
             blMember.push(n.id)
         }
-        if (!needPf && !needExt.length && !needM) {
-            if (!needM0) {
+        //時間誤差(規則 R-EV-64; opt.time 為 true 才計畫): 無現行之值者(強制〔force、forced.time〕者不論)須補; 縮減抽數者不得補(只列)
+        let foT = !!(fo && fo.time === true)
+        let needT0 = opt.time === true && typeof n.time === 'boolean' && (fz || foT || !n.time)
+        let needT = needT0 && nd === null
+        if (needT0 && (nd !== null || !inT)) {
+            blTime.push(n.id)
+        }
+        if (!needPf && !needExt.length && !needM && !needT) {
+            if (!needM0 && !needT0) {
                 nCurrent++
             }
             continue
@@ -310,7 +320,8 @@ let planFill = (opt) => {
         if (inT) {
             let forcedPf = needPf && (fz || foPf)
             let forcedM = needM && (fz || foM)
-            tasks.push({ nodeId: n.id, postfit: needPf, ext: needExt, keys: { postfit: needPf ? kPf : null, ext: kExt, ...(needM ? { member: kM } : {}) }, ...(needM ? { member: true } : {}), ...(forcedPf || forcedExt.length || forcedM ? { forced: { postfit: forcedPf, ext: forcedExt, ...(forcedM ? { member: true } : {}) } } : {}) })
+            let forcedT = needT && (fz || foT)
+            tasks.push({ nodeId: n.id, postfit: needPf, ext: needExt, keys: { postfit: needPf ? kPf : null, ext: kExt, ...(needM ? { member: kM } : {}) }, ...(needT ? { time: true } : {}), ...(needM ? { member: true } : {}), ...(forcedPf || forcedExt.length || forcedT || forcedM ? { forced: { postfit: forcedPf, ext: forcedExt, ...(forcedT ? { time: true } : {}), ...(forcedM ? { member: true } : {}) } } : {}) })
         }
         else {
             if (needPf) {
@@ -321,7 +332,7 @@ let planFill = (opt) => {
             }
         }
     }
-    return { tasks, backlog: blMember.length ? { ...backlog, member: blMember } : backlog, registry, nCurrent }
+    return { tasks, backlog: { ...backlog, ...(blTime.length ? { time: blTime } : {}), ...(blMember.length ? { member: blMember } : {}) }, registry, nCurrent }
 }
 
 //pick3, 一組對照之 { excess, z, p }(缺者 null)
@@ -526,15 +537,18 @@ let fillLinesOf = (r, { cmd = 'node g_rsi.mjs --mode fill', stage = null, retryA
     let retryText = typeof retryAt === 'string' && retryAt !== '' ? retryAt : (r.source === 'round' ? '下一次輪末重試' : '再執行補算工具時重試')
     //成員穩健性(規則 R-REC-51): 結果帶 member 者另列一列; 只有成員穩健性之項目之成品不計入首列(未計畫成員穩健性者之結果不帶 member ⇒ 首列與未加入本項時逐字相同)
     let extN = (x) => (x.ext && Array.isArray(x.ext.ok) ? x.ext.ok.length : 0) + (x.ext && Array.isArray(x.ext.failed) ? x.ext.failed.length : 0)
-    let res = all.filter((x) => !(x.member !== undefined && x.postfit === null && extN(x) === 0))
+    //時間誤差(規則 R-EV-64): 結果帶 time 者於首列另列補入與失敗之個數(未計畫者不帶 time ⇒ 首列逐字不變)
+    let res = all.filter((x) => !(x.member !== undefined && x.time === undefined && x.postfit === null && extN(x) === 0))
     if (res.length) {
         let pfOk = res.filter((x) => x.postfit === 'ok').length
         let pfBad = res.filter((x) => x.postfit === 'failed').length
         let exOk = res.reduce((s, x) => s + (x.ext && Array.isArray(x.ext.ok) ? x.ext.ok.length : 0), 0)
         let exBad = res.reduce((s, x) => s + (x.ext && Array.isArray(x.ext.failed) ? x.ext.failed.length : 0), 0)
         //重試之列只列暫時性之失敗(重跑結果相同之失敗與須重驗者不入待重試, 呼叫端另列); 重試之時機依本次之來源: 輪末之失敗 ⇒ 下一次輪末, 命令列之失敗 ⇒ 再執行補算工具時
-        let bad = res.filter((x) => (x.postfit === 'failed' || (x.ext && Array.isArray(x.ext.failed) && x.ext.failed.length)) && !FILL_NO_RETRY_KINDS.includes(x.kind))
-        out.push(`${pre ? '附算(派做夢之前;求解窗後段;佐證,不改 S)' : '附算(求解窗後段與擴充診斷;佐證,不改 S)'}:${res.length} 個成品;求解窗後段 成功 ${pfOk}${pfBad ? `、**失敗 ${pfBad}**` : ''}${pre && !exOk && !exBad ? '' : `;擴充診斷 補入 ${exOk} 項${exBad ? `、**失敗 ${exBad} 項**` : ''}`};${Math.round(r.sec || 0)} 秒${bad.length ? `;失敗者(${retryText}):${bad.map((x) => `${String(x.nodeId).slice(0, 8)}${x.error ? `(${String(x.error).split('\n')[0].slice(0, 80)})` : ''}`).join('、').slice(0, 300)}` : ''}`)
+        let tOk = res.filter((x) => x.time === 'ok').length
+        let tBad = res.filter((x) => x.time === 'failed').length
+        let bad = res.filter((x) => (x.postfit === 'failed' || x.time === 'failed' || (x.ext && Array.isArray(x.ext.failed) && x.ext.failed.length)) && !FILL_NO_RETRY_KINDS.includes(x.kind))
+        out.push(`${pre ? '附算(派做夢之前;求解窗後段;佐證,不改 S)' : '附算(求解窗後段與擴充診斷;佐證,不改 S)'}:${res.length} 個成品;求解窗後段 成功 ${pfOk}${pfBad ? `、**失敗 ${pfBad}**` : ''}${pre && !exOk && !exBad ? '' : `;擴充診斷 補入 ${exOk} 項${exBad ? `、**失敗 ${exBad} 項**` : ''}`}${tOk || tBad ? `;時間誤差 補入 ${tOk} 個${tBad ? `、**失敗 ${tBad} 個**` : ''}` : ''};${Math.round(r.sec || 0)} 秒${bad.length ? `;失敗者(${retryText}):${bad.map((x) => `${String(x.nodeId).slice(0, 8)}${x.error ? `(${String(x.error).split('\n')[0].slice(0, 80)})` : ''}`).join('、').slice(0, 300)}` : ''}`)
     }
     let mres = all.filter((x) => x.member === 'ok' || x.member === 'failed')
     if (mres.length) {
@@ -561,8 +575,9 @@ let fillLinesOf = (r, { cmd = 'node g_rsi.mjs --mode fill', stage = null, retryA
     let exParts = Object.keys(bl.ext || {}).filter((nm) => bl.ext[nm].length).map((nm) => `${nm} ${bl.ext[nm].length} 個`)
     //成員穩健性之待補算(規則 R-REC-51; 輪末之一併處理待補算不取, 只列)
     let nMem = Array.isArray(bl.member) ? bl.member.length : 0
-    if (nPf || exParts.length || nMem) {
-        out.push(`待補算之成品(不在本次之範圍;以 \`${cmd}\` 補齊,可中斷續跑):求解窗後段 ${nPf} 個${exParts.length ? `;擴充診斷 ${exParts.join('、')}` : ''}${nMem ? `;成員穩健性 ${nMem} 個` : ''}`)
+    let nTime = Array.isArray(bl.time) ? bl.time.length : 0
+    if (nPf || exParts.length || nMem || nTime) {
+        out.push(`待補算之成品(不在本次之範圍;以 \`${cmd}\` 補齊,可中斷續跑):求解窗後段 ${nPf} 個${exParts.length ? `;擴充診斷 ${exParts.join('、')}` : ''}${nTime ? `;時間誤差 ${nTime} 個` : ''}${nMem ? `;成員穩健性 ${nMem} 個` : ''}`)
     }
     //輪末(source 'round')另列「來源為命令列之待重試」之個數: 輪末只自動重試來源為輪末者, 命令列之補算所留者須再執行補算工具才會重試(其中帶強制者重試時仍為強制重算); 升版前之待重試紀錄(無來源欄)一律視為命令列
     if (r.source === 'round' && Array.isArray(r.retryInfo)) {

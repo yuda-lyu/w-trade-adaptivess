@@ -35,6 +35,14 @@ let statOf = (xs) => {
 }
 //noMs, 結果去掉耗時欄(其餘逐位比對)
 let noMs = (m) => JSON.parse(JSON.stringify({ ...m, ms: null }))
+//noTime, 一般評估之結果去掉時間誤差之三欄(規則 R-EV-64: 只留求解窗已結束之席者不給, 其餘各欄逐位相同)
+let noTime = (m) => {
+    let { time, byWeek, ...act } = m.nullSideAct
+    let { time: tGeo, ...geo } = m.nullSideGeo
+    assert(time && byWeek && tGeo, '鑑別前提: 一般評估有此三欄')
+    return { ...m, nullSideAct: act, nullSideGeo: geo }
+}
+let TIME_KEYS = (m) => ['time' in m.nullSideAct, 'byWeek' in m.nullSideAct, 'time' in m.nullSideGeo]
 //FIX: 固定之選集(兩側皆有; 偶數序號)與其子帳(序號 % 3)
 const FIX = Array.from({ length: 30 }, (_, i) => i * 2)
 let pickAll = () => ({ ids: FIX.slice(), group: FIX.map((s) => s % 3) })
@@ -174,7 +182,9 @@ describe('只留求解窗已結束之席:評估器之 opt.afterFitOnly(規則 R-
         let m2 = ev.evalPolicy(pickF, o)
         let { afterFit, ...rest1 } = m1
         assert(afterFit && m2.afterFit === undefined)
-        assert.deepStrictEqual(noMs(rest1), noMs(m2))
+        //時間誤差(分側之時間誤差與逐週值)不給: 欄不存在(不是 null)
+        assert.deepEqual([TIME_KEYS(m1), TIME_KEYS(m2)], [[false, false, false], [true, true, true]])
+        assert.deepStrictEqual(noMs(rest1), noMs(noTime(m2)))
         assert(m1.op.byGroup.length === 3, '三個子帳皆有席')
         assert(m1.nullSideAct && m1.nullSideAct.draws === 16)
     })
@@ -195,7 +205,7 @@ describe('只留求解窗已結束之席:評估器之 opt.afterFitOnly(規則 R-
         let m2 = ev.evalPolicy(pickF, o)
         let { afterFit, ...rest1 } = m1
         assert(afterFit.seatsDropped > 0 && afterFit.seatsKept > 0)
-        assert.deepStrictEqual(noMs(rest1), noMs(m2))
+        assert.deepStrictEqual(noMs(rest1), noMs(noTime(m2)))
         //所留之席只有子帳 0(與「只回所留之席」者之歸因相同)
         assert.deepEqual(m1.op.byGroup.map((g) => g.group), m2.op.byGroup.map((g) => g.group))
     })
@@ -246,7 +256,7 @@ describe('只留求解窗已結束之席:評估器之 opt.afterFitOnly(規則 R-
     })
 
     it('求解窗終點之位置:終點 = 帳本起點(fitEndBar 0)為有效(決策棒皆晚於它 ⇒ 全留);早於帳本起點者(fitEndBar < -1)與未設定同樣不留(規格為 0 ≤ fitEndBar)', () => {
-        //fitEndBar 0: 全留 ⇒ 與未濾者逐位相同(除 afterFit)
+        //fitEndBar 0: 全留 ⇒ 與未濾者逐位相同(除 afterFit 與時間誤差之三欄)
         let ev0 = makeEvaluator(L, { ...CFG, fitEnd: { long: '2022-07-01T00:00:00', short: '2022-07-01T00:00:00' } })
         assert(Array.from(ev0.meta.fitEndBar).every((v) => v === 0))
         let o = { accept, fromBar: 739, toBar: 1290 }
@@ -255,7 +265,7 @@ describe('只留求解窗已結束之席:評估器之 opt.afterFitOnly(規則 R-
         assert.equal(m0.afterFit.seatsKept, FIX.length)
         let { afterFit, ...rest } = m0
         assert(afterFit)
-        assert.deepStrictEqual(noMs(rest), noMs(ev0.evalPolicy(pickAll, o)))
+        assert.deepStrictEqual(noMs(rest), noMs(noTime(ev0.evalPolicy(pickAll, o))))
         //做多之終點早於帳本起點(負棒序): 做多之席不留(只留已設且 ≥ 0 之做空之席)
         let evNeg = makeEvaluator(L, { ...CFG, fitEnd: { long: '2022-06-01T00:00:00', short: T738 } })
         assert(Array.from(evNeg.meta.fitEndBar).some((v) => v < -1))
@@ -367,7 +377,7 @@ describe('只留求解窗已結束之席:評估器之 opt.afterFitOnly(規則 R-
             return { ids, group, ...(r.tag === undefined ? {} : { tag: r.tag }) }
         }
         let m2 = ev.evalPolicy(pickF, { accept: acc, fromBar: 739, toBar: 1290 })
-        assert.deepStrictEqual(noMs(m.nullSideAct), noMs(m2.nullSideAct))
+        assert.deepStrictEqual(noMs(m.nullSideAct), noMs(noTime(m2).nullSideAct))
         assert.deepStrictEqual(noMs(m.null), noMs(m2.null))
         return nDisc
     }
@@ -477,6 +487,7 @@ describe('命令列之 --period postfit(求解窗後段;規則 R-EV-41)', functi
         assert.deepEqual(o.metrics.op.eqYr, m.op.eqYr)
         assert.deepEqual(o.metrics.nullSideAct, m.nullSideAct)
         assert.deepEqual(o.metrics.afterFit, m.afterFit)
+        assert.deepEqual([TIME_KEYS(o.metrics), r.out.includes('時間誤差')], [[false, false, false], false], '求解窗後段不給時間誤差(R-EV-64), 畫面亦不印')
         assert(o.metrics.afterFit.seatsDropped > 0 && o.metrics.op.bySide.short.orders === 0, '只留做多之席')
         //主控已定: 此段為佐證 ⇒ 結果檔之 score 為 null(不計 S)、不印判讀列
         assert.strictEqual(o.score, null)

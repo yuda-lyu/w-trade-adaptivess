@@ -456,8 +456,8 @@ console.log('做夢方向之處置:', JSON.stringify((Pj.records.getDreamDoc(rou
             Pj.writeBoard()
             let a = read()
             let lineA = a.m.split('\n').find((l) => l.includes(`\`${x0.id.slice(0, 8)}\``) && l.includes('不計為挑選內容')) || ''
-            let okNc = dBrief.includes('`notContent`') && a.b.includes('組成對照不是挑選內容之量') && a.b.includes(`\`${x0.id.slice(0, 8)}\`(fakeDiag: 假理由 含直線)`) &&
-                lineA.includes('fakeDiag: 假理由 含直線') && !lineA.includes('**有內容**') && nContentOf(a.m) !== null && nContentOf(a.m) <= n0
+            let okNc = dBrief.includes('`notContent`') && a.b.includes('組成對照不是挑選內容之量') && a.b.includes(`\`${x0.id.slice(0, 8)}\`(fakeDiag: 假理由|含直線)`) &&
+                lineA.includes('fakeDiag: 假理由|含直線') && !lineA.includes('**有內容**') && nContentOf(a.m) !== null && nContentOf(a.m) <= n0
             setNc(null)
             Pj.writeBoard()
             let z = read()
@@ -488,7 +488,7 @@ console.log('做夢方向之處置:', JSON.stringify((Pj.records.getDreamDoc(rou
             })
             Pj.writeBoard()
             let ma = readMap()
-            let lineS = ma.split('\n').find((l) => l.startsWith('- 「假子集 含直線」')) || ''
+            let lineS = ma.split('\n').find((l) => l.startsWith('- 「假子集|含直線」')) || ''
             let okSub = dBrief.includes('`subset`') && keepTrust === 'trusted' && ma.includes('**量尺之子集**') && lineS.includes('擴充診斷 `fakeDiag`') && lineS.includes(`\`${x0.id.slice(0, 8)}\``) && lineS.includes('其中 1 個屬此子集')
             Pj.rsi.store.updateNode(x0.id, (x) => {
                 let fd = { ...x.raw.metrics.ext.fakeDiag }

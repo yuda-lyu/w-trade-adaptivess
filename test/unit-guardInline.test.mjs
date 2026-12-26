@@ -393,8 +393,8 @@ describe('操作稽核:內嵌腳本之比對式不列為觸及禁區', function 
         assert(l1.startsWith('做夢之操作稽核:0 項;待核對 2 處(內嵌腳本之比對式含禁區字樣,不計為觸及禁區):'), l1)
         assert(l1.includes(note('a')), '各項照列')
         let tail = l1.split('不計為觸及禁區):')[1].split(';做夢耗時')[0]
-        assert(tail.split('、').every((s) => s.length <= 80), `每項截為 80 字內: ${tail}`)
-        assert(tail.includes('、'), '多項以頓號連接')
+        assert(note(long).length > 80, '前提')
+        assert.equal(tail, `${note('a')}、${note(long).slice(0, 80)}...`, '多項以頓號連接;每項取前 80 字, 逾者補 ...(規則 R-REC-56 ②)')
         assert(!l1.includes('**'), '不計為觸及禁區 ⇒ 不出現觸及禁區之粗體項數')
         //觸及禁區 1 項與待核對 1 處並存: 項數只計觸及禁區, 待核對另列
         let l2 = digestOf({ issues: ['回測期工具(指令或路徑): node g_backtest.mjs'], inlineNotes: [note('b')] })

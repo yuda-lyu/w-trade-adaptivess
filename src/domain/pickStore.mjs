@@ -3,9 +3,13 @@ import path from 'path'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import fsWriteBufferAtomic from 'wsemi/src/fsWriteBufferAtomic.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+import mdTable from 'wsemi/src/mdTable.mjs'
+import strOneline from 'wsemi/src/strOneline.mjs'
 import { readJson } from '../cfg.mjs'
 import { writeTextReq, readDocOrNull } from '../arsi/files.mjs'
 import { loadPick } from '../eval/pickLoader.mjs'
+import { timePOf } from '../eval/score.mjs'
+import { pTextOf } from '../eval/timeStat.mjs'
 import { P as PI, isIntegrityError, integrityError, assertIntrinsics, pushOwn } from '../eval/intrinsics.mjs'
 import { postfitInfoOf, memberInfoOf, FILL_DIR } from './fillPlan.mjs'
 import { pickHashOf, evaluatorFpOf, readFill } from './fillKeys.mjs'
@@ -64,7 +68,7 @@ let FIELD_DEFS = [
     ['design.summary', '節點結論之摘要(開頭 400 字; agent 所寫)'],
     ['backtest.S', '回測期之分數 S(迴圈以現行評估器重跑)'],
     ['backtest.eqYrMean / eqYrMin / eqYrByPhase / nPosPhases', '七相位等效年化(%)之平均、最差、各相位、為正之相位數'],
-    ['backtest.content', '挑選內容 = 對組成對照之超額: builtin(內建; 同側同活躍度)、recent(近 90 日活躍度版)、mean(兩者之均)、p / pRecent(單側 p)'],
+    ['backtest.content', '挑選內容 = 對組成對照之超額: builtin(內建; 同側同活躍度)、recent(近 90 日活躍度版)、mean(兩者之均)、p / pRecent(單側 p; 只含換一批隨機策略之起伏)、pTime(內建版之時間誤差之 p, 含換一段時間之起伏; 無其值為 null)'],
     ['backtest.replays', '換亂數種子與同分次序之重放: 各次之 S、內建與近 90 日組成對照之超額'],
     ['backtest.monthlyOrders / peakHold / winRate', '月均單、最大同時持倉、勝率'],
     ['backtest.sigPerPick / longRatio', '每隻入選策略之訊號數、選集之做多比例'],
@@ -310,7 +314,7 @@ let infoOf = (d, { meta = null, fam = null, ho = null, cross = undefined, postfi
             eqYrMin: num(eq.min),
             eqYrByPhase: Array.isArray(eq.byPhase) ? eq.byPhase.map((v) => num(v, 1)) : null,
             nPosPhases: Array.isArray(eq.byPhase) ? eq.byPhase.filter((v) => v > 0).length : null,
-            content: { builtin: num(ns.excess, 1), p: num(ns.p, 4), recent: num(nr.excess, 1), pRecent: num(nr.p, 4), mean: both.length ? num(both.reduce((s, v) => s + v, 0) / both.length, 1) : null },
+            content: { builtin: num(ns.excess, 1), p: num(ns.p, 4), recent: num(nr.excess, 1), pRecent: num(nr.p, 4), pTime: num(timePOf(ns), 6), mean: both.length ? num(both.reduce((s, v) => s + v, 0) / both.length, 1) : null },
             replays: Array.isArray(h.raw && h.raw.replays) ? h.raw.replays.map((x) => ({ S: num(x.S), builtin: num(x.comp, 1), recent: num(x.recent, 1) })) : [],
             monthlyOrders: num(op.monthlyOrders && op.monthlyOrders.mean, 1),
             peakHold: num(op.peakHold && op.peakHold.max, 0),
@@ -350,10 +354,10 @@ let COLUMNS = [
     ['審計', (x) => `${x.status.trust || '未審'}${x.status.vetoed ? '(否決)' : ''}`],
     ['回測期 S / 階梯', (x) => `**${x.backtest.S === null ? '—' : x.backtest.S}** / ${x.status.ladder === null ? '—' : x.status.ladder}`],
     ['七相位 平均 / 最差 / 為正', (x) => `${f1(x.backtest.eqYrMean)} / ${f1(x.backtest.eqYrMin)} / ${x.backtest.nPosPhases === null ? '—' : x.backtest.nPosPhases}`],
-    ['挑選內容 內建 / 近 90 日(p)', (x) => `${f1(x.backtest.content.builtin)} / ${f1(x.backtest.content.recent)}(${x.backtest.content.p === null ? '—' : x.backtest.content.p})`],
+    ['挑選內容 內建 / 近 90 日(p;時間誤差之 p)', (x) => `${f1(x.backtest.content.builtin)} / ${f1(x.backtest.content.recent)}(${x.backtest.content.p ?? '—'};${pTextOf(x.backtest.content.pTime)})`],
     ['月均單 / 做多比例', (x) => `${f1(x.backtest.monthlyOrders)} / ${x.backtest.longRatio === null ? '—' : x.backtest.longRatio}`],
     ['保留期 績效 / 內容', (x) => `${x.holdout.perf || '·'} / ${x.holdout.content || '·'}`],
-    ['機制(成品自述或結論摘要)', (x) => String(x.design.desc || x.design.summary || '—').replace(/\|/g, '/').slice(0, 110)],
+    ['機制(成品自述或結論摘要)', (x) => strOneline(String(x.design.desc || x.design.summary || '—'), 110)],
 ]
 //其他標的之正負號之兩欄(規則 R-REC-30): 有 _cross.json 時才插在「保留期」一欄之後(無此檔者總表之欄與 COLUMNS 相同)
 /**
@@ -433,9 +437,7 @@ let readmeText = (storeRel, n, asOf, crossOn = false, fillOn = false, hoFrom = n
     ...(crossOn ? crossReadme() : []),
     '## 欄位',
     '',
-    '| 欄位 | 說明 |',
-    '|---|---|',
-    ...fieldDefsOf(crossOn, fillOn, memberOn).map(([k, v]) => `| \`${k}\` | ${v} |`),
+    mdTable(['欄位', '說明'], fieldDefsOf(crossOn, fillOn, memberOn).map(([k, v]) => [`\`${k}\``, v])),
     '',
     '讀取端請以鍵取值、容許未知之鍵與 null(欄位會擴充;舊節點可能無某欄)。',
     '',
@@ -555,14 +557,10 @@ let buildPickStore = async (st) => {
     L.push('')
     L.push(`> 由迴圈產生(${updatedAt});${items.length} 個策略,依回測期 S 由高至低。欄位說明與用法見 \`${storeRel}/README.md\`;全部欄位見 \`${storeRel}/index.json\`;程式碼在 \`${storeRel}/<節點 id>/pick.mjs\`。`)
     L.push(cr
-        ? '> 「保留期」與「其他標的」各欄只有正負號(「·」= 未算);S 高不等於有挑選內容 —— 先看「挑選內容」與審計。'
-        : '> 「保留期」一欄只有正負號(「·」= 未算);S 高不等於有挑選內容 —— 先看「挑選內容」與審計。')
+        ? '> 「保留期」與「其他標的」各欄只有正負號(「·」= 未算);S 高不等於有挑選內容 —— 先看「挑選內容」與審計;p 小而時間誤差之 p 大者未排除期間運氣,挑最高者看時兩個 p 皆偏小(校正作法見合約 §5)。'
+        : '> 「保留期」一欄只有正負號(「·」= 未算);S 高不等於有挑選內容 —— 先看「挑選內容」與審計;p 小而時間誤差之 p 大者未排除期間運氣,挑最高者看時兩個 p 皆偏小(校正作法見合約 §5)。')
     L.push('')
-    L.push(`| ${cols.map(([t]) => t).join(' | ')} |`)
-    L.push(`|${cols.map(() => '---').join('|')}|`)
-    for (let x of items) {
-        L.push(`| ${cols.map(([, fn]) => fn(x)).join(' | ')} |`)
-    }
+    L.push(mdTable(cols.map(([t]) => t), items.map((x) => cols.map(([, fn]) => fn(x)))))
     L.push('')
     putTop('INDEX.md', L.join('\n'))
     putTop('README.md', phSub(readmeText(storeRel, items.length, hoAsOf, !!cr, fillOn, st.periods && typeof st.periods.holdoutFrom === 'string' && st.periods.holdoutFrom ? st.periods.holdoutFrom.slice(0, 10) : null, memberOn), nPh))

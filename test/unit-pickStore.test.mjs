@@ -4,7 +4,7 @@ import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import { spawnSync } from 'child_process'
-import { buildPickStore, infoOf, FIELD_DEFS } from '../src/domain/pickStore.mjs'
+import { buildPickStore, infoOf, FIELD_DEFS, COLUMNS } from '../src/domain/pickStore.mjs'
 import { isIntegrityError } from '../src/eval/intrinsics.mjs'
 import { makeTmp, FD_ROOT } from './tools/synthLedger.mjs'
 
@@ -63,7 +63,14 @@ describe('共同儲存「自適應挑選策略」區(規則 R-REC-25;保留期�
         assert.deepStrictEqual([x.id, x.short, x.round, x.type, x.base, x.family], [id1, id1.slice(0, 8), 3, 'explore', null, '家族甲'])
         assert.deepEqual([x.status.trust, x.status.action, x.status.vetoed, x.status.ladder, x.status.inactiveArms], ['trusted', 'accept', false, 3, ['B14_pitKey']])
         assert.deepEqual([x.backtest.S, x.backtest.eqYrMean, x.backtest.eqYrMin, x.backtest.nPosPhases], [10.5, 12.35, -1.2, 6])
-        assert.deepEqual(x.backtest.content, { builtin: 40.3, p: 0.0154, recent: 20.1, pRecent: 0.03, mean: 30.2 })
+        assert.deepEqual(x.backtest.content, { builtin: 40.3, p: 0.0154, recent: 20.1, pRecent: 0.03, pTime: null, mean: 30.2 })
+        //組成對照之時間誤差之 p(R-EV-64 ⑦): 取自正本之 nullSideAct.time 之合計(不是單側); 總表之「挑選內容」一欄並列, 無值者 —
+        let dt = doc(id1, 10.5)
+        dt.harness.raw.metrics.nullSideAct.time = { both: { pTime: 0.012345 }, long: { pTime: 0.5 }, short: null, ver: 1 }
+        let xt = infoOf(dt, {})
+        assert.deepEqual(xt.backtest.content, { builtin: 40.3, p: 0.0154, recent: 20.1, pRecent: 0.03, pTime: 0.012345, mean: 30.2 })
+        let cell = COLUMNS.find(([h]) => h.startsWith('挑選內容'))[1]
+        assert.deepEqual([cell(x), cell(xt)], ['40.3 / 20.1(0.0154;—)', '40.3 / 20.1(0.0154;0.0123)'])
         assert.deepEqual([x.backtest.monthlyOrders, x.backtest.peakHold, x.backtest.winRate, x.backtest.pickSec, x.backtest.selHash], [100, 30, 0.4568, 4.2, 'h1'])
         assert.deepEqual(x.backtest.replays, [{ S: 9.5, builtin: 10, recent: 12 }])
         assert.deepEqual(x.holdout, { perf: '+', content: '-', asOf: '2026-11-10T00:00:00' })

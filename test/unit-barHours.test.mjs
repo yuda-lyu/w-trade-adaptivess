@@ -217,12 +217,22 @@ describe('每根 K 棒之時長之一般化(規則 R-EV-44)', function () {
     })
 
     describe('①②③ 之命令列(g_build.mjs)', function () {
-        it('source.barHours 24 照建;不合(48)⇒ ERROR invalid source.barHours、離開碼 2、不寫出;source.seriesOffGridMax 轉交建帳本(超過 ⇒ ERROR invalid series …、離開碼 2;不合 ⇒ ERROR invalid source.seriesOffGridMax);策略檔之每根秒數不合 ⇒ 離開碼 2', () => {
+        it('source.barHours 24 照建;不合(48)⇒ ERROR invalid source.barHours、離開碼 2、不寫出;source.seriesOffGridMax 轉交建帳本(超過 ⇒ ERROR invalid series …、離開碼 2;不合 ⇒ ERROR invalid source.seriesOffGridMax);策略檔之每根秒數、門檻、費率不合 ⇒ 離開碼 2', () => {
             let serDir = path.join(t.dir, 'gb_ser')
             fs.mkdirSync(serDir, { recursive: true })
             fs.writeFileSync(path.join(serDir, 'fund.json'), JSON.stringify(bars.b4.map((b, i) => ({ time: b.time, value: 0.0002 * i + 1 }))))
             let libBad = path.join(t.dir, 'gb_libI')
             writeLib(libBad, 'SYN_1day', bars.b1, (s) => (s === 3 ? 14400 : undefined))
+            //libWith, 第 4 隻策略經 edit 改動之策略庫
+            let libWith = (name, edit) => {
+                let lib = path.join(t.dir, name)
+                writeLib(lib, 'SYN_1day', bars.b1)
+                let fp = path.join(lib, 'strategies', 's03.json')
+                let s = JSON.parse(fs.readFileSync(fp, 'utf8'))
+                edit(s)
+                fs.writeFileSync(fp, JSON.stringify(s))
+                return lib
+            }
             let run = (name, source) => {
                 let root = path.join(t.dir, `gb_${name}`)
                 fs.mkdirSync(root, { recursive: true })
@@ -245,6 +255,13 @@ describe('每根 K 棒之時長之一般化(規則 R-EV-44)', function () {
                 ['og', { barHours: 24, seriesDir: serDir, seriesOffGridMax: 0.5 }, /ERROR invalid series fund: off-grid rows exceed seriesOffGridMax/],
                 ['ogCfg', { barHours: 24, seriesOffGridMax: 2 }, /ERROR invalid source\.seriesOffGridMax: must be a number from 0 to 1/],
                 ['isec', { barHours: 24, libraryRoot: libBad }, /ERROR invalid settings\.intervalSec of strategy s03\.json: must equal barHours \* 3600/],
+                ['th', { barHours: 24, libraryRoot: libWith('gb_libTh', (s) => (s.conds[1].th = 'abc')) }, /^ERROR invalid conds\[1\]\.th of strategy s03\.json: must be a finite number$/m],
+                ['tp', { barHours: 24, libraryRoot: libWith('gb_libTp', (s) => (s.settings.rTakeProfit = 'abc')) }, /^ERROR invalid settings\.rTakeProfit of strategy s03\.json: must be a positive number$/m],
+                ['sl', { barHours: 24, libraryRoot: libWith('gb_libSl', (s) => (s.settings.rStopLoss = 0)) }, /^ERROR invalid settings\.rStopLoss of strategy s03\.json: must be a positive number$/m],
+                ['fee', { barHours: 24, libraryRoot: libWith('gb_libFee', (s) => (s.settings.rFee = -1)) }, /^ERROR invalid settings\.rFee of strategy s03\.json: must be a non-negative number$/m],
+                ['mode', { barHours: 24, libraryRoot: libWith('gb_libMode', (s) => (s.mode = 'LONG')) }, /^ERROR invalid mode of strategy s03\.json: must be long or short$/m],
+                ['conds', { barHours: 24, libraryRoot: libWith('gb_libConds', (s) => (s.conds = [])) }, /^ERROR invalid conds of strategy s03\.json: must be a non-empty array$/m],
+                ['key', { barHours: 24, libraryRoot: libWith('gb_libKey', (s) => (s.conds[1].key = 'nosuch')) }, /^ERROR invalid conds\[1\]\.key of strategy s03\.json: must be a factor in the param folder$/m],
             ]) {
                 let r = run(name, source)
                 assert.equal(r.status, 2, `${name}: ${r.out.slice(0, 600)}`)

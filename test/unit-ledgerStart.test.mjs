@@ -7,7 +7,7 @@ import ott from 'w-trade-backtest/src/ott.mjs'
 import { buildLedger } from '../src/eval/ledgerBuild.mjs'
 import { loadLedger } from '../src/eval/ledger.mjs'
 import { makeTmp, makeTrainEvaluator, FD_ROOT } from './tools/synthLedger.mjs'
-import { writeSynthLib, writeSynthSeries, readCol, ledgerDigestOf, tms, iso, DAY } from './tools/synthLib.mjs'
+import { feeDefault, writeSynthLib, writeSynthSeries, readCol, ledgerDigestOf, tms, iso, DAY } from './tools/synthLib.mjs'
 
 
 //帳本之起點與求解窗之一致性核對(規則 R-EV-45): 選配之 opt.startTime / settings.source.startTime(①~⑤)、一致性核對之下界(⑥)
@@ -23,10 +23,15 @@ let UNIT = { rule: { stepSize: 0.001, minQty: 0.001, minNotional: 20 }, buffer: 
 //  重取程序(相依之 w-trade-backtest 升版而使釘死案變紅時 —— 其 genKLinesTpSl / settleOrderPnl / calcBaseUnitQuantity 之行為改變會使兩值改變):
 //    ① 以 1.0.30 之發布包(npm pack w-trade-adaptivess@1.0.30;未含 startTime 之版本)之 src/eval/ledgerBuild.mjs,於同一份合成資料(本檔 ① 與 ① 之二之建法)與新相依各建一次,取其指紋與帳本鍵;
 //    ② 與本套件現行碼於同一份資料之輸出相同 ⇒ 差異來自相依(相依之行為變更;更新本檔之值並於 sgud/state 記錄);不同 ⇒ 本套件之回歸(修碼,不改值);新值取 ① 之輸出,不得未經 ① 之比對而直接取現行碼之輸出(那使守門恆綠)
-let PIN = { digest: 'e9721e0fa5a6b9f3', key: 'e79912cf6379c884' }
+//  合成策略庫之費率逐隻相異: 加入「有效費率不等於預設者入帳本鍵」(規則 R-EV-63 ⑧)後其鍵改變、其餘各檔之位元組與 meta 不變 ⇒ 以「鍵改回舊鍵」後之指紋比對 digest, 並另以費率皆為預設之同一策略庫比對鍵與指紋(digestFee; 以加入該規則前之版本取得)
+let PIN = { digest: 'e9721e0fa5a6b9f3', key: 'e79912cf6379c884', digestFee: '8add2457f90ec93a' }
 //擴充輸入之釘死值(同上之取得與重取程序):含基礎單位(unit)、只有 summary.numTrade 而無頂層 numTrade 之策略檔、_vbs_ 類因子名、非 > / < 之比較符號、外部序列
 //  digest = 發布版(1.0.30)所得之值(其 meta.check 為 compared 8 / same 8); digest2 = 1.0.48 起之值(頂層 numTrade 缺者以 summary.numTrade 為後備核對 ⇒ meta.check 為 compared 12 / same 12; 其餘逐位相同, 以 ledgerDigestOf 之 editMeta 證明)
-let PIN_Q = { digest: '60bf5e1ea06af719', digest2: 'd46b2bad13ef1ba5', key: 'c07df2dac28348be' }
+let PIN_Q = { digest: '60bf5e1ea06af719', digest2: 'd46b2bad13ef1ba5', key: 'c07df2dac28348be', digestFee: '69d5dce4e9099d55' }
+//keyBack, 指紋比對前把 meta.key 改回舊鍵(交給 ledgerDigestOf 之 editMeta)
+let keyBack = (key) => (m) => {
+    m.key = key
+}
 
 describe('帳本之起點(opt.startTime)與求解窗核對之下界(規則 R-EV-45)', function () {
     this.timeout(180000)
@@ -37,6 +42,7 @@ describe('帳本之起點(opt.startTime)與求解窗核對之下界(規則 R-EV-
     let lib4
     let ser1
     let ser4
+    let optP //libP 之 writeSynthLib 選項
     let libP //釘死案之合成策略庫(每根 4 小時;求解窗自第 0 根起 = 同 K 線起點 = 求解窗起點之策略庫之形狀)與其外部序列
     let serP
     let P
@@ -52,7 +58,7 @@ describe('帳本之起點(opt.startTime)與求解窗核對之下界(規則 R-EV-
         writeSynthSeries(ser4, L4.bars)
         //資料: 求解窗自第 0 根起; 第 3 隻之 numTrade 多 1(⇒ check.diffs 有一筆)、第 4 隻無 timeOhlcStart、第 5 隻無 summary、第 6 隻之 timeOhlcEnd 在帳本終點之外(不核對)、第 7 隻之 timeOhlcStart 為 null
         libP = path.join(t.dir, 'libP')
-        P = writeSynthLib(libP, {
+        optP = {
             key: 'SYN_4hr',
             barHours: 4,
             nBars: 3000,
@@ -78,7 +84,8 @@ describe('帳本之起點(opt.startTime)與求解窗核對之下界(規則 R-EV-
                     s.summary.numTrade += 1
                 }
             },
-        })
+        }
+        P = writeSynthLib(libP, optP)
         serP = path.join(t.dir, 'serP')
         writeSynthSeries(serP, P.bars)
     })
@@ -106,15 +113,26 @@ describe('帳本之起點(opt.startTime)與求解窗核對之下界(規則 R-EV-
             }
             //核對之結果與策略檔之寫法(第 3 隻差 1;第 4、7 隻無起點欄或為 null ⇒ 自第 0 根;第 5 隻無 summary、第 6 隻終點在帳本外 ⇒ 不核對)
             assert.deepEqual(m0.check, { compared: 10, same: 9, diffs: [{ f: 's03.json', ledger: 300, file: 301 }] })
-            assert.equal(m0.key, PIN.key)
-            assert.equal(ledgerDigestOf(d[0]), PIN.digest, `指紋 ${ledgerDigestOf(d[0])}`)
+            assert.notEqual(m0.key, PIN.key, '費率逐隻相異 ⇒ 入鍵')
+            assert.equal(ledgerDigestOf(d[0], keyBack(PIN.key)), PIN.digest, '除帳本鍵外與發布版逐位相同')
+            //費率皆為預設者: 鍵與各檔皆與加入費率入鍵之規則前相同
+            let libF = path.join(t.dir, 'libP_fee')
+            writeSynthLib(libF, {
+                ...optP,
+                edit: (i, s) => {
+                    optP.edit(i, s)
+                    feeDefault(i, s)
+                },
+            })
+            let mF = await buildLedger({ ...base, libraryRoot: libF, outDir: path.join(t.dir, 'uF') })
+            assert.deepEqual([mF.key, ledgerDigestOf(path.join(t.dir, 'uF'))], [PIN.key, PIN.digestFee])
         })
 
         it('擴充輸入(① 之二):基礎單位、只有 summary.numTrade 而無頂層 numTrade 之策略檔、_vbs_ 類因子名、非 > / < 之比較符號、外部序列 ⇒ 指紋與帳本鍵 = 發布版所得之釘死值;undefined / null 與不給逐位相同', async () => {
             //R-EV-45 ①(擴充): 釘死案之輸入涵蓋 unit(meta.unit / meta.unitStat / unit.f64)、頂層 numTrade 缺而只有 summary.numTrade(發布版之核對略過、compared 只計有頂層者 = 8; 1.0.48 起以 summary.numTrade 為後備核對 = 12; 見下 digest2)、
             //  因子名含 _vbs_(cls 之第 3 類)、比較符號 '>='(帳本當作 '<'、meta.rule.nSymOther = 1); 值取自發布版(1.0.30)於同一份合成資料之輸出
             let libQ = path.join(t.dir, 'libQ')
-            let Q = writeSynthLib(libQ, {
+            let optQ = {
                 key: 'SYN_4hr',
                 barHours: 4,
                 nBars: 3000,
@@ -129,7 +147,8 @@ describe('帳本之起點(opt.startTime)與求解窗核對之下界(規則 R-EV-
                         s.conds[0].sym = '>='
                     }
                 },
-            })
+            }
+            let Q = writeSynthLib(libQ, optQ)
             let serQ = path.join(t.dir, 'serQ')
             writeSynthSeries(serQ, Q.bars)
             let base = { libraryRoot: libQ, keyOhlc: 'SYN_4hr', endTime: END4, barHours: 4, seriesDir: serQ, unit: UNIT, log: quiet }
@@ -144,14 +163,26 @@ describe('帳本之起點(opt.startTime)與求解窗核對之下界(規則 R-EV-
             assert.deepEqual(m0.check, { compared: 12, same: 12, diffs: [] }, '頂層 numTrade 缺者 4 隻以 summary.numTrade 核對(原: 不核對 ⇒ compared 8)')
             assert.equal(m0.rule.nSymOther, 1)
             assert(m0.keyNames.some((k) => k.includes('_vbs_')) && m0.unit && m0.unitStat)
-            assert.equal(m0.key, PIN_Q.key)
+            assert.notEqual(m0.key, PIN_Q.key, '費率逐隻相異 ⇒ 入鍵')
             //帳本之各檔與 meta 之其餘各鍵不變: 把 meta.check 改回改前之值(compared 8、same 8)後之指紋 = 發布版(1.0.30)所得之釘死值(PIN_Q.digest); 現行之指紋 = PIN_Q.digest2(只多 check.compared / same 之改變)
             let revertCheck = (m) => {
+                keyBack(PIN_Q.key)(m)
                 m.check.compared = 8
                 m.check.same = 8
             }
             assert.equal(ledgerDigestOf(d[0], revertCheck), PIN_Q.digest, '改回 compared 8 / same 8 後 ⇒ 與發布版逐位相同(只有 meta.check 變)')
-            assert.equal(ledgerDigestOf(d[0]), PIN_Q.digest2, `指紋 ${ledgerDigestOf(d[0])}`)
+            assert.equal(ledgerDigestOf(d[0], keyBack(PIN_Q.key)), PIN_Q.digest2, '除帳本鍵外同 1.0.48 起之值')
+            //費率皆為預設者: 鍵與各檔皆與加入費率入鍵之規則前相同
+            let libF = path.join(t.dir, 'libQ_fee')
+            writeSynthLib(libF, {
+                ...optQ,
+                edit: (i, s) => {
+                    optQ.edit(i, s)
+                    feeDefault(i, s)
+                },
+            })
+            let mF = await buildLedger({ ...base, libraryRoot: libF, outDir: path.join(t.dir, 'qF') })
+            assert.deepEqual([mF.key, ledgerDigestOf(path.join(t.dir, 'qF'))], [PIN_Q.key, PIN_Q.digestFee])
         })
     })
 
@@ -603,7 +634,7 @@ describe('帳本之起點(opt.startTime)與求解窗核對之下界(規則 R-EV-
         }
         let metaOf = (root, sub = 'eval') => JSON.parse(fs.readFileSync(path.join(root, 'ledger', sub, 'meta.json'), 'utf8'))
 
-        it('未給(或 null):起首列與摘要行之鍵與 1.0.30 逐字相同、帳本之指紋與帳本鍵 = 釘死之 1.0.30 值(不再與自己比)、meta 無 startTime、無 WARN', () => {
+        it('未給(或 null):起首列與摘要行之鍵與 1.0.30 逐字相同、帳本之指紋(除帳本鍵外)= 釘死之 1.0.30 值(不再與自己比)、meta 無 startTime、無 WARN', () => {
             //R-EV-45 ①(命令列): 未給者之標準輸出(起首列、ohlc 列、摘要行之鍵序)與帳本逐位同 1.0.30; 資料 = ① 之釘死案之合成策略庫(每根 4 小時, 帳本終點 END4)
             let periods = { train: { start: '2020-07-01T00:00:00', end: '2021-03-01T00:00:00' }, backtest: { start: '2021-03-01T00:00:00', end: END4 }, holdoutFrom: '2021-05-01T00:00:00' }
             for (let [name, source] of [['none', {}], ['null', { startTime: null }]]) {
@@ -615,9 +646,9 @@ describe('帳本之起點(opt.startTime)與求解窗核對之下界(規則 R-EV-
                 assert(ls.includes(`ohlc SYN_4hr: 2736 根, ${P.bars[0].time} ~ ${P.bars[2735].time}(endTime ${END4} 不含)`), `${name}: ${ls.slice(0, 4).join(' | ')}`)
                 let line = JSON.parse(ls.find((x) => x.startsWith('{')))
                 assert.deepEqual(Object.keys(line), ['key', 'endTime', 'nBars', 'nStrategies', 'nOrders', 'nUnsettled', 'check', 'seriesNames', 'buildSec'], `${name}: 摘要行之鍵序`)
-                assert.equal(line.key, PIN.key)
+                assert.equal(line.key, metaOf(root).key)
                 assert.deepEqual(line.check, { compared: 10, same: 9, diffs: [{ f: 's03.json', ledger: 300, file: 301 }] })
-                assert.equal(ledgerDigestOf(outDirOf(root)), PIN.digest, `${name}: 帳本指紋`)
+                assert.equal(ledgerDigestOf(outDirOf(root), keyBack(PIN.key)), PIN.digest, `${name}: 帳本指紋(除帳本鍵外)`)
                 assert(!/startTime|起點|WARN/.test(r.stdout.replace(/訓練期起點/g, '')), `${name}: ${r.stdout.slice(0, 500)}`)
             }
         })

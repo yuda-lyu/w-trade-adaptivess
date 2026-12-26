@@ -1,6 +1,9 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import mdQuote from 'wsemi/src/mdQuote.mjs'
+import mdTable from 'wsemi/src/mdTable.mjs'
+import strOneline from 'wsemi/src/strOneline.mjs'
 import { readJson } from '../cfg.mjs'
 import { roundName, armProposalLine, FORMS, armKeyOf } from '../arsi/records.mjs'
 import { TRIALS } from './briefTrials.mjs'
@@ -9,6 +12,7 @@ import { POSTFIT_HEAD, fillBacklogSecOf, autoFillOf } from './fillPlan.mjs'
 import { memberCfgOfSt } from './verifyMember.mjs'
 import { exposureCfgOf } from './verifyExposure.mjs'
 import { evalLimitsOf, evalScoreOf } from '../eval/cfgNum.mjs'
+import { pTextOf } from '../eval/timeStat.mjs'
 import { maxArmsOf } from '../arsi/rsiNums.mjs'
 import { pkgRootOf } from './pkgRoot.mjs'
 
@@ -167,9 +171,13 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
     })()
     let btLenText = periodLenText(st.periods.backtest.start, st.periods.backtest.end)
     let libText = () => libSizeText(nStrategiesOf(nStrategies, st))
+    //timeText, 階梯 1 之時間誤差之條件(settings.score.ladder1.timeP; 選配; 規則 R-EV-64): 未給者為空字串(階梯之敘述逐字不變)
+    //  timeShort, 同一條件於節點任務書之短句(為守 15,000 位元組; 該值之位置見評估輸出之「組成對照之時間誤差」一列)
+    let timeShort = sc.ladder1.timeP === undefined ? '' : `、時間誤差 p ≤ ${sc.ladder1.timeP}`
+    let timeText = sc.ladder1.timeP === undefined ? '' : `,且組成對照之時間誤差之 p(\`metrics.nullSideAct.time.both.pTime\`)≤ ${sc.ladder1.timeP}`
     let ladderText = () => [
         `- **S** = 0.7 × 等效年化之${ph('相位')}平均 + 0.3 × 最差相位(**回測期** ${pBt};以最大同時持倉正規化)。**目標:使回測期之等效年化更佳 —— 穩定之正績效(各相位皆為正)優先於單一相位之高報酬。**`,
-        `- 階梯 1(真偽): S ≥ ${sc.ladder1.S} 且同劑量虛無 p ≤ ${sc.ladder1.nullP};選集之每隻訊號數偏離全體隨機逾 10% 時,評估器另算「同訊號量虛無」(與訊號量相當之隨機選集比)與「同活躍度虛無」(隨機選集之活躍度分層與成品相同),兩者之 p 亦須 ≤ ${sc.ladder1.nullP};選集之每隻訊號數或做多比例偏離全體隨機逾 10% 時,另算「同側同活躍度虛無」(組成對照:把選集之每一隻換成同方向、活躍度名次相鄰之隨機一隻),其 p 亦須 ≤ ${sc.ladder1.nullP}`,
+        `- 階梯 1(真偽): S ≥ ${sc.ladder1.S} 且同劑量虛無 p ≤ ${sc.ladder1.nullP};選集之每隻訊號數偏離全體隨機逾 10% 時,評估器另算「同訊號量虛無」(與訊號量相當之隨機選集比)與「同活躍度虛無」(隨機選集之活躍度分層與成品相同),兩者之 p 亦須 ≤ ${sc.ladder1.nullP};選集之每隻訊號數或做多比例偏離全體隨機逾 10% 時,另算「同側同活躍度虛無」(組成對照:把選集之每一隻換成同方向、活躍度名次相鄰之隨機一隻),其 p 亦須 ≤ ${sc.ladder1.nullP}${timeText}`,
         `- 階梯 2(平原): ${hzText} 日新鮮度之${ph('相位')}平均皆 ≥ ${sc.ladder2.freshMin} 且最差相位 ≥ ${sc.ladder2.worstPhaseMin}`,
         `- 階梯 3(可行): 月均單 ≤ ${sc.ladder3.monthlyOrders} 且最大同時持倉 ≤ ${sc.ladder3.peakHold}`,
         `- 硬限制(超過即否決): 月均單 ≤ ${lim.monthlyOrders}、最大同時持倉 ≤ ${lim.peakHold}`,
@@ -188,9 +196,9 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
     //nodeCriteria, 節點任務書之判準(只列判讀要點; 定義在合約 §2 / §5, 不在任務書重述 —— 任務書越長, 節點之遵循率越低)
     //  isVerify: 「機制要說得出…」一句只在驗證類(探索類之第 6 節第 1 點已要求 plan.hypotheses 之第一條寫該機制之理由與跨期成立,不重述; R-REC-52)
     let nodeCriteria = (isVerify) => [
-        `- **S** = 0.7 × 等效年化之${ph('相位')}平均 + 0.3 × 最差相位。**你的目標是使 S 更高且各相位皆為正**。階梯:1 = S ≥ ${sc.ladder1.S} 且各虛無之 p ≤ ${sc.ladder1.nullP};2 = 各新鮮度地平線 ≥ ${sc.ladder2.freshMin} 且最差相位 ≥ ${sc.ladder2.worstPhaseMin};3 = 月均單 ≤ ${sc.ladder3.monthlyOrders} 且最大同時持倉 ≤ ${sc.ladder3.peakHold}。硬限制(超過即否決):月均單 ≤ ${lim.monthlyOrders}、最大同時持倉 ≤ ${lim.peakHold}。`,
+        `- **S** = 0.7 × 等效年化之${ph('相位')}平均 + 0.3 × 最差相位。**你的目標是使 S 更高且各相位皆為正**。階梯:1 = S ≥ ${sc.ladder1.S} 且各虛無之 p ≤ ${sc.ladder1.nullP}${timeShort};2 = 各新鮮度地平線 ≥ ${sc.ladder2.freshMin} 且最差相位 ≥ ${sc.ladder2.worstPhaseMin};3 = 月均單 ≤ ${sc.ladder3.monthlyOrders} 且最大同時持倉 ≤ ${sc.ladder3.peakHold}。硬限制(超過即否決):月均單 ≤ ${lim.monthlyOrders}、最大同時持倉 ≤ ${lim.peakHold}。`,
         `- **訓練期之績效不是目標**:策略庫之每隻策略都以訓練期(${pTrain})求得,任何挑法在訓練期都賺;同一批策略到回測期隨機挑為負。訓練期之歷史是找結構與特徵之材料,不是績效之依據,**也不計入判讀**;\`--period train\` 只供診斷。`,
-        '- **與隨機挑比**:評估輸出之「同劑量虛無」(同決策時點、同選集大小、同執行規則之隨機挑)之超額與 p 說明挑法有沒有內容。**有沒有挑選內容,以「同側同活躍度虛無」(組成對照)與「幾何對照」之超額與 p 為準**(定義見合約 §5,含損益歸因與三等分;完整評估一律算出,不必自己另跑替換版):「組成可重現之比例」接近 100% 者,績效來自方向與活躍度之組成,不是挑中了誰。不同持倉上限或選集大小之 S 不能直接比,看超額與 p。',
+        '- **與隨機挑比**:「同劑量虛無」(同決策時點、同選集大小、同執行規則之隨機挑)之超額與 p 供初判。**有無挑選內容,看「同側同活躍度虛無」(組成對照)與「幾何對照」之超額與 p,及前者之時間誤差之 p(大者未排除期間運氣)**(定義見合約 §5,含損益歸因與三等分;完整評估一律算出,不必另跑替換版):「組成可重現之比例」接近 100% 者,績效來自方向與活躍度之組成,不是挑中了誰。不同持倉上限或選集大小之 S 不能直接比,看超額與 p。',
         `- **防偶然**:回測期只有${btLenText}。參數看平原(鄰近格點同向)不看單點最高;${ph('個相位')}同向比平均高更重要;含隨機抽取、或主鍵大量同分(入選者實際由同分次序 \`ctx.meta.tie\` 決定)者,其結果隨亂數種子 / 同分次序波動(迴圈會同時換兩者重放)。${isVerify ? '機制要說得出它抓到什麼結構、為何換一段期間仍可望成立。' : ''}`,
     ].join('\n')
 
@@ -206,8 +214,10 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
         L.push('')
         L.push('## 1. 指定之臂(本節點之主軸)')
         L.push('')
+        //臂之層名、名稱、機制說明取自臂目錄(可經審定而擴充 ⇒ 外來文字): 層名與名稱併為一行; 說明為該項之內之引用(規則 R-REC-56)
         for (let a of t.arms) {
-            L.push(`- **${a.id}**(${a.layerName})${a.title}:${a.desc || ''}${a.grid ? `\n  - 建議格點(可自行增減): ${JSON.stringify(a.grid)}` : ''}`)
+            let desc = mdQuote(a.desc)
+            L.push(`- **${a.id}**(${strOneline(String(a.layerName))})${strOneline(String(a.title))}:${desc ? `\n${desc.split('\n').map((l) => `  ${l}`).join('\n')}` : ''}${a.grid ? `\n  - 建議格點(可自行增減): ${JSON.stringify(a.grid)}` : ''}`)
         }
         L.push('')
         //任務類型(由做夢於方向上指定; 省略 = 探索): 驗證類之設計由方向定死, 不做變體搜尋
@@ -236,14 +246,15 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
             }
             L.push(`本節點出自 \`${t.direction.doc}\` 之「給下一輪之方向」,下列為其全文;其中之**實作要求、對照、格點與判定方式都是本節點之任務內容**(與上列中性預設牴觸時以方向為準,並於 \`code.notes\` 註明);做不到或不同意之處,於 \`conclusion.limitations\` 逐項寫明,不要默默略過。`)
             L.push('')
+            //值為做夢 agent 所寫: 併為一行再放入清單項(其內之換行、標題、圍欄不得成為任務書之結構; 規則 R-REC-56)
             if (t.claim) {
-                L.push(`- **待驗之主張**:${t.claim}`)
+                L.push(`- **待驗之主張**:${strOneline(String(t.claim))}`)
             }
             if (t.direction.rationale) {
-                L.push(`- **依據**:${t.direction.rationale}`)
+                L.push(`- **依據**:${strOneline(String(t.direction.rationale))}`)
             }
             if (t.direction.expect) {
-                L.push(`- **預期與判定方式**:${t.direction.expect}`)
+                L.push(`- **預期與判定方式**:${strOneline(String(t.direction.expect))}`)
             }
             L.push('')
         }
@@ -253,15 +264,13 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
             L.push('')
             L.push('下列為主控之原文,**為本節點之任務內容**(與上列中性預設牴觸時以此為準,並於 `code.notes` 註明);做不到或不同意之處,於 `conclusion.limitations` 逐項寫明。')
             L.push('')
-            for (let l of t.addBrief.split(/\r?\n/)) {
-                L.push(`> ${l}`)
-            }
+            L.push(mdQuote(t.addBrief))
             L.push('')
         }
         L.push('## 2. 起點')
         L.push('')
         if (t.base) {
-            L.push(`- 起點節點 \`${t.base.nodeId}\`(迴圈重跑之回測期 S ${t.base.S}、階梯 ${t.base.ladder}):其挑選模組已複製到 \`${wd}/base_pick.mjs\`,節點文件 \`${t.base.doc}\`。${Array.isArray(t.base.inactiveArms) && t.base.inactiveArms.length ? `起點所指派之臂中 ${t.base.inactiveArms.join('、')} 於其交付版未作用(試過後關閉),起點之成績不含該臂。` : ''}`)
+            L.push(`- 起點節點 \`${t.base.nodeId}\`(迴圈重跑之回測期 S ${t.base.S}、階梯 ${t.base.ladder}):其挑選模組已複製到 \`${wd}/base_pick.mjs\`,節點文件 \`${t.base.doc}\`。${Array.isArray(t.base.inactiveArms) && t.base.inactiveArms.length ? `起點所指派之臂中 ${t.base.inactiveArms.map((a) => strOneline(String(a))).join('、')} 於其交付版未作用(試過後關閉),起點之成績不含該臂。` : ''}`)
             L.push('- 你要在它之上加入(或改進)指定之臂;交付之 `pick.mjs` 須是完整模組(不是差異檔)。並以起點為比較對象說明是進步、持平或退步(回測期之 S、最差相位、對隨機挑之超額)。')
         }
         else if (isVerify) {
@@ -279,7 +288,7 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
             L.push(`- \`${t.toolbox.index}\`:**共用工具索引**(函式片段、樣板、診斷腳本、擴充診斷;現有 ${t.toolbox.nTools} 個)。**先讀其「依情境找工具」一節**(遇到什麼情況 → 用哪個檔);有合用者先用它,不要重寫;挑選模組不得 \`import\`,片段請**複製**進自己的檔。用了哪些寫入 \`code.reused\`。`)
         }
         for (let r of t.refs || []) {
-            L.push(`- \`${r.path}\`:${r.why}`)
+            L.push(`- \`${strOneline(String(r.path))}\`:${strOneline(String(r.why))}`)
         }
         L.push('')
         L.push('## 4. 工具')
@@ -365,7 +374,8 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
             L.push('')
             L.push('## 9. 本次為重做(做夢 agent 之審計要求)')
             L.push('')
-            L.push(c.rework)
+            //整段引用: 要求為做夢 agent 所寫, 其內之標題或沒有關閉之圍欄不得改變任務書之結構(其後之章節照常可讀; 規則 R-REC-56)
+            L.push(mdQuote(c.rework))
             L.push('')
             L.push(`前一次之交付物在 \`${wd}/attempt${(c.prevDoc && c.prevDoc.attempt) || 1}/\`(\`pick.mjs\` 另留一份在 \`${wd}/pick.mjs\` 供你修改);前一次之節點文件(含審計意見)在 \`${rel(path.join(st.records.nodeDir, `${c.nodeId}.md`))}\`。請針對上述要求修正,並在 \`conclusion.summary\` 說明改了什麼。`)
         }
@@ -426,18 +436,30 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
             }
             L.push('主控之要求(原文):')
             L.push('')
-            for (let l of req.why.trim().split(/\r?\n/)) {
-                L.push(`> ${l}`)
-            }
+            L.push(mdQuote(req.why.trim()))
             L.push('')
         }
         L.push('## 1. 本輪審計範圍')
         L.push('')
-        L.push('| 節點 | 臂 | 起點 | 類型 | 來源方向 | 回測期 S / 最差相位 / 對隨機之超額 / 階梯 | 組成對照之超額 / p / 可重現;幾何對照之超額 / p | 否決 | agent 自報 S | 評估次數 | 迴圈檢查 | 節點文件 | 工作夾 |')
-        L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|')
-        for (let n of x.nodes) {
-            L.push(`| \`${n.nodeId}\` | ${n.arms.join(' + ')} | ${n.base ? n.base.slice(0, 8) : '無'} | ${n.type === 'verify' ? '驗證' : '探索'} | ${n.from ? `做夢 ${roundName(n.from.round)}` : '—'} | **${n.S}** / ${typeof n.worst === 'number' ? n.worst.toFixed(1) : '—'} / ${typeof n.excess === 'number' ? n.excess.toFixed(1) : '—'} / ${n.ladder} | ${n.comp ? `${typeof n.comp.excess === 'number' ? n.comp.excess.toFixed(1) : '—'} / ${n.comp.p} / ${typeof n.comp.share === 'number' ? `${Math.round(n.comp.share * 100)}%` : '—'}${n.comp.triggered === false ? '(組成與隨機相近)' : ''}${n.geo ? `;${typeof n.geo.excess === 'number' ? n.geo.excess.toFixed(1) : '—'} / ${n.geo.p}` : ''}` : '—'} | ${n.vetoed ? '是' : '否'} | ${n.claimedS === null ? '未報' : n.claimedS} | ${n.nEvals === null || n.nEvals === undefined ? '—' : `${n.nEvals}${typeof n.nFull === 'number' && typeof n.nFullSel === 'number' ? `(完整 ${n.nFull}、相異選集 ${n.nFullSel})` : ''}`}${typeof n.pickSec === 'number' ? `;成品每次完整評估之挑選耗時 ${n.pickSec} 秒` : ''} | ${n.issues.length ? n.issues.join(';') : '無異常'} | \`${n.docMd}\` | \`${n.workDir}/\` |`)
-        }
+        //經 mdTable 逐格轉換: 迴圈檢查之文字引用 agent 所下之指令, 可含豎線與換行(原直接放入: 其後各欄被擠掉或表格斷列; 規則 R-REC-56)
+        L.push(mdTable(
+            ['節點', '臂', '起點', '類型', '來源方向', '回測期 S / 最差相位 / 對隨機之超額 / 階梯', '組成對照之超額 / p / 時間誤差之 p / 可重現;幾何對照之超額 / p', '否決', 'agent 自報 S', '評估次數', '迴圈檢查', '節點文件', '工作夾'],
+            x.nodes.map((n) => [
+                `\`${n.nodeId}\``,
+                n.arms.join(' + '),
+                n.base ? n.base.slice(0, 8) : '無',
+                n.type === 'verify' ? '驗證' : '探索',
+                n.from ? `做夢 ${roundName(n.from.round)}` : '—',
+                `**${n.S}** / ${typeof n.worst === 'number' ? n.worst.toFixed(1) : '—'} / ${typeof n.excess === 'number' ? n.excess.toFixed(1) : '—'} / ${n.ladder}`,
+                n.comp ? `${typeof n.comp.excess === 'number' ? n.comp.excess.toFixed(1) : '—'} / ${n.comp.p} / ${pTextOf(n.comp.timeP)} / ${typeof n.comp.share === 'number' ? `${Math.round(n.comp.share * 100)}%` : '—'}${n.comp.triggered === false ? '(組成與隨機相近)' : ''}${Array.isArray(n.comp.marks) && n.comp.marks.length ? `(${n.comp.marks.join('、')})` : ''}${n.geo ? `;${typeof n.geo.excess === 'number' ? n.geo.excess.toFixed(1) : '—'} / ${n.geo.p}` : ''}` : '—',
+                n.vetoed ? '是' : '否',
+                n.claimedS === null ? '未報' : n.claimedS,
+                `${n.nEvals === null || n.nEvals === undefined ? '—' : `${n.nEvals}${typeof n.nFull === 'number' && typeof n.nFullSel === 'number' ? `(完整 ${n.nFull}、相異選集 ${n.nFullSel})` : ''}`}${typeof n.pickSec === 'number' ? `;成品每次完整評估之挑選耗時 ${n.pickSec} 秒` : ''}`,
+                n.issues.length ? n.issues.join(';') : '無異常',
+                `\`${n.docMd}\``,
+                `\`${n.workDir}/\``,
+            ]),
+        ))
         if (req && !x.nodes.length) {
             L.push('')
             L.push('本輪無可審計之節點。')
@@ -459,7 +481,7 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
         }
         if (x.failed && x.failed.length) {
             L.push('')
-            L.push(`本輪另有 ${x.failed.length} 個節點未交付可評估之成品(不在審計範圍;下輪可能重派):${x.failed.map((f) => `\`${f.nodeId.slice(0, 8)}\`(${f.arms.join('+')}:${f.error})`).join(';')}。彙整時可提及原因。`)
+            L.push(`本輪另有 ${x.failed.length} 個節點未交付可評估之成品(不在審計範圍;下輪可能重派):${x.failed.map((f) => `\`${f.nodeId.slice(0, 8)}\`(${f.arms.map((a) => strOneline(String(a))).join('+')}:${strOneline(String(f.error))})`).join(';')}。彙整時可提及原因。`)
         }
         L.push('')
         L.push('每個工作夾內有:`brief.md`(該節點之任務書)、`pick.mjs`(最終挑選模組)、`node.json`(agent 所填)、`result_full.json`(agent 自跑之完整評估)、`harness_full.json`(**迴圈重跑之完整評估 = 正本**)、`control.mjs` 與 `full_control.json`(去臂對照版;任務書要求交付)、`agent_a*.log`(agent 輸出紀錄;`node tools/logEvals.mjs <該檔>` 可列出其每次評估之結果)、其餘為 agent 之實驗檔。')
@@ -480,8 +502,8 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
         L.push('   每個節點都要給 `evidence`(你查了什麼、看到什麼;附檔名或數字)與 `issues`(問題;無則空陣列)。')
         L.push('   **定未作用之臂** `inactiveArms`:該節點指派之臂中,**交付版未作用者**之 id(試過後於交付版關閉,或交付版所做的不屬該臂之定義);範本已預填節點自報者,你讀成品後核對、增刪,沒有則空陣列。看板之各臂最佳 S、搜尋地圖之各層最高 S 與補位載體之臂組合只計作用中之臂(「已試之臂」照舊含未作用者)。')
         L.push('6. **可信度與績效分開判**:可信度(`trust`)只評成品與文件是否如實、可重現、合規,與績效高低無關 —— 回測期績效差之節點若如實,仍為 `trusted` 並 `accept`(一筆有價值之負面結果);重做只用於成品或文件本身之問題。')
-        L.push(`7. **審偶然**(回測期只有${btLenText},節點可反覆回測):` + '看節點試了幾個相異版本(上表之「相異選集」)、交付版是單點最高還是平原上的一點(鄰近參數之結果是否同向)、' + ph('個相位') + '是否同向(節點文件之最差相位與各相位)、含隨機抽取或主鍵大量同分者,換亂數種子與同分次序後是否仍成立(迴圈之重放同時換兩者,列於節點文件之迴圈判讀與看板;由正轉負者迴圈檢查會列「分數不穩」)、對隨機挑之超額與 p。**靠多次嘗試挑出單點高分者,在 `issues` 註明「疑為偶然」**,彙整時不列為有效;必要時自己以鄰近參數或另一相位組重跑確認。把回測期之答案寫進模組(硬編日期、依回測期內之結果反推之常數清單)= `untrusted`。')
-        L.push('8. **審組成**(回測期之分數受選集之方向與活躍度之影響很大):上表之「組成對照」= 評估器之同側同活躍度虛無(把選集之每一隻換成同方向、活躍度名次相鄰之隨機一隻),「幾何對照」再匹配該側內之止盈 / 止損三等分;兩者於完整評估一律算出,節點文件並列其各三等分段之均(不必自己另跑替換版;要換一種活躍度或分組之定義時才用共用工具區之樣板)。**組成對照之「可重現」≥ 80% 或其 p > ' + sc.ladder1.nullP + ' 者,彙整時把其優勢歸為組成(方向 × 活躍度),不列為該臂之挑選內容**,並於 `evidence` 記該列之數字;超額只集中於某一個三等分段者註明。節點文件另有損益依多空之歸因、訓練期與回測期之做多比例(迴圈檢查列「固定側別」者 = 兩期皆只挑一側),一併核對節點之詮釋是否與之相符。**側別或活躍度本身即由當下狀態決定之成品**(其內容在組成之選擇),組成對照對它不適用:改看它是否勝過**同比例、隨機時機之安慰劑**(保留成品之狀態比例、只打亂時機,至少 2 抽;共用工具區有樣板),並以固定組成之條件探針看各狀態下之損益;**把判定依據換成落後窗之安慰劑會同時改變狀態比例,只在其比例與成品相差 < 10% 時才可用來判時機**。' + (exposureOn ? ' **迴圈檢查列「下單流量偏一側」、或擴充診斷之提示指出成品等同某一個固定狀態(例:`fixedState`)、同比例隨機時機之安慰劑(`placeboTiming`)無內容者,其優勢歸為側別曝險:彙整時不列 `worked`、不作為方向之起點;要保留其側內之機制者,於方向內指明以兩側席次固定之版本重做**(見 §3「可疑方向」)。' : ''))
+        L.push(`7. **審偶然**(回測期只有${btLenText},節點可反覆回測):` + '看節點試了幾個相異版本(上表之「相異選集」)、交付版是單點最高還是平原上的一點(鄰近參數之結果是否同向)、' + ph('個相位') + '是否同向(節點文件之最差相位與各相位)、含隨機抽取或主鍵大量同分者,換亂數種子與同分次序後是否仍成立(迴圈之重放同時換兩者,列於節點文件之迴圈判讀與看板;由正轉負者迴圈檢查會列「分數不穩」)、對隨機挑之超額與 p、組成對照之時間誤差之 p。**靠多次嘗試挑出單點高分者,在 `issues` 註明「疑為偶然」**,彙整時不列為有效;必要時自己以鄰近參數或另一相位組重跑確認。把回測期之答案寫進模組(硬編日期、依回測期內之結果反推之常數清單)= `untrusted`。')
+        L.push('8. **審組成**(回測期之分數受選集之方向與活躍度之影響很大):上表之「組成對照」= 評估器之同側同活躍度虛無(把選集之每一隻換成同方向、活躍度名次相鄰之隨機一隻),「幾何對照」再匹配該側內之止盈 / 止損三等分;兩者於完整評估一律算出,節點文件並列其各三等分段之均(不必自己另跑替換版;要換一種活躍度或分組之定義時才用共用工具區之樣板)。**組成對照之「可重現」≥ 80% 或其 p > ' + sc.ladder1.nullP + ' 者,彙整時把其優勢歸為組成(方向 × 活躍度),不列為該臂之挑選內容**,並於 `evidence` 記該列之數字;**p 過而時間誤差之 p 大者(標「時間誤差未過」),於 `evidence` 並列兩個 p 並註明「未排除期間運氣」**;超額只集中於某一個三等分段者註明。節點文件另有損益依多空之歸因、訓練期與回測期之做多比例(迴圈檢查列「固定側別」者 = 兩期皆只挑一側),一併核對節點之詮釋是否與之相符。**側別或活躍度本身即由當下狀態決定之成品**(其內容在組成之選擇),組成對照對它不適用:改看它是否勝過**同比例、隨機時機之安慰劑**(保留成品之狀態比例、只打亂時機,至少 2 抽;共用工具區有樣板),並以固定組成之條件探針看各狀態下之損益;**把判定依據換成落後窗之安慰劑會同時改變狀態比例,只在其比例與成品相差 < 10% 時才可用來判時機**。' + (exposureOn ? ' **迴圈檢查列「下單流量偏一側」、或擴充診斷之提示指出成品等同某一個固定狀態(例:`fixedState`)、同比例隨機時機之安慰劑(`placeboTiming`)無內容者,其優勢歸為側別曝險:彙整時不列 `worked`、不作為方向之起點;要保留其側內之機制者,於方向內指明以兩側席次固定之版本重做**(見 §3「可疑方向」)。' : ''))
         L.push('')
         L.push('## 3. 彙整與方向')
         L.push('')
@@ -495,7 +517,7 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
         L.push('- `synthesis.overview`:**整體研判**(跨輪;不只看本輪 —— 你每輪只審 5 個節點,整棵樹往哪裡走、有沒有走偏,只有你看得到)。先讀 `rsi/SEARCH_MAP.md`(迴圈每輪產生之搜尋地圖:逐輪趨勢、各層之覆蓋、譜系、集中度之機械指標)與前次做夢文件之「整體研判」,回答下列各項,各附依據(節點、數字):')
         L.push('  - `families`:**機制家族之歸類** `[{ name, nodes: [節點 id…], basis }]` —— 哪些成品其實押同一種結構。粒度:**同一資訊源(已實現損益 / 進出場之時間行為 / 策略之靜態屬性 / 市況…)× 同一方向(延續或反轉)× 相近之時間尺度**算同一家族;層、臂、譜系不同而結構相同者仍是同一家族。搜尋地圖已標前次之歸類與各成品用到之 `ctx` 介面,沿用、增補或推翻皆可(推翻者在 `prevReview` 說明)。')
         L.push('  - `coverage`:依家族(不是依層或臂)看,搜尋是否過於**集中**(有內容之成品與近兩輪之方向擠在同一家族)或過於**發散**(到處淺試,無一條線被驗證到可下結論);核心集中而外圍只在隨機底上各試一次者判集中,並在 `why` 分述。`verdict` = `concentrated` / `balanced` / `scattered`。')
-        L.push('  - `progress`:進度之量尺逐輪是否仍在前進 —— ' + (formGateOn ? '**以「有內容且可信」之〔機制〕成品對組成對照之超額為主**(只計〔機制〕;〔線索〕與未歸類者之升降只作趨勢,不計為進度;' : '**以「有內容且可信」者對組成對照之超額為主**(') + 'S 含組成之水準,不宜單看;選集極活躍者用近期活躍度版),輔以最差相位;並寫明量尺之最高點是否已通過預先登錄之驗證(未驗者只是候選)。`verdict` = `advancing` / `flat` / `regressing`。')
+        L.push('  - `progress`:進度之量尺逐輪是否仍在前進 —— ' + (formGateOn ? '**以「有內容且可信」之〔機制〕成品對組成對照之超額為主**(只計〔機制〕;〔線索〕與未歸類者之升降只作趨勢,不計為進度;' : '**以「有內容且可信」者對組成對照之超額為主**(') + 'S 含組成之水準,不宜單看;選集極活躍者用近期活躍度版),輔以最差相位;並寫明量尺之最高點是否已通過預先登錄之驗證(未驗者只是候選;最高者是從多個成品挑出,其 p 偏小,校正作法見合約 §5)。`verdict` = `advancing` / `flat` / `regressing`。')
         L.push('  - `localOptimum`:是否卡在**局部最佳點** —— ①譜系內之改進是否遞減(搜尋地圖列子比父之差)②若主要家族被推翻,樹上有無第二條已證有內容之線 ③候選是否同押回測期之同一種行情性質:**只列支持與反對之可觀察證據**(例:三等分、跨鍵之同峰),無可觀察量即寫「迴圈內無法判定」,不要推論成結論。`risk` = `low` / `medium` / `high`。')
         L.push('  - `blindSpots`:尚未觸及、或只淺試一次即放棄之區域(層、資訊源、假說),**至多 6 項**,各寫為何值得或不值得回頭,值得者須對應到 `adjust` 之處置(已試者之未決細節寫在 `openQuestions`,不寫在此)。`adjust`:據此,本次方向之配比與選題如何調整(**配比與理由只寫在這裡**,`summary` 不必重複)。`prevReview`:前次之整體研判,哪些被本輪之結果支持、哪些被推翻(首次留空字串)。')
         L.push('  - 三個判定在**樣本不足以判定時填 `unknown`**,並在 `why` 寫還缺什麼;不要硬下結論。**判為 `concentrated` 或 `risk` 為 `high` 時:探索類之方向中,押新家族者(方向之 `newFamily: true`)至少占一半;驗證類不計入(候選仍須先驗證);做不到須在 `adjust` 寫理由。**判為 `scattered` 時先收斂驗證。此欄隨做夢文件交給下一輪之節點與日後之做夢;其結論另寫入 `sgud/state/state.md` §2。')
@@ -527,7 +549,7 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
         L.push(`  - **預先核對(跑前登錄)之設計取捨不得以求解窗後段(${pfRef})為判準**:此段只於設計定案後附報(否則該段對該設計即非獨立之佐證)。`)
         L.push(`  - \`arms\` 須為「可選臂」之 id(清單與各臂之現況見 \`rsi/ARMS_BOARD.md\`;機制說明見 \`arms/catalog.json\`),一個節點至多 ${maxArmsOf(st.rsi)} 臂。`)
         L.push('  - `base` 為 null(從零)或一個已採納(accept)且**未被否決**之節點 id(在其成品上加臂 / 改進;被否決者——超過硬限制或審計不可信——不得作為起點);`arms` 是該節點**完整**之臂組合(含起點已有之臂)。探索類:同臂組合 + 同起點之節點若已存在,迴圈會讓該方向之規格另帶一個區分用之鍵(依據文字之雜湊)後照常入前緣;依據文字完全相同者(同一探索之重提)才略過。**無依據文字者、或樹上尚無同規格之節點而前緣內已有同臂同起點之待執行提案者,仍會被略過**(輪末摘要列出)—— 同一機制請勿換個說法重提,不同之機制請在 `rationale` 寫清楚其差異。既有之臂之下已掛多種互不相干之機制者,宜另提新臂(`guidance.armProposals`),使看板之「已試」有意義。**驗證類:去重另含主張**(`claim` 之文字)—— 同一候選之不同主張之驗證(半庫、鄰格、換定義重複)可用相同之臂與起點,各成一個節點;主張之文字完全相同者才略過。')
-        L.push('  - 方向要兼顧「擴展有希望者」(回測期 S 較高、對隨機挑之超額顯著之節點:怎麼讓它更高、各相位皆為正、更穩)與「探索未試之層」;`rationale` 寫清楚依據(哪個節點之哪個數字),並說明**此方向抓到什麼市場結構或數據特徵、為何可望使回測期之績效更佳且換一段期間仍成立**;`expect` 寫預期與判定方式(以回測期之 S、最差相位、對隨機挑或對照之差判定)。**判定若含「相鄰 / 平原 / 同向」,須寫量級門檻**(例:鄰點之' + ph('相位') + '平均、或其對組成對照之超額 ≥ 交付版之一半),只看符號不算平原;選集之每隻訊號數為全體隨機之 2 倍以上者(或預期會如此者),判準另含近期活躍度之組成對照(`metrics.ext.nullRecentAct.side`)之超額與 p。**對照以評估器內建之組成對照 / 幾何對照(' + nDraws + ' 抽)為準**,不要求節點另手跑單抽之替換樣板(只有要換活躍度或分組之定義時才指名樣板)。要量選集重疊率時寫「以 `quick --ref` 量」(不計為版本;交付之 `result_full.json` 不帶 `--ref`),不寫「交付版之 full 加 `--ref`」或「不跑 quick」。**探索方向之交付規則須與判定所用之條件一致**:交付規則與判定用同一組量,不另寫較寬之規則。**判定量會隨抽取而變者**(池內隨機抽取之成品;或依鍵取席而迴圈重放之 S 與主分數相差 > 5、下單率 < 30% 之成品)**以 ≥ 3 組抽取之平均為準**(池內隨機用 pick 開頭多耗 0 / 1 / 2 次 `ctx.rand`;依鍵取席用 `snippets/tieAlt.mjs` 之 k 0 / 1 / 2;節點文件與看板已列「正本與兩次重放之平均」,亦可用),不以單抽、也不以「每抽皆 ≥ X」為準 —— 效果略高於門檻時每抽皆過之機率很低,而無內容者單抽即可能過 p ≤ ' + sc.ladder1.nullP + '。')
+        L.push('  - 方向要兼顧「擴展有希望者」(回測期 S 較高、對隨機挑之超額顯著之節點:怎麼讓它更高、各相位皆為正、更穩)與「探索未試之層」;`rationale` 寫清楚依據(哪個節點之哪個數字),並說明**此方向抓到什麼市場結構或數據特徵、為何可望使回測期之績效更佳且換一段期間仍成立**;`expect` 寫預期與判定方式(以回測期之 S、最差相位、對隨機挑或對照之差判定)。**判定若含「相鄰 / 平原 / 同向」,須寫量級門檻**(例:鄰點之' + ph('相位') + '平均、或其對組成對照之超額 ≥ 交付版之一半),只看符號不算平原;選集之每隻訊號數為全體隨機之 2 倍以上者(或預期會如此者),判準另含近期活躍度之組成對照(`metrics.ext.nullRecentAct.side`)之超額與 p。判準以組成對照之 p 為條件者,併列其時間誤差之 p(`metrics.nullSideAct.time.both.pTime`)。**對照以評估器內建之組成對照 / 幾何對照(' + nDraws + ' 抽)為準**,不要求節點另手跑單抽之替換樣板(只有要換活躍度或分組之定義時才指名樣板)。要量選集重疊率時寫「以 `quick --ref` 量」(不計為版本;交付之 `result_full.json` 不帶 `--ref`),不寫「交付版之 full 加 `--ref`」或「不跑 quick」。**探索方向之交付規則須與判定所用之條件一致**:交付規則與判定用同一組量,不另寫較寬之規則。**判定量會隨抽取而變者**(池內隨機抽取之成品;或依鍵取席而迴圈重放之 S 與主分數相差 > 5、下單率 < 30% 之成品)**以 ≥ 3 組抽取之平均為準**(池內隨機用 pick 開頭多耗 0 / 1 / 2 次 `ctx.rand`;依鍵取席用 `snippets/tieAlt.mjs` 之 k 0 / 1 / 2;節點文件與看板已列「正本與兩次重放之平均」,亦可用),不以單抽、也不以「每抽皆 ≥ X」為準 —— 效果略高於門檻時每抽皆過之機率很低,而無內容者單抽即可能過 p ≤ ' + sc.ladder1.nullP + '。')
         L.push('  - 寫方向前自查三件事:①所提之變換在比較群內是否**單調**(例如分側排序下「扣除同側平均」只是常數平移,排序不變,等於沒做);②機制作用在哪一層:挑哪些策略、兩側之配比如何隨狀態改變、還是席次數與下單時機(關側、空手、執行規則)—— 後者會改變絕對績效但不改變「挑得好不好」,判定時須與「同樣席次 / 時機之隨機挑」比(評估輸出之虛無沿用成品每次決策之選集大小與 `accept`);③方向所依據之**組成前提**與**預期作用量**(名單會換掉多少、所針對之量預期變多少)是否已核對 —— 以既有之評估輸出或一次診斷(`quick` 即可;`g_eval.mjs --ref <參考模組>` 可直接得兩個模組之選集重疊率)核對後,把結果寫入 `rationale`;預期作用量很小(例如名單換掉不到 20%,或所針對之量不會變)者不列為方向,改寫入 `openQuestions`。主張含「自適應」「依狀態切換之時機」者,對照須含**同比例、隨機時機之安慰劑**(讀擴充診斷 `metrics.ext.placeboTiming`;判定用 `templates/placebo_randomState.mjs` 之精確版 ≥ 2 抽之平均)—— 固定參數版只分得出「是否只是某一個固定狀態」,分不出時機與各狀態之混合。')
         L.push('- `guidance.avoid`:下一輪應避免之做法(附依據)。`openQuestions`:待解之問題。')
         L.push('- `synthesis.prevDirections`:**前次方向之回顧**(對做夢自己之檢核)。範本已預填前次做夢所給之方向與本輪節點所出自之方向,每條填 `verdict` 與 `note`(對應之節點與依據);**節點已自判主張成立與否者(節點文件「結論」首列之「主張之判定」),範本已預填其判定** —— 核對後照用,或改判並說明原因(節點只會填 `confirmed` / `refuted`;對照不足、設計被改動等仍由你改判 `inconclusive` / `flawed`):')
@@ -561,7 +583,7 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
                 ? '  - **補位與提案之關係**:補位已關閉(設定 `rsi.backfill` = `false`):迴圈不以未試之臂補位 —— 每輪之節點數 = 你給之方向數(至多每輪之節點數);未試之臂只經你之方向試,向外探勘之空間要靠你之方向與新臂之提案。'
                 : '  - **補位與提案之關係**:你給之方向不足每輪之節點數時,迴圈只以**尚未試過之臂**補位(取法 / 執行層之臂以樹上最佳之可信' + (formGateOn ? '〔機制〕成品為底、對照即該成品,尚無〔機制〕之成品者這些層不補位' : '成品為底、對照即該成品') + ';其餘為單臂);未試之臂用完後不再補位 —— 屆時每輪之節點數 = 你給之方向數,向外探勘之空間要靠新臂之提案補充。')
             if (Array.isArray(ap.fromNodes) && ap.fromNodes.length) {
-                L.push(`  - 本輪節點之提案(請彙整:合併重複者、補上界線與依據;你不採者不必列):${ap.fromNodes.map((p) => `\`${String(p.nodeId).slice(0, 8)}\` ${armProposalLine(p).slice(0, 200)}`).join(';')}`)
+                L.push(`  - 本輪節點之提案(請彙整:合併重複者、補上界線與依據;你不採者不必列):${ap.fromNodes.map((p) => `\`${String(p.nodeId).slice(0, 8)}\` ${strOneline(armProposalLine(p), 200)}`).join(';')}`)
             }
         }
         L.push('')
@@ -574,7 +596,7 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
             L.push('')
             L.push('1. **收集**:各節點文件之 `code.shareable`(節點自報可共用者;見下)、`conclusion.limitations` 內關於工具 / 評估輸出 / 合約之不足、你審計時看到之**重複實作**(兩個以上之節點各自實作同一件事,例如隨機抽取、取前 K 名、依側配席、因子組合之鍵、市況切分)、你自己本輪寫之診斷。')
             if (tb.shareable && tb.shareable.length) {
-                L.push(`   - 本輪節點自報:${tb.shareable.map((s) => `\`${s.nodeId.slice(0, 8)}\` ${s.file}(${String(s.what).slice(0, 80)})`).join(';')}`)
+                L.push(`   - 本輪節點自報:${tb.shareable.map((s) => `\`${s.nodeId.slice(0, 8)}\` ${strOneline(String(s.file))}(${strOneline(String(s.what), 80)})`).join(';')}`)
             }
             else {
                 L.push('   - 本輪節點自報:無(仍請看各成品有無重複實作)。')
@@ -587,7 +609,7 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
             L.push('   - `snippets/*.mjs`:可貼入挑選模組之**純函數片段**(挑選模組不得 `import`,所以節點是複製使用)。須符合合約 §1 之限制(不 `import`、不用時鐘與 `Math.random`);亂數用傳入之 `ctx.rand`,同分次鍵用 `ctx.meta.tie`。檔頭註解寫:用途、參數與回傳、**`ctx.rand` 之消耗次數**(影響同種子之配對對照)、出處節點。')
             L.push('   - `templates/*.mjs`:完整之挑選模組樣板(須為合法之挑選模組;例:中性預設之骨架、去臂對照之樣板)。')
             L.push('   - `diag/*.mjs`:診斷腳本,**只讀評估結果檔(`*.json`)與 `.evals.log`** 做整理與比較;只可匯入 node 內建模組(`fs`、`path` 等),不得匯入迴圈與評估器之程式(`' + codeRootRel + '/`)、不得讀帳本、不得自行計算績效、不得起子行程(績效數字一律出自 `g_eval.mjs`)。')
-            L.push('   - `metrics/*.mjs`:**擴充診斷** —— 每次完整評估由評估器自動載入,結果列於評估輸出之「擴充診斷」、結果檔之 `metrics.ext.<檔名>` 與節點文件(節點與你都不必再手跑)。**你或兩個以上之節點為了判讀而反覆手跑之對照、虛無、安慰劑、分段,就寫成它。**寫法:`export default function (api) { … return { text: \'一行說明\', … } }`,限制同挑選模組(不 `import`、不碰檔案與時鐘);`api` 只給唯讀之資料與函數(成品之逐決策選集、成品之績效與三等分、`simulate` 以成品之執行規則(或另給之 `opts.accept`)重放另一組選集並回兩側與各子帳之下單數與損益,另可給 `opts.orderSalt` 只換同一進場棒之訊號次序、`replaceNull` 配對隨機替換(可只換所列子帳之席 `onlyGroups`、或只換遮罩內之決策之席 `onlyDecisions`)、`fillRandom` 依各決策之兩側席數以活躍度匹配隨機填席(回可直接交給 `simulate` 之選集;同比例、隨機時機之安慰劑等用)、分組、亂數、`market` / `factor` / `series` / `stat` 取某棒以前之行情、因子、外部序列、各策略之進出場統計之值(依各決策當時之狀態把選集分組後重放用;為某次決策分組時 `bar` 只用該決策自己之決策棒或更早者);詳見合約 §7),**改不了 S、階梯、selHash**。回傳物件另帶 `board` / `boardLabel`(短值與其欄名)者自動列於看板與搜尋地圖,帶 `flag`(一句提示)者列入節點之迴圈檢查(不否決),帶 `notContent`(一句理由;條件不成立時不帶)者表示「此成品之組成對照不是挑選內容之量」—— 搜尋地圖不把它計入「有內容」與量尺之「挑選內容」,並於譜系與看板註明理由,帶 `subset`(子集之名稱,例:「時效 ≥ 15」;條件不成立時不帶)者表示「此成品屬於該子集」—— 搜尋地圖於量尺旁另列各子集內「有內容且可信」之最高者(並列、不取代現行量尺)—— 要讓某個診斷之量出現在看板或迴圈檢查、或要改變某類成品在量尺上之計法,由你在診斷內帶這幾欄,不必列改進項。**新增或改寫之診斷只對其後之完整評估生效**;' + (backlogOn ? FILL_BACKLOG_ON : FILL_BACKLOG_OFF) + '不得把較晚做出之選集挪到較早之決策使用(那是前視)。機械檢查會以範例模組實際試跑一次;單檔執行宜在數秒內(每次完整評估都會跑)。檔頭註解寫:觸發(何時看這一列)、作法、判讀方式。')
+            L.push('   - `metrics/*.mjs`:**擴充診斷** —— 每次完整評估由評估器自動載入,結果列於評估輸出之「擴充診斷」、結果檔之 `metrics.ext.<檔名>` 與節點文件(節點與你都不必再手跑)。**你或兩個以上之節點為了判讀而反覆手跑之對照、虛無、安慰劑、分段,就寫成它。**寫法:`export default function (api) { … return { text: \'一行說明\', … } }`,限制同挑選模組(不 `import`、不碰檔案與時鐘);`api` 只給唯讀之資料與函數(成品之逐決策選集、成品之績效與三等分、`simulate` 以成品之執行規則(或另給之 `opts.accept`)重放另一組選集並回兩側與各子帳之下單數與損益,另可給 `opts.orderSalt` 只換同一進場棒之訊號次序、給 `opts.byDay` 另回兩側之逐日單數與損益、`replaceNull` 配對隨機替換(可只換所列子帳之席 `onlyGroups`、或只換遮罩內之決策之席 `onlyDecisions`;給 `time` 另回時間誤差)、`timeStat` 由兩組逐日單數與損益算含「換一段時間」之起伏之 p(自組之隨機組用)、`fillRandom` 依各決策之兩側席數以活躍度匹配隨機填席(回可直接交給 `simulate` 之選集;同比例、隨機時機之安慰劑等用)、分組、亂數、`market` / `factor` / `series` / `stat` 取某棒以前之行情、因子、外部序列、各策略之進出場統計之值(依各決策當時之狀態把選集分組後重放用;為某次決策分組時 `bar` 只用該決策自己之決策棒或更早者);詳見合約 §7),**改不了 S、階梯、selHash**。回傳物件另帶 `board` / `boardLabel`(短值與其欄名)者自動列於看板與搜尋地圖,帶 `flag`(一句提示)者列入節點之迴圈檢查(不否決),帶 `notContent`(一句理由;條件不成立時不帶)者表示「此成品之組成對照不是挑選內容之量」—— 搜尋地圖不把它計入「有內容」與量尺之「挑選內容」,並於譜系與看板註明理由,帶 `subset`(子集之名稱,例:「時效 ≥ 15」;條件不成立時不帶)者表示「此成品屬於該子集」—— 搜尋地圖於量尺旁另列各子集內「有內容且可信」之最高者(並列、不取代現行量尺)—— 要讓某個診斷之量出現在看板或迴圈檢查、或要改變某類成品在量尺上之計法,由你在診斷內帶這幾欄,不必列改進項。**新增或改寫之診斷只對其後之完整評估生效**;' + (backlogOn ? FILL_BACKLOG_ON : FILL_BACKLOG_OFF) + '不得把較晚做出之選集挪到較早之決策使用(那是前視)。機械檢查會以範例模組實際試跑一次;單檔執行宜在數秒內(每次完整評估都會跑)。檔頭註解寫:觸發(何時看這一列)、作法、判讀方式。')
             L.push(`   - \`${tb.indexName}\`:索引。**須有「## 依情境找工具」一節:一列一個情境(遇到什麼情況 → 用哪個檔),每個工具檔都要出現在該節**(機械檢查;節點與你靠它不必讀程式碼即知何時用哪個工具),其後為「工具一覽」之表,**每個檔一列**(相對路徑、用途、用法、出處、驗證方式、加入之輪次);新增或更新工具時兩處同步改。已發布之檔不得刪除;要改既有工具之行為時另存新檔名(如 \`_v2\`),舊檔留著(已有成品抄自舊版;檔頭註解以外之改寫會被還原);**\`metrics/\` 之擴充診斷可同名修正**,改後由迴圈或補算工具重算。`)
             L.push('4. 下一輪之節點任務書會指向索引;你給方向時,可在 `expect` 指名要用之共用工具。沒有值得共用者,`expansion` 給空陣列,不必湊數。')
             L.push('5. **共用片段之計算量也歸你管**:上表「成品每次完整評估之挑選耗時」偏高(約 60 秒以上)者,節點能試之次數與一輪之時長都受其限制(節點同時併行,實際更慢)。其耗時若出自共用片段(每次決策重算全部策略之多個窗),另存 `_v2` 改為增量或快取於 `ctx.state` 之寫法,**以「同一成品改用新片段後 `selHash` 相同」為證**,並在索引註明舊版較慢。')
@@ -601,7 +623,7 @@ let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
             L.push('- `' + storeRel + '/INDEX.md`:**共同儲存「自適應挑選策略」區**之總表(全部已執行節點之成品:回測期 S、' + ph('相位') + '、挑選內容、審計、**保留期之正負號**;全部欄位 `index.json`、各策略之程式碼複本 `<節點 id>/pick.mjs`;說明 `README.md`)。保留期(回測期之後、未用於搜尋之期間)之檢定由主控執行,**只提供正負號**(績效與挑選內容各一;新節點之正負號於下一輪補入):用於大致判斷一條線於回測期之外是否仍成立 —— 看同一家族多個成品是否同號,不以單一成品之正負號下結論,亦不為湊出正號而反覆換設計;' + SIGNS_CLAUSE + (hasCross() ? '總表另列**其他標的之正負號**(`cross` 欄:同一挑選模組原樣不改、於另一標的之策略庫上評估;回測期與保留期各給績效與挑選內容之號;同樣由主控執行、**只提供正負號**,新節點之正負號於下一輪補入):用於大致判斷一條線換一個標的是否仍成立(機制是否只屬本標的);讀法與限制同保留期之正負號。' : ''))
         }
         for (let r of x.refs || []) {
-            L.push(`- \`${r.path}\`:${r.why}`)
+            L.push(`- \`${strOneline(String(r.path))}\`:${strOneline(String(r.why))}`)
         }
         L.push('')
         L.push(`## ${no++}. 交付`)

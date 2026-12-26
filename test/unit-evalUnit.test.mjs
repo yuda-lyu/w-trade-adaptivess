@@ -276,11 +276,11 @@ describe('基礎單位之設定與每根棒之名義(src/eval/unit.mjs)', functi
         assert(new Set(pcs.map((v) => n0OfCents(v).k)).size >= 5, '合成價格須涵蓋多個格數(鑑別前提)')
     })
 
-    it('unitNotionalOf 之負向:收盤價非正或非有限數 ⇒ 拋錯(不回 0);給了各棒之時間者訊息指出該棒之時間(不帶值);回測套件之其他錯誤轉為 invalid unit(不帶值)', () => {
+    it('unitNotionalOf 之負向:收盤價非正或非有限數(缺值 NaN 除外)⇒ 拋錯(不回 0);給了各棒之時間者訊息指出該棒之時間(不帶值);回測套件之其他錯誤轉為 invalid unit(不帶值)', () => {
         let nu = normUnit({ rule: RULE_A, uIni: 1 })
-        for (let p of [0, -1, NaN, Infinity]) {
-            assert.equal(errOf(() => unitNotionalOf([2000, p], nu)).message, 'invalid close: must be a positive finite number at every bar (required by unit)')
-            assert.equal(errOf(() => unitNotionalOf([2000, 2001, p], nu, ['t0', 't1', 't2'])).message, 'invalid close: must be a positive finite number at every bar (required by unit; first at bar t2)')
+        for (let p of [0, -1, -Infinity, Infinity]) {
+            assert.equal(errOf(() => unitNotionalOf([2000, p], nu)).message, 'invalid close: must be a positive finite number at every bar with a close (required by unit)')
+            assert.equal(errOf(() => unitNotionalOf([2000, 2001, p], nu, ['t0', 't1', 't2'])).message, 'invalid close: must be a positive finite number at every bar with a close (required by unit; first at bar t2)')
         }
         //回測套件拋錯(格數超過安全整數)⇒ 轉為 invalid unit、指出該棒之時間、不帶回測套件之訊息(其訊息帶輸入值)
         let tiny = normUnit({ rule: { stepSize: 1e-300, minQty: 1e-300, minNotional: 1e10 }, uIni: 1 })
@@ -920,6 +920,18 @@ describe('評估器之實際名義口徑(makeEvaluator 之 L.unitN / L.unit)', f
         'm.nullSideGeo': ['draws,half,mean,sd,p,z,excess,sigPerPick,share,thirdsMean,nTp,nSl'],
         'm.ms': ['pick,metrics,null,total'],
     }
+    //KEYS_NOW = KEYS_1021 + 其後之版本所附加之鍵(皆於物件之末): 組成對照與幾何對照之時間誤差(規則 R-EV-64)
+    let KEYS_NOW = { ...KEYS_1021, 'm.nullSideAct': [`${KEYS_1021['m.nullSideAct'][0]},time,byWeek`], 'm.nullSideGeo': [`${KEYS_1021['m.nullSideGeo'][0]},time`] }
+    for (let p of ['m.nullSideAct.time', 'm.nullSideGeo.time']) {
+        KEYS_NOW[p] = ['both,long,short,ver']
+        for (let k of ['both', 'long', 'short']) {
+            KEYS_NOW[`${p}.${k}`] = ['excess,ratio,seTime,zTime,pTime,block,df,nWeeks,nActive,blocks']
+            KEYS_NOW[`${p}.${k}.blocks[]`] = ['block,se,df,pTime']
+        }
+    }
+    KEYS_NOW['m.nullSideAct.byWeek'] = ['from,days,long,short,excess']
+    KEYS_NOW['m.nullSideAct.byWeek.long'] = ['orders,pnl,nullOrders,nullPnl']
+    KEYS_NOW['m.nullSideAct.byWeek.short'] = ['orders,pnl,nullOrders,nullPnl']
     let keyOrdersOf = (m) => {
         let acc2 = {}
         let walk = (x, p) => {
@@ -938,22 +950,22 @@ describe('評估器之實際名義口徑(makeEvaluator 之 L.unitN / L.unit)', f
         walk(m, 'm')
         return Object.fromEntries(Object.entries(acc2).map(([p, s]) => [p, [...s].sort()]))
     }
-    it('未給基礎單位時,評估結果內全部物件之鍵與其次序與 1.0.21 逐一相同(26 個物件路徑,含 metrics、op、fresh[H]);開啟者只於約定之位置多鍵(unit 接在 hasAccept 之後、op.peakNotional 接在 peakHold 之後、fresh[H].peakNotional 在末),其餘物件之鍵與次序不變', () => {
+    it('未給基礎單位時,評估結果內全部物件之鍵與其次序與 1.0.21 逐一相同(26 個物件路徑,含 metrics、op、fresh[H];組成對照與幾何對照之末另附時間誤差之鍵);開啟者只於約定之位置多鍵(unit 接在 hasAccept 之後、op.peakNotional 接在 peakHold 之後、fresh[H].peakNotional 在末),其餘物件之鍵與次序不變', () => {
         let off = keyOrdersOf(makeEvaluator(loadLedger(dir), CFG).evalPolicy(pickG, { accept: acc }))
-        assert.deepStrictEqual(Object.keys(off).sort(), Object.keys(KEYS_1021).sort())
-        for (let [p, v] of Object.entries(KEYS_1021)) {
+        assert.deepStrictEqual(Object.keys(off).sort(), Object.keys(KEYS_NOW).sort())
+        for (let [p, v] of Object.entries(KEYS_NOW)) {
             assert.deepStrictEqual(off[p], v, p)
         }
         //無執行規則、另一種挑選函數(無分帳)者:同一組路徑之鍵之次序同(未出現之路徑除外)
         for (let m of [makeEvaluator(loadLedger(dir), CFG).evalPolicy(pick, { accept: acc }), makeEvaluator(loadLedger(dir), CFG).evalPolicy(pick)]) {
             let o = keyOrdersOf(m)
             for (let [p, v] of Object.entries(o)) {
-                assert.deepStrictEqual(v, KEYS_1021[p], p)
+                assert.deepStrictEqual(v, KEYS_NOW[p], p)
             }
         }
         //開啟者: 其餘路徑不變,三處多鍵之位置與新增之路徑
         let on = keyOrdersOf(makeEvaluator(withUnit(loadLedger(dir), wOf(2400)), CFG).evalPolicy(pickG, { accept: acc }))
-        let exp = { ...KEYS_1021 }
+        let exp = { ...KEYS_NOW }
         exp['m'] = [KEYS_1021['m'][0].replace(',hasAccept,op,', ',hasAccept,unit,op,')]
         exp['m.op'] = [KEYS_1021['m.op'][0].replace(',peakHold,winRate,', ',peakHold,peakNotional,winRate,')]
         exp['m.fresh.7'] = [`${KEYS_1021['m.fresh.7'][0]},peakNotional`]

@@ -172,8 +172,9 @@ let evalLimitsOf = (ev, who = 'eval') => {
 //EVAL_SCORE, 判讀之門檻(settings.score)之各鍵: 路徑 → [未給之預設, 種類](單一定義; 排程第 606 項; R-EV-44 ④之二、R-EV-55): 預設 = 參考設定(settings.json)與合約之參考版所寫之值
 //  判讀之門檻決定階梯與否決(評估之結果)⇒ 給了而無效即拒絕(同 eval.limits; 原: scoreOf 以原值比較 —— null、空字串被當 0、true 被當 1、陣列與數字字串以隱式轉型比較、非數字者使比較恆假而階梯恆不過);
 //  未給(undefined 或 null)取預設(原: 缺鍵於讀取時為 TypeError); 數字字串收受並轉為數值(K7、K4); scoreOf、設定之預檢(checkEvalSettings)、任務書(texts.mjs)與合約之參考版(initProject.mjs)共用 ⇒ 檢測之值即使用之值
+//  ladder1.timeP(選配; 規則 R-EV-64): 組成對照之時間誤差之 p(metrics.nullSideAct.time.both.pTime)之上限; 預設為 null = 不使用 ⇒ 未給者不入 evalScoreOf 之回傳(判讀與未加入本鍵時逐位相同)
 let EVAL_SCORE = {
-    ladder1: { S: [15, 'num'], nullP: [0.05, 'prob'] },
+    ladder1: { S: [15, 'num'], nullP: [0.05, 'prob'], timeP: [null, 'prob'] },
     ladder2: { freshMin: [10, 'num'], worstPhaseMin: [5, 'num'] },
     ladder3: { monthlyOrders: [300, 'nonNegNum'], peakHold: [30, 'nonNegNum'] },
 }
@@ -182,13 +183,13 @@ let EVAL_FREQ_BANDS = [100, 250]
 let FREQ_BANDS_ORDER_CODE = 'SCORE_FREQ_BANDS_ORDER'
 
 /**
- * 判讀之門檻(settings.score)之取值與檢測:ladder1(S、nullP)、ladder2(freshMin、worstPhaseMin)、ladder3(monthlyOrders、peakHold)、freqBands(兩個非負數)依 EVAL_SCORE 逐一以 cfgNumOf 取值;
+ * 判讀之門檻(settings.score)之取值與檢測:ladder1(S、nullP、選配之 timeP)、ladder2(freshMin、worstPhaseMin)、ladder3(monthlyOrders、peakHold)、freqBands(兩個非負數)依 EVAL_SCORE 逐一以 cfgNumOf 取值;
  * score 或各 ladder 未給(undefined 或 null)為預設;非物件(含陣列)拋 invalid <who>: must be an object / invalid <who>.ladderN: must be an object;給了而無效者拋 invalid <who>.<鍵>: must be …(不帶輸入值);
  * freqBands 之順序顛倒(b1 > b2;以轉換後之數值比較)者拋 invalid <who>.freqBands: must be two non-negative numbers with b1 <= b2(錯誤帶 code = FREQ_BANDS_ORDER_CODE; 規則 R-EV-57 ③);回傳新物件(不改呼叫端之物件)
  *
  * @param {Object} score 輸入判讀之門檻(settings.score;可為 null 或 undefined)
  * @param {String} [who='score'] 輸入錯誤訊息所用之物件名稱,預設'score'
- * @returns {Object} 回傳 { ladder1: { S, nullP }, ladder2: { freshMin, worstPhaseMin }, ladder3: { monthlyOrders, peakHold }, freqBands: [b1, b2] }(皆為數值)
+ * @returns {Object} 回傳 { ladder1: { S, nullP[, timeP] }, ladder2: { freshMin, worstPhaseMin }, ladder3: { monthlyOrders, peakHold }, freqBands: [b1, b2] }(皆為數值;timeP 未給者無此鍵)
  * @example
  * evalScoreOf({ ladder1: { S: '12' } }).ladder1
  * // => { S: 12, nullP: 0.05 }
@@ -213,7 +214,11 @@ let evalScoreOf = (score, who = 'score') => {
         out[lad] = {}
         for (let [k, [def, kind]] of Object.entries(keys)) {
             //每個鍵只讀一次(檢查之值即使用之值)
-            out[lad][k] = cfgNumOf(l[k], def, `${who}.${lad}.${k}`, kind)
+            let v = cfgNumOf(l[k], def, `${who}.${lad}.${k}`, kind)
+            //無預設之選配鍵(預設為 null)未給 ⇒ 不入回傳
+            if (v !== null) {
+                out[lad][k] = v
+            }
         }
     }
     let fb = s.freqBands
@@ -266,6 +271,19 @@ let phaseCountOf = (ev) => (ev && Array.isArray(ev.phases) && ev.phases.length >
  * // => '七相位'
  */
 let phaseText = (n, tail) => (Number.isInteger(n) && n >= 1 && n <= 10 ? '一二三四五六七八九十'[n - 1] : `${n} `) + tail
+
+/**
+ * 選集之平均止盈或止損(metrics.sel.tpMean、slMean)之寫法:有限數為其值;選集含「不設」之策略者平均為無限(存成 JSON 後為 null),寫「含不設者」
+ *
+ * @param {Number|null} v 輸入平均值
+ * @returns {Number|String} 回傳寫法
+ * @example
+ * lineMeanText(0.05)
+ * // => 0.05
+ * lineMeanText(Infinity)
+ * // => '含不設者'
+ */
+let lineMeanText = (v) => (Number.isFinite(v) ? v : '含不設者')
 
 /**
  * 某一次評估之結果(metrics)實際所算之相位數:metrics.phases(評估器所算之起始相位)為非空陣列者取其長度,否則 op.eqYr.byPhase 為非空陣列者取其長度,皆無則 null
@@ -340,4 +358,4 @@ let cfgListOf = (v, def, where, kind, allowEmpty = false) => {
 }
 
 
-export { cfgNumOf, CFG_KINDS, EVAL_NUMS, evalCfgNumsOf, EVAL_RUN_NUMS, evalRunNumsOf, evalRunNumOf, EVAL_LIMITS, evalLimitsOf, EVAL_SCORE, evalScoreOf, FREQ_BANDS_ORDER_CODE, phaseCountOf, phaseText, phaseCountOfMetrics, phaseCountOfAll, cfgListOf }
+export { cfgNumOf, CFG_KINDS, EVAL_NUMS, evalCfgNumsOf, EVAL_RUN_NUMS, evalRunNumsOf, evalRunNumOf, EVAL_LIMITS, evalLimitsOf, EVAL_SCORE, evalScoreOf, FREQ_BANDS_ORDER_CODE, phaseCountOf, phaseText, lineMeanText, phaseCountOfMetrics, phaseCountOfAll, cfgListOf }

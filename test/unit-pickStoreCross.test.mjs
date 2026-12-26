@@ -58,22 +58,31 @@ describe('共同儲存區:其他標的之正負號(規則 R-REC-30)', function (
         fs.writeFileSync(path.join(dir, '_holdout.json'), JSON.stringify({ from: '2026-08-01T00:00:00', asOf: '2026-11-10T00:00:00', items: ho }), 'utf8')
         return { st, dir }
     }
-    //oldShape: 現行輸出 → 1.0.17 之形(去除 R-REC-31 之新增: 各列之 ext、欄位定義之 ext 一列、README 欄位表之 ext 一列; 未支援 ext 之版本為不變換)
+    //oldTime: 去除時間誤差之新增(規則 R-EV-64: 欄之標題與說明、總表各列之值、表前之一句)
+    let oldTime = (text) => text
+        .replaceAll('內建 / 近 90 日(p;時間誤差之 p)', '內建 / 近 90 日(p)')
+        .replaceAll('、p / pRecent(單側 p; 只含換一批隨機策略之起伏)、pTime(內建版之時間誤差之 p, 含換一段時間之起伏; 無其值為 null)', '、p / pRecent(單側 p)')
+        .replaceAll(/\(([\d.]+|—);—\) \|/g, '($1) |')
+        .replaceAll('與審計;p 小而時間誤差之 p 大者未排除期間運氣,挑最高者看時兩個 p 皆偏小(校正作法見合約 §5)。', '與審計。')
+    //oldShape: 現行輸出 → 1.0.17 之形(去除 R-REC-31 之新增: 各列之 ext、欄位定義之 ext 一列、README 欄位表之 ext 一列; 未支援 ext 之版本為不變換; 去除時間誤差之新增: oldTime 與 backtest.content.pTime;
+    //  表格之分隔列換回當時之寫法 |---|: R-REC-56 起由 mdTable 產生, 寫為 | --- |)
+    let oldSep = (text) => text.split('\n').map((l) => (/^\|( --- \|)+$/.test(l) ? l.replace(/ /g, '') : l)).join('\n')
     let oldShape = (rel, text) => {
         if (rel === 'index.json' || rel.endsWith('/info.json')) {
             let o = JSON.parse(text)
             for (let x of rel === 'index.json' ? o.items : [o]) {
                 delete x.ext
+                delete x.backtest.content.pTime
             }
             if (o.fields) {
                 o.fields = o.fields.filter((f) => !f.key.startsWith('ext.'))
             }
-            return JSON.stringify(o, null, 1)
+            return oldTime(JSON.stringify(o, null, 1))
         }
         if (rel === 'README.md') {
-            return text.split('\n').filter((l) => !l.startsWith('| `ext.')).join('\n')
+            return oldTime(oldSep(text)).split('\n').filter((l) => !l.startsWith('| `ext.')).join('\n')
         }
-        return text
+        return rel === 'INDEX.md' ? oldTime(oldSep(text)) : text
     }
     //snapOf: 區內之產出檔(不含以底線起首之輸入檔)→ 去除 ext 之新增並正規化(產生時刻換成 T)之內容
     let norm = (s) => s.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, 'T')
@@ -100,6 +109,8 @@ describe('共同儲存區:其他標的之正負號(規則 R-REC-30)', function (
     let ALL_NULL = { backtest: { perf: null, content: null }, holdout: { perf: null, content: null } }
     //舊版(未支援 _cross.json 與 ext;1.0.17)之總表欄
     let OLD_HEADER = '| 節點 | 輪 | 類型 | 臂(←起點) | 審計 | 回測期 S / 階梯 | 七相位 平均 / 最差 / 為正 | 挑選內容 內建 / 近 90 日(p) | 月均單 / 做多比例 | 保留期 績效 / 內容 | 機制(成品自述或結論摘要) |'
+    //現行之總表欄: 與舊版只差挑選內容一欄多列時間誤差之 p
+    let HEADER = OLD_HEADER.replace('近 90 日(p)', '近 90 日(p;時間誤差之 p)')
     //舊版(1.0.17)於本合成專案(無 _cross.json;_holdout.json 只含號)之產出檔之雜湊(正規化產生時刻;以 1.0.17 之發布版實跑取得)—— 共同儲存區之格式有意改變時才更新
     let OLD_HASH = 'd010b9257cdba85f415385e4d2fb2b2e149c03ee'
     //非號之值(各一): 數字、數字字串、前後有空白者、全形號、其他字串、布林、物件、陣列、空字串
@@ -121,8 +132,8 @@ describe('共同儲存區:其他標的之正負號(規則 R-REC-30)', function (
         assert.equal(hashOf(snap), OLD_HASH, `產出檔之雜湊 ${hashOf(snap)}`)
         assert.strictEqual(r.cross, null)
         let md = fs.readFileSync(path.join(dir, 'INDEX.md'), 'utf8')
-        assert.equal(md.split('\n').find((l) => l.startsWith('| 節點')), OLD_HEADER)
-        assert.equal(headerOf(COLUMNS), OLD_HEADER, 'COLUMNS 不變(其他標的之欄另列於 CROSS_COLUMNS)')
+        assert.equal(md.split('\n').find((l) => l.startsWith('| 節點')), HEADER)
+        assert.equal(headerOf(COLUMNS), HEADER, 'COLUMNS 不變(其他標的之欄另列於 CROSS_COLUMNS)')
         let idx = readIdx(dir)
         assert.deepEqual(idx.fields, FIELD_DEFS.map(([key, note]) => ({ key, note })), '無此檔 ⇒ 欄位定義 = FIELD_DEFS')
         assert(idx.items.every((x) => !('cross' in x)), 'info 不含 cross 鍵')
@@ -155,7 +166,7 @@ describe('共同儲存區:其他標的之正負號(規則 R-REC-30)', function (
         let md = fs.readFileSync(path.join(dir, 'INDEX.md'), 'utf8')
         let lines = md.split('\n')
         let hd = lines.find((l) => l.startsWith('| 節點'))
-        assert.equal(hd, OLD_HEADER.replace('| 保留期 績效 / 內容 |', '| 保留期 績效 / 內容 | 其他標的 回測期 績效 / 內容 | 其他標的 保留期 績效 / 內容 |'))
+        assert.equal(hd, HEADER.replace('| 保留期 績效 / 內容 |', '| 保留期 績效 / 內容 | 其他標的 回測期 績效 / 內容 | 其他標的 保留期 績效 / 內容 |'))
         assert.equal(headerOf(PS.CROSS_COLUMNS), '| 其他標的 回測期 績效 / 內容 | 其他標的 保留期 績效 / 內容 |')
         let rowOf = (id) => lines.find((l) => l.startsWith(`| \`${id.slice(0, 8)}\``)).split(' | ')
         let ci = hd.split(' | ').indexOf('其他標的 回測期 績效 / 內容')
@@ -273,7 +284,7 @@ describe('共同儲存區:其他標的之正負號(規則 R-REC-30)', function (
         assert.deepEqual([r.n, r.cross], [0, { invalid: false, signed: 0, ignored: 0 }], '區內無策略 ⇒ 檔內之項不讀')
         let md = fs.readFileSync(path.join(dir, 'INDEX.md'), 'utf8')
         assert(md.includes('| 其他標的 回測期 績效 / 內容 | 其他標的 保留期 績效 / 內容 |'))
-        assert.equal(md.split('\n').filter((l) => l.startsWith('| ')).length, 1, '只有表頭')
+        assert.equal(md.split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| --- |')).length, 1, '只有表頭')
     })
 
     it('infoOf:未給 cross ⇒ 不含 cross 鍵;給 null ⇒ 四值皆 null;直接給物件者亦只帶出合法之號(其餘鍵與非號之值不帶出)', () => {

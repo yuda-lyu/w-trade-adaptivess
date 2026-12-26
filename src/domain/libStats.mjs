@@ -178,7 +178,7 @@ let libTextOf = (rep) => {
         let xs = many ? c.values.slice().sort((a, b) => (b.n - a.n) || (a.value - b.value)).slice(0, 20).sort((a, b) => a.value - b.value) : c.values
         let rest = c.values.length - xs.length
         let restShare = rest ? r4(1 - xs.reduce((a, x) => a + x.n, 0) / n) : 0
-        return `- ${lab}之候選值(${c.kinds} 種${many ? ';列占比最高之 20 種' : ''}):${xs.map((x) => `${x.value} ${pc(x.share)}(做多 ${x.long} / 做空 ${x.short})`).join('、') || '—'}${rest ? `;其餘 ${rest} 種共 ${pc(restShare)}` : ''}`
+        return `- ${lab}之候選值(${c.kinds} 種${many ? ';列占比最高之 20 種' : ''}):${xs.map((x) => `${x.value === Infinity ? '不設' : x.value} ${pc(x.share)}(做多 ${x.long} / 做空 ${x.short})`).join('、') || '—'}${rest ? `;其餘 ${rest} 種共 ${pc(restShare)}` : ''}`
     }
     let wpLine = (w) => byS(w, (x) => `勝率 ${pc(x.winRate)}、獲利因子 ${nm(x.profitFactor)}(${x.closed} 單)`)
     let wd = (w) => `${w.from ? `${w.from} ~ ${w.to}` : ''}(棒 ${w.fromBar} ~ ${w.toBar},不含終點)`

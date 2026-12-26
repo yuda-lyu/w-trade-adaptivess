@@ -8,13 +8,13 @@ import { makeEvaluator, ntStaticOf, isCapitalError } from '../eval/evalCore.mjs'
 import { normUnit, sameUnit } from '../eval/unit.mjs'
 import { loadProfile, PROFILE_FILE } from '../eval/profile.mjs'
 import { trainFromBarOf, gridCheck, checkEvalSettings, evalNumsOf, evalListsOf, wholeBarsOf, periodAt, configMsgOf } from '../eval/barGrid.mjs'
-import { cfgNumOf, cfgListOf, evalRunNumsOf, phaseCountOf, phaseText, phaseCountOfMetrics, phaseCountOfAll } from '../eval/cfgNum.mjs'
+import { cfgNumOf, cfgListOf, evalRunNumsOf, phaseCountOf, phaseText, lineMeanText, phaseCountOfMetrics, phaseCountOfAll } from '../eval/cfgNum.mjs'
 import { loadPick, loadExt } from '../eval/pickLoader.mjs'
 import { P as PI, pushOwn, safeJson, assertIntrinsics, isIntegrityError } from '../eval/intrinsics.mjs'
-import { scoreOf } from '../eval/score.mjs'
+import { scoreOf, timeMaxOf } from '../eval/score.mjs'
+import { timeTextOf } from '../eval/timeStat.mjs'
 import { createResourceMonitor } from '../arsi/resources.mjs'
 import { resourceCfgOf } from '../arsi/rsiNums.mjs'
-import { appendLine } from '../engineProtocol.mjs'
 
 
 //評估一個挑選模組(節點 agent、做夢 agent 與人共用之唯一驗證入口)
@@ -206,33 +206,46 @@ let refNames = refList.map((x) => path.basename(x)).join(',')
 //  (不靠解析 agent 之指令字串: shell 迴圈與 && 串接會漏數); --no-log 不記, **只在迴圈之重跑(環境變數 ARSI_HARNESS=1)時生效**;
 //  其他呼叫者帶 --no-log 照樣記錄並標記 noLogIgnored(節點不得以此繞過評估次數之記錄)
 //  每列另記 h(模組內容之雜湊; 迴圈據以查「已評估之版本是否仍有檔可重現」)與 waitedSec(資源閘之等待秒數; 有等才記)
-//  不記者: 設定、帳本或策略屬性檔不合而不評估(離開碼 2)、--ext-test、成品不在工作夾內、行程未走到寫入處即結束、檔案寫不進
+//  不記者: 設定、帳本或策略屬性檔不合而不評估(離開碼 2)、--ext-test、成品不在工作夾內、成品所在之資料夾不存在(不為記錄而建出資料夾)、行程未走到寫入處即結束、檔案寫不進
 let pickHash = null
 try {
     pickHash = crypto.createHash('sha1').update(fs.readFileSync(path.resolve(String(fpPick)))).digest('hex').slice(0, 12)
 }
 catch (err) {}
 let waitedSec = 0
-//appendRow, 附寫一列: 前一次執行中止而檔尾缺換行者, appendLine 先補換行(否則新舊兩列皆不可讀而少計)
-//  appendLine 讀檔尾須用內建物件(Buffer.alloc、定型陣列之 byteLength 等), 其被挑選模組改掉時會拋錯 ⇒ 退為直接附寫: 不讀檔尾, 該列前後各一個換行(多出之空行由各讀取端略過)
-//  所用之 appendFileSync 於本檔載入時擷取(早於任何挑選模組; 同 intrinsics.mjs 之作法)
-let { appendFileSync } = fs
-let appendRow = (fp, row) => {
+//appendRow, 附寫一列: 前一次執行中止而檔尾缺換行者, 先補換行(否則新舊兩列皆不可讀而少計); 所在資料夾不存在者不寫
+//  只用本檔載入時擷取之函數(早於任何挑選模組; 同 intrinsics.mjs 之作法)、字串之索引與長度, 不經引擎之 appendLine: 其內部用到之內建方法
+//    (如 Array.prototype.join)被挑選模組改寫時, 可不拋錯而寫入錯的內容, 不能以「是否拋錯」判斷寫對與否
+//  讀寫皆自帶 Node 會讀之全部選項(不用者明給 undefined; 規則 R-EV-35 ②, 其全集由測試以實際讀取之鍵釘住): 未自帶者即沿原型取到挑選模組加在 Object.prototype 之值(signal 使讀寫拋錯而漏記)
+//    不用 appendFileSync: 它把選項逐鍵複製到新物件, Object.prototype 被加上 flag 等存取器者即取到他值(flag 成為 'w' 會清空既有之列)
+//  dir、fp 為 ownPathOf 所得之 Buffer: Node 對路徑先讀 href、protocol 以判定其是否為 URL, 字串之路徑沿 String.prototype、Object.prototype 取值, 被加上這兩個鍵者即被當成 URL 而拋錯(字串不能自帶鍵)
+//  檔尾之狀態讀不出者(檔案不存在除外)一律先補換行: 多出之空行由各讀取端略過
+let { existsSync, readFileSync, writeFileSync } = fs
+let appendRow = (dir, fp, row) => {
+    if (!existsSync(dir)) {
+        return
+    }
+    let br = '\n'
     try {
-        appendLine(fp, row)
+        let s = readFileSync(fp, { encoding: 'utf8', flag: 'r', signal: undefined, buffer: undefined })
+        br = s === '' || s[s.length - 1] === '\n' ? '' : '\n'
     }
     catch (err) {
-        appendFileSync(fp, `\n${row}\n`)
+        br = err.code === 'ENOENT' ? '' : '\n'
     }
+    writeFileSync(fp, `${br}${row}\n`, { encoding: 'utf8', mode: 0o666, flag: 'a', flush: false, signal: undefined })
 }
-//evalsLog, 是否要記(null = 不記)、紀錄檔與挑選模組之檔名: 皆於載入任何模組之前算好 —— path.join 等經由原型之方法, 模組改寫後才算者會拋錯而漏記; 時刻亦只用此時擷取之建構子與方法(各欄之其餘值於此前算好)
+//ownPathOf, 路徑轉為自帶 Node 會讀之鍵之 Buffer(見 appendRow): href; 與轉為數值之方法(判定路徑是否為檔案描述子時用到, 未自帶者經由原型之 toString)
+//  先加長路徑之前綴(Windows): 較舊之 Node 只對字串之路徑自動加
+let ownPathOf = (p) => Object.assign(Buffer.from(path.toNamespacedPath(p)), { href: undefined, [Symbol.toPrimitive]: () => NaN })
+//evalsLog, 是否要記(null = 不記)、所在資料夾、紀錄檔與挑選模組之檔名: 皆於載入任何模組之前算好 —— path.join 等經由原型之方法, 模組改寫後才算者會拋錯而漏記; 時刻亦只用此時擷取之建構子與方法(各欄之其餘值於此前算好)
 let evalsLog = null
 try {
     let noLog = argOf('no-log', false) === true
     let dir = path.dirname(path.resolve(String(fpPick)))
     let relToWork = path.relative(st.records.workDir, dir)
     if (!(noLog && process.env.ARSI_HARNESS === '1') && !relToWork.startsWith('..') && !path.isAbsolute(relToWork)) {
-        evalsLog = { fp: path.join(dir, '.evals.log'), pick: path.basename(String(fpPick)), noLog }
+        evalsLog = { dir: ownPathOf(dir), fp: ownPathOf(path.join(dir, '.evals.log')), pick: path.basename(String(fpPick)), noLog }
     }
 }
 catch (err) {}
@@ -243,7 +256,7 @@ let logEval = (o) => {
         return
     }
     try {
-        appendRow(evalsLog.fp, safeJson({ at: toISOString(new DateCtor()), pick: evalsLog.pick, mode, ...(periodArg !== 'backtest' ? { period: periodArg } : {}), h: pickHash, ...(memberTag ? { member: memberTag } : {}), ...(subset ? { subset: subset.rule } : {}), ...(waitedSec > 0 ? { waitedSec } : {}), ...o, ...(evalsLog.noLog ? { noLogIgnored: true } : {}) }))
+        appendRow(evalsLog.dir, evalsLog.fp, safeJson({ at: toISOString(new DateCtor()), pick: evalsLog.pick, mode, ...(periodArg !== 'backtest' ? { period: periodArg } : {}), h: pickHash, ...(memberTag ? { member: memberTag } : {}), ...(subset ? { subset: subset.rule } : {}), ...(waitedSec > 0 ? { waitedSec } : {}), ...o, ...(evalsLog.noLog ? { noLogIgnored: true } : {}) }))
     }
     catch (err) {}
 }
@@ -778,11 +791,15 @@ if (m.nullAct) {
 let th3 = (x) => (Array.isArray(x.thirdsMean) && m.op.thirds && m.op.thirds.length === 3 ? ` | 三等分之均 ${x.thirdsMean.map((v) => f1(v)).join(' / ')}(成品 ${m.op.thirds.map((g) => f1(g.eqYr.mean)).join(' / ')})` : '')
 if (m.nullSideAct) {
     console.log(`同側同活躍度虛無(組成對照: 把選集之每一隻換成同方向、決策日以前累計進場數之名次 ±${m.nullSideAct.half} 名內之隨機一隻): 均 ${f1(m.nullSideAct.mean)}% sd ${f1(m.nullSideAct.sd)} | 超額 ${f1(m.nullSideAct.excess)} z ${m.nullSideAct.z} p ${m.nullSideAct.p}${m.nullSideAct.share === null ? '' : ` | 組成可重現之比例 ${(m.nullSideAct.share * 100).toFixed(0)}%`}${th3(m.nullSideAct)}(${m.nullSideAct.triggered === false ? '選集之每隻訊號數與做多比例皆與全體隨機相近, 此列不入階梯; ' : ''}「方向 × 活躍度」之組成本身就有績效; 同組成內是否挑得比隨機好看此列)`)
+    //時間誤差(規則 R-EV-64): 上列之 z 與 p 之誤差只含換一批隨機策略之起伏
+    if (m.nullSideAct.time) {
+        console.log(`組成對照之時間誤差(上列之 z、p 只含「換一批隨機策略」之起伏;本列之標準誤由逐日超額〔成品 − 單數比 × 隨機組〕之 7、14、28 日塊推得,含「換一段時間」之起伏;損益${m.unit ? '為依基礎單位名義之 u' : '為每單 1 單位'},不是等效年化;初篩用:週數少時 p 大只代表分辨不出,自多個成品挑最好者另以 tools/timeFamily.mjs 校正): ${timeTextOf(m.nullSideAct.time, timeMaxOf(st.score))}`)
+    }
 }
 if (m.nullSideGeo) {
     console.log(`同側同幾何同活躍度虛無(幾何對照: 再匹配該側內止盈 ${m.nullSideGeo.nTp} 等分 × 止損 ${m.nullSideGeo.nSl} 等分; 只供判讀、不入階梯): 均 ${f1(m.nullSideGeo.mean)}% sd ${f1(m.nullSideGeo.sd)} | 超額 ${f1(m.nullSideGeo.excess)} z ${m.nullSideGeo.z} p ${m.nullSideGeo.p}${m.nullSideGeo.share === null ? '' : ` | 可重現之比例 ${(m.nullSideGeo.share * 100).toFixed(0)}%`}${th3(m.nullSideGeo)}`)
 }
-console.log(`選集組成: 每隻每個決策視窗之訊號數 ${m.sel.sigPerPick}${m.null ? `(虛無 ${m.null.sigPerPick})` : ''} | 做多比例 ${m.sel.longRatio}${m.null ? `(虛無 ${m.null.longRatio})` : ''} | 平均因子數 ${m.sel.nKeysMean} | 平均止盈 / 止損 ${m.sel.tpMean} / ${m.sel.slMean}`)
+console.log(`選集組成: 每隻每個決策視窗之訊號數 ${m.sel.sigPerPick}${m.null ? `(虛無 ${m.null.sigPerPick})` : ''} | 做多比例 ${m.sel.longRatio}${m.null ? `(虛無 ${m.null.longRatio})` : ''} | 平均因子數 ${m.sel.nKeysMean} | 平均止盈 / 止損 ${lineMeanText(m.sel.tpMean)} / ${lineMeanText(m.sel.slMean)}`)
 if (m.op.bySide) {
     let sd = (x) => `${f1(x.orders)} 單、損益 ${x.pnl}、勝率 ${(x.winRate * 100).toFixed(1)}%`
     console.log(`損益歸因(各相位平均;損益 = ${m.unit ? '各單依其基礎單位名義計之損益和(u)' : '每單 1 單位之損益和'}, 合計 ${m.op.pnl}): 做多 ${sd(m.op.bySide.long)} | 做空 ${sd(m.op.bySide.short)}${Array.isArray(m.op.byGroup) && m.op.byGroup.length > 1 ? ` | 依子帳: ${m.op.byGroup.map((g) => `子帳 ${g.group}(每次決策 ${f1(g.seats)} 席)${sd(g)}`).join('、')}` : ''}${m.sel.tagPerf ? ` | 依 tag(共 ${m.sel.tagPerf.length} 種${m.sel.tagPerf.length > 8 ? ';列前 8 種, 全部見 metrics.sel.tagPerf' : ''}): ${m.sel.tagPerf.slice(0, 8).map((t) => `${t.tag} ${t.decisions} 次決策 ${f1(t.orders)} 單 損益 ${t.pnl}`).join('、')}` : ''}`)

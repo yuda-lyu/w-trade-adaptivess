@@ -378,7 +378,7 @@ describe('輪末之附算一併處理待補算(規則 R-REC-41)', function () {
         let x = mk({ failOf: (k, kind) => (!failing ? false : k === 0 ? 'capital' : (k === 3 && kind === 'ext' ? 'reverify' : false)) })
         let hk = await x.hook(1, [2])
         assert.deepEqual(nodesCalled(x), [2, 0, 1, 3])
-        assert(hk.lines.includes(`附算之失敗而不重試:${x.ids[0].slice(0, 8)}(持倉超過研究用本金)、${x.ids[3].slice(0, 8)}(須重驗:選集指紋與正本不同)`), JSON.stringify(hk.lines))
+        assert(hk.lines.includes(`附算之失敗而不重試:${x.ids[0].slice(0, 8)}(持倉超過研究用本金)、${x.ids[3].slice(0, 8)}(須重驗:選集指紋或組成對照之值與正本不同)`), JSON.stringify(hk.lines))
         let want = [[0, 'capital'], [3, 'reverify']].map(([k, kind]) => ({ id: x.ids[k], kind, sig: sigNow(x, k) })).sort((a, b) => (a.id < b.id ? -1 : 1))
         assert.deepEqual(fstOf(x).blocked, want, '記入狀態檔(依 id 排序)')
         assert.deepEqual(x.P.fillPlanOf({ targets: [x.ids[3]] }).tasks[0].ext, ['dA'], '節點 3 只剩 dA 待算(求解窗後段已成功; 鑑別前提)')

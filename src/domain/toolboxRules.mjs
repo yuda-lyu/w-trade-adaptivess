@@ -1,5 +1,6 @@
 import path from 'path'
 import { spawnSync } from 'child_process'
+import mdGetSections from 'wsemi/src/mdGetSections.mjs'
 import { scanPick, scanSnippet, stripComments } from '../eval/pickLoader.mjs'
 import { contentHits } from './verify.mjs'
 import { FD_ROOT } from '../cfg.mjs'
@@ -159,16 +160,13 @@ let makeToolboxRules = ({ privateRoot }) => {
         }
         return e
     }
-    //checkIndex, 索引須有「依情境找工具」一節, 且每個工具檔都出現在該節內(至下一個同級或更高級之標題為止)
+    //checkIndex, 索引須有「依情境找工具」一節, 且每個工具檔都出現在該節內(至下一個同級或更高級之標題為止; 程式碼區塊內之 # 與內文提到之節名不算標題)
     let checkIndex = ({ text, files }) => {
-        let i = text.indexOf(TB_TRIGGER)
-        if (i < 0) {
+        let sec = mdGetSections(text).find((s) => s.level === 2 && `## ${s.title}`.startsWith(TB_TRIGGER))
+        if (!sec) {
             return [`索引缺「${TB_TRIGGER}」一節(一列一個情境:遇到什麼情況 → 用哪個檔)`]
         }
-        let rest = text.slice(i + TB_TRIGGER.length)
-        let j = rest.search(/\n#{1,2} /)
-        let sec = j < 0 ? rest : rest.slice(0, j)
-        let miss = files.filter((f) => !sec.includes(f))
+        let miss = files.filter((f) => !sec.text.includes(f))
         return miss.length ? [`「依情境找工具」一節未涵蓋 ${miss.length} 個檔: ${miss.slice(0, 6).join('、')}${miss.length > 6 ? ' …' : ''}`] : []
     }
     //codeOf, 已發布之檔之改寫之比對內容(只比對 .mjs; 文件、資料檔與 metrics/ 第一層之擴充診斷不比對)

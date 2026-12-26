@@ -784,7 +784,7 @@ describe('守門:節點 agent 之操作紀錄掃描', function () {
         assert.equal(hl(notesOf(m, null, null, null, true)).length, 0, '未給重放之 S ⇒ 無')
     })
 
-    it('擴充診斷自帶之看板值與提示(規則 R-REC-21):board / boardLabel 成看板之值與欄名、flag 成迴圈檢查之提示(不否決);出錯或未帶者略過;直線與換行不入表格', () => {
+    it('擴充診斷自帶之看板值與提示(規則 R-REC-21):board / boardLabel 成看板之值與欄名、flag 成迴圈檢查之提示(不否決);出錯或未帶者略過;併為一行(豎線原樣)、逾上限者補 ...', () => {
         //做夢所建之診斷要上看板、列入迴圈檢查, 原須主控改迴圈; 改為診斷自帶
         let m = {
             ext: {
@@ -803,9 +803,9 @@ describe('守門:節點 agent 之操作紀錄掃描', function () {
         assert(rg.value === '98.5 / +13.4' && rg.label === '自空倉重啟之均 / 承接 − 重啟之均')
         assert.deepEqual(s.cells.find((c) => c.name === 'num'), { name: 'num', label: 'num', value: '12.5' }, '未給欄名者用診斷名;數字轉字串')
         let d = s.cells.find((c) => c.name === 'dirty')
-        assert(d.value === 'a b c' && !d.label.includes('|') && d.label.length <= 32)
+        assert.deepEqual([d.value, d.label], ['a|b c', `欄|名${'長'.repeat(29)}...`], '豎線原樣(看板之表格另行跳脫);逾 32 字元者截短並補 ...')
         assert.deepEqual(s.flags.map((f) => f.name), ['dirty', 'restartGap'])
-        assert(s.flags[0].text.length <= 160 && !/[|\n]/.test(s.flags[0].text))
+        assert.equal(s.flags[0].text, `提示|含直線 與換行${'長'.repeat(150)}...`, '取前 160 字元並補 ...')
         let iss = extFlagIssue(s.flags[1])
         assert(iss.startsWith(EXT_FLAG_HEAD) && iss.startsWith('提示(擴充診斷 restartGap): 路徑依賴') && iss.includes('不否決'))
         //無擴充診斷之舊結果: 空
@@ -815,7 +815,7 @@ describe('守門:節點 agent 之操作紀錄掃描', function () {
         assert.deepEqual(s.subsets, [], '未帶 subset 者為空')
     })
 
-    it('擴充診斷自述「此成品屬於某個子集」(規則 R-REC-27):subset 為非空字串者列出診斷名與子集之名稱(至多 32 字元);空白、非字串、出錯者略過;直線與換行不入表格', () => {
+    it('擴充診斷自述「此成品屬於某個子集」(規則 R-REC-27):subset 為非空字串者列出診斷名與子集之名稱(取前 32 字元,逾者補 ...);空白、非字串、出錯者略過;併為一行(豎線原樣)', () => {
         //合約 §7「另帶 subset」: 搜尋地圖於量尺旁另列各子集內「有內容且可信」之最高者; 子集之定義由診斷自述, 迴圈不寫死哪一個診斷
         let s = extSurfaceOf({
             ext: {
@@ -829,12 +829,12 @@ describe('守門:節點 agent 之操作紀錄掃描', function () {
         })
         assert.deepEqual(s.subsets.map((x) => x.name), ['dirty', 'timeliness'], '依名稱排序;空白、非字串、出錯者略過')
         assert.deepEqual(s.subsets[1], { name: 'timeliness', label: '時效 ≥ 15' })
-        assert(s.subsets[0].label.length <= 32 && !/[|\n]/.test(s.subsets[0].label))
+        assert.equal(s.subsets[0].label, `子集|含直線 與換行${'長'.repeat(22)}...`)
         //看板值照舊(互不影響)
         assert.deepEqual(s.cells.map((c) => c.name), ['quiet', 'timeliness'])
     })
 
-    it('擴充診斷自述「組成對照不是挑選內容之量」(規則 R-REC-22):notContent 為非空字串者列出診斷名與理由;空白、非字串、出錯者略過;直線與換行不入表格', () => {
+    it('擴充診斷自述「組成對照不是挑選內容之量」(規則 R-REC-22):notContent 為非空字串者列出診斷名與理由;空白、非字串、出錯者略過;併為一行(豎線原樣)、逾上限者補 ...', () => {
         //執行規則非中性且本身帶來大增益之成品, 其組成對照共用該規則 ⇒ 不應以組成對照之超額列為挑選內容; 判準由診斷自述, 迴圈不寫死哪一個診斷
         let s = extSurfaceOf({
             ext: {
@@ -848,7 +848,7 @@ describe('守門:節點 agent 之操作紀錄掃描', function () {
         })
         assert.deepEqual(s.notContent.map((x) => x.name), ['dirty', 'execPair'], '依名稱排序;空白、非字串、出錯者略過')
         assert(s.notContent[1].text === '執行規則非中性且配對差 +72.9;組成對照共用成品之執行規則')
-        assert(s.notContent[0].text.length <= 160 && !/[|\n]/.test(s.notContent[0].text))
+        assert.equal(s.notContent[0].text, `理由|含直線 與換行${'長'.repeat(150)}...`)
         //看板值照舊(兩者互不影響)
         assert.deepEqual(s.cells.map((c) => c.name), ['execPair', 'quiet'])
     })

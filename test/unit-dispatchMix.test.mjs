@@ -1407,7 +1407,7 @@ describe('節點之混用:預設值、群組對應、快取邊界、結果形狀
         assert.deepEqual([a.ok, a.rows[0].blocked, b.ok, b.rows[0].blocked], [false, true, true, false], '主條目之列')
     })
 
-    it('【MC12】一頁摘要(roundDigest)之做夢之操作稽核列:「操作稽核未涵蓋」之段另列段數(不計入觸及禁區之項數;每項截 120 字);僅有未涵蓋者 ⇒ 「0 項」', () => {
+    it('【MC12】一頁摘要(roundDigest)之做夢之操作稽核列:「操作稽核未涵蓋」之段另列段數(不計入觸及禁區之項數;每項取前 120 字,逾者補 ...);僅有未涵蓋者 ⇒ 「0 項」', () => {
         let d = path.join(t.dir, 'digestProj')
         fs.mkdirSync(path.join(d, 'rsi', 'records', 'nodes'), { recursive: true })
         fs.mkdirSync(path.join(d, 'rsi', 'records', 'dreams'), { recursive: true })
@@ -1427,8 +1427,8 @@ describe('節點之混用:預設值、群組對應、快取邊界、結果形狀
             assert.ok(line, r.stdout)
             return line
         }
-        assert.strictEqual(digestOf({ issues: [un('m1')] }), `做夢之操作稽核:0 項;${UNTRACED_HEAD} 1 段(不計為觸及禁區):${un('m1').slice(0, 120)};做夢耗時 — 秒`)
-        assert.strictEqual(digestOf({ issues: [hit, un('m1'), un('m2')] }), `做夢之操作稽核:**1 項** —— ${hit};${UNTRACED_HEAD} 2 段(不計為觸及禁區):${un('m1').slice(0, 120)};${un('m2').slice(0, 120)};做夢耗時 — 秒`)
+        assert.strictEqual(digestOf({ issues: [un('m1')] }), `做夢之操作稽核:0 項;${UNTRACED_HEAD} 1 段(不計為觸及禁區):${un('m1').slice(0, 120)}...;做夢耗時 — 秒`)
+        assert.strictEqual(digestOf({ issues: [hit, un('m1'), un('m2')] }), `做夢之操作稽核:**1 項** —— ${hit};${UNTRACED_HEAD} 2 段(不計為觸及禁區):${un('m1').slice(0, 120)}...;${un('m2').slice(0, 120)}...;做夢耗時 — 秒`)
         assert.strictEqual(digestOf({ issues: [hit] }), `做夢之操作稽核:**1 項** —— ${hit};做夢耗時 — 秒`, '無未涵蓋者與既有相同')
     })
 })

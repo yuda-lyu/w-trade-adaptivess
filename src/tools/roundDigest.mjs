@@ -1,6 +1,11 @@
 import fs from 'fs'
 import path from 'path'
+import mdQuote from 'wsemi/src/mdQuote.mjs'
+import mdTable from 'wsemi/src/mdTable.mjs'
+import strOneline from 'wsemi/src/strOneline.mjs'
 import { settingsOrExit, cliGuard } from '../cfg.mjs'
+import { timePOf } from '../eval/score.mjs'
+import { pTextOf } from '../eval/timeStat.mjs'
 import { phaseCountOfMetrics, phaseCountOfAll, phaseText } from '../eval/cfgNum.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 import { rsiNumOf } from '../arsi/rsiNums.mjs'
@@ -40,10 +45,14 @@ if (argRound !== undefined && !hasRound) {
 }
 let out = []
 let P = (s = '') => out.push(s)
-P(`# ${rn} 摘要${R ? `(${R.at};${R.wallMin} 分)` : '(輪次尚未結束或無 ROUND.json)'}`)
+//PL, 含外來文字(節點與做夢 agent、輪次結果檔所寫)之一列: 整列併為一行 ⇒ 值內之換行不得成為標題、清單或圍欄(規則 R-REC-56)
+let PL = (s) => P(strOneline(s))
+//cut, 外來文字併為一行並限長(逾者補 ...)
+let cut = (x, n) => strOneline(String(x || ''), n)
+PL(`# ${rn} 摘要${R ? `(${R.at};${R.wallMin} 分)` : '(輪次尚未結束或無 ROUND.json)'}`)
 P('')
 if (broken.length) {
-    P(`**讀不到或非 JSON 而未列入之文件 ${broken.length} 份**:${broken.join('、')}`)
+    PL(`**讀不到或非 JSON 而未列入之文件 ${broken.length} 份**:${broken.join('、')}`)
     P('')
 }
 //0. 白話摘要(做夢所寫, 給使用者; 規則 R-REC-16): 只讀這一段即知現況; 其後為迴圈之機械摘要
@@ -52,7 +61,7 @@ if (broken.length) {
     if (plain && ![0xFF08, 0x28].includes(plain.charCodeAt(0))) {
         P('## 白話摘要(做夢所寫)')
         P('')
-        P(plain)
+        P(mdQuote(plain)) //可為多行: 整段引用
         P('')
     }
     let lines = (R && R.hook && R.hook.lines) || []
@@ -61,13 +70,13 @@ if (broken.length) {
     if (R) {
         P('## 一眼看完(迴圈之機械摘要)')
         P('')
-        P(`- 本輪 ${R.wallMin} 分;節點執行 ${R.summary ? R.summary.nExecuted : '—'}、錯誤 ${R.summary ? R.summary.nError : '—'};輪末回調 ${R.hook && R.hook.failed ? '**失敗**' : '正常'}`)
+        PL(`- 本輪 ${R.wallMin} 分;節點執行 ${R.summary ? R.summary.nExecuted : '—'}、錯誤 ${R.summary ? R.summary.nError : '—'};輪末回調 ${R.hook && R.hook.failed ? '**失敗**' : '正常'}`)
         //只做夢輪次(規則 R-RUN-9): 主控要求、本輪無節點; 要求之原文(截短)
         if (R.dreamOnly && typeof R.dreamOnly.why === 'string') {
-            P(`- **只做夢輪次**(主控要求;本輪無節點、審計 0):${R.dreamOnly.why.replace(/\s*\r?\n\s*/g, ' ').slice(0, 300)}`)
+            PL(`- **只做夢輪次**(主控要求;本輪無節點、審計 0):${cut(R.dreamOnly.why, 300)}`)
         }
         for (let f of facts) {
-            P(`- ${f}`)
+            PL(`- ${f}`)
         }
         P('')
     }
@@ -78,9 +87,10 @@ let hex = /\b[0-9a-f]{20}\b/g
 P('## 節點')
 P('')
 //評估期 = 回測期; 欄為回測期之 S / 階梯、七相位平均 / 最差相位、組成對照(同側同活躍度虛無)之超額與可重現比例、換種子與同分次序之 S
-P(`| 節點 | 類型 | 臂(←起點) | 回測期 S / 階梯 | ${phaseText(phaseCountOfAll(rows.map((d) => phaseCountOfMetrics(d.harness && d.harness.raw && d.harness.raw.metrics)), st.eval), '相位')}平均 / 最差相位 | 組成對照之超額 / p / 可重現 | 換種子與同分次序之 S | agent 秒 | 評估(完整 / 相異選集) | 迴圈檢查 | 方向指定之選集指紋 | 共用工具 | 試驗 |`)
-P('|---|---|---|---|---|---|---|---|---|---|---|---|---|')
+let heads = ['節點', '類型', '臂(←起點)', '回測期 S / 階梯', `${phaseText(phaseCountOfAll(rows.map((d) => phaseCountOfMetrics(d.harness && d.harness.raw && d.harness.raw.metrics)), st.eval), '相位')}平均 / 最差相位`, '組成對照之超額 / p / 時間誤差之 p / 可重現', '換種子與同分次序之 S', 'agent 秒', '評估(完整 / 相異選集)', '迴圈檢查', '方向指定之選集指紋', '共用工具', '試驗']
 let f1 = (x) => (typeof x === 'number' ? x.toFixed(1) : '—')
+//tableRows, 節點表之各列: 經 mdTable 逐格轉換(迴圈檢查之文字引用 agent 所下之指令, 可含豎線與換行; 規則 R-REC-56)
+let tableRows = []
 let nFullAll = 0
 let nSelAll = 0
 let nBadAll = 0
@@ -110,14 +120,29 @@ for (let d of rows) {
     let mm = h.raw && h.raw.metrics
     let ns = mm && mm.nullSideAct
     let sd = h.raw && Array.isArray(h.raw.seedS) && h.raw.seedS.length ? h.raw.seedS.map((v) => f1(v)).join(' / ') : '—'
-    P(`| \`${d.nodeId.slice(0, 8)}\` | ${d.task && d.task.type === 'verify' ? '驗證' : '探索'} | ${d.spec.arms.join(' + ')}${d.spec.base ? ` ←${d.spec.base.slice(0, 8)}` : ''} | ${h.score ? `**${h.score.S}** / ${h.score.ladder}` : '—'} | ${mm && mm.op ? `${f1(mm.op.eqYr.mean)} / ${f1(mm.op.eqYr.min)}` : '—'} | ${ns ? `${f1(ns.excess)} / ${ns.p} / ${typeof ns.share === 'number' ? `${Math.round(ns.share * 100)}%` : '—'}` : '—'} | ${sd} | ${d.agent && d.agent.durationSec} | ${evs.length}(${full.length} / ${sel.size}) | ${issues.length ? issues.map((s) => s.slice(0, 60)).join(';') : '無異常'} | ${want.length ? `${hit.length} / ${want.length} 個出現於評估紀錄` : '—'} | ${tb ? `引用 ${tb} 項` : '未引用'}${d.code && Array.isArray(d.code.shareable) && d.code.shareable.length ? `;自報 ${d.code.shareable.length}` : ''} | ${d.task && d.task.trial ? `${d.task.trial.id}/${d.task.trial.variant}` : '—'} |`)
+    tableRows.push([
+        `\`${d.nodeId.slice(0, 8)}\``,
+        d.task && d.task.type === 'verify' ? '驗證' : '探索',
+        `${d.spec.arms.join(' + ')}${d.spec.base ? ` ←${d.spec.base.slice(0, 8)}` : ''}`,
+        h.score ? `**${h.score.S}** / ${h.score.ladder}` : '—',
+        mm && mm.op ? `${f1(mm.op.eqYr.mean)} / ${f1(mm.op.eqYr.min)}` : '—',
+        ns ? `${f1(ns.excess)} / ${ns.p} / ${pTextOf(timePOf(ns))} / ${typeof ns.share === 'number' ? `${Math.round(ns.share * 100)}%` : '—'}` : '—',
+        sd,
+        `${d.agent && d.agent.durationSec}`,
+        `${evs.length}(${full.length} / ${sel.size})`,
+        issues.length ? issues.map((s) => strOneline(s, 60)).join(';') : '無異常',
+        want.length ? `${hit.length} / ${want.length} 個出現於評估紀錄` : '—',
+        `${tb ? `引用 ${tb} 項` : '未引用'}${d.code && Array.isArray(d.code.shareable) && d.code.shareable.length ? `;自報 ${d.code.shareable.length}` : ''}`,
+        d.task && d.task.trial ? `${d.task.trial.id}/${d.task.trial.variant}` : '—',
+    ])
 }
+P(mdTable(heads, tableRows))
 P('')
 P(`完整評估 ${nFullAll} 次、相異選集 ${nSelAll} 個(比 ${nSelAll ? (nFullAll / nSelAll).toFixed(2) : '—'})。${nBadAll ? `(評估紀錄有 ${nBadAll} 列無法解析,已略過)` : ''}`)
 if (R && R.nodes) {
     let bad = R.nodes.filter((n) => n.status !== 'executed')
     if (bad.length) {
-        P(`未交付可評估成品之節點 ${bad.length} 個:${bad.map((n) => `\`${n.id.slice(0, 8)}\`(${n.error || n.status})`).join(';')}`)
+        PL(`未交付可評估成品之節點 ${bad.length} 個:${bad.map((n) => `\`${n.id.slice(0, 8)}\`(${n.error || n.status})`).join(';')}`)
     }
 }
 P('')
@@ -125,12 +150,12 @@ P('')
 P('## 迴圈之輪末摘要')
 P('')
 if (R && R.hook) {
-    P(`- 輪末回調:${R.hook.failed ? '**失敗**' : '正常'}${(R.hook.errors || []).length ? `;錯誤:${R.hook.errors.join(';').slice(0, 300)}` : ''}`)
+    PL(`- 輪末回調:${R.hook.failed ? '**失敗**' : '正常'}${(R.hook.errors || []).length ? `;錯誤:${cut(R.hook.errors.join(';'), 300)}` : ''}`)
     for (let l of R.hook.lines || []) {
-        P(`- ${String(l).slice(0, 400)}`)
+        PL(`- ${cut(l, 400)}`)
     }
     if (R.resources) {
-        P(`- 資源:CPU 平均 ${R.resources.cpuMean}%、最高 ${R.resources.cpuPeak}%;已用記憶體最高 ${R.resources.ramPeakGB} GB;超過上限之取樣 CPU ${R.resources.overCpu} / 記憶體 ${R.resources.overRam}`)
+        PL(`- 資源:CPU 平均 ${R.resources.cpuMean}%、最高 ${R.resources.cpuPeak}%;已用記憶體最高 ${R.resources.ramPeakGB} GB;超過上限之取樣 CPU ${R.resources.overCpu} / 記憶體 ${R.resources.overRam}`)
     }
 }
 else {
@@ -142,35 +167,35 @@ P('## 做夢')
 P('')
 if (dream) {
     let au = dream.audits || []
-    P(`- 審計:${au.map((a) => `\`${String(a.nodeId).slice(0, 8)}\` ${a.trust}/${a.action}`).join('、') || '無'}`)
+    PL(`- 審計:${au.map((a) => `\`${String(a.nodeId).slice(0, 8)}\` ${a.trust}/${a.action}`).join('、') || '無'}`)
     let syn = dream.synthesis || {}
     for (let p of syn.prevDirections || []) {
-        P(`- 前次方向 ${Array.isArray(p.arms) ? p.arms.join(' + ') : ''}:**${p.verdict}** —— ${String(p.note || p.why || '').slice(0, 160)}`)
+        PL(`- 前次方向 ${Array.isArray(p.arms) ? p.arms.join(' + ') : ''}:**${p.verdict}** —— ${cut(p.note || p.why, 160)}`)
     }
     let g = dream.guidance || {}
     P('')
     P('下一輪之方向:')
     P('')
     for (let [i, x] of (g.directions || []).entries()) {
-        P(`${i + 1}. 〔${x.type === 'verify' ? '驗證' : '探索'}〕${(x.arms || []).join(' + ')}${x.base ? ` ←${String(x.base).slice(0, 8)}` : ''}${x.claim ? `;主張:${String(x.claim).slice(0, 140)}` : ''} —— ${String(x.rationale || '').slice(0, 200)}`)
+        PL(`${i + 1}. 〔${x.type === 'verify' ? '驗證' : '探索'}〕${(x.arms || []).join(' + ')}${x.base ? ` ←${String(x.base).slice(0, 8)}` : ''}${x.claim ? `;主張:${cut(x.claim, 140)}` : ''} —— ${cut(x.rationale, 200)}`)
     }
     P('')
     let imp = g.improvements || []
     P(`改進項 ${imp.length} 筆${imp.length ? ':' : ''}`)
     for (let x of imp) {
-        P(`- 〔${x.kind}〕${String(x.target || '').slice(0, 80)}:${String(x.what || x.change || x.spec || '').slice(0, 220)}`)
+        PL(`- 〔${x.kind}〕${cut(x.target, 80)}:${cut(x.what || x.change || x.spec, 220)}`)
     }
     let ex = dream.expansion || []
     if (ex.length) {
         P('')
-        P(`擴建 ${ex.length} 項:${ex.map((x) => `${x.decision} ${String(x.item).slice(0, 40)}`).join(';')}`)
+        PL(`擴建 ${ex.length} 項:${ex.map((x) => `${x.decision} ${cut(x.item, 40)}`).join(';')}`)
     }
     let tr = dream.harness && dream.harness.trace
     //「操作稽核未涵蓋」之段(做夢由 codex / antigravity 執行者)不計為觸及禁區之項(同 domain.mjs 輪次摘要之口徑): 另列段數; 無此類者本列與既有相同
     let trHit = tr ? (tr.issues || []).filter((s) => !String(s).startsWith(UNTRACED_HEAD)) : []
     let trUn = tr ? (tr.issues || []).filter((s) => String(s).startsWith(UNTRACED_HEAD)) : []
     P('')
-    P(`做夢之操作稽核:${trHit.length ? `**${trHit.length} 項** —— ${trHit.map((s) => String(s).slice(0, 120)).join(';')}` : '0 項'}${trUn.length ? `;${UNTRACED_HEAD} ${trUn.length} 段(不計為觸及禁區):${trUn.map((s) => String(s).slice(0, 120)).join(';')}` : ''}${tr && (tr.inlineNotes || []).length ? `;待核對 ${tr.inlineNotes.length} 處(內嵌腳本之比對式含禁區字樣,不計為觸及禁區):${tr.inlineNotes.map((s) => String(s).slice(0, 80)).join('、')}` : ''}${dream.harness && dream.harness.toolbox ? `;共用工具區:${dream.harness.toolbox.ok ? '檢查通過' : '有問題'}(還原 ${(dream.harness.toolbox.reverted || []).length} 檔)` : ''};做夢耗時 ${dream.agent && dream.agent.durationSec ? dream.agent.durationSec : '—'} 秒`)
+    PL(`做夢之操作稽核:${trHit.length ? `**${trHit.length} 項** —— ${trHit.map((s) => cut(s, 120)).join(';')}` : '0 項'}${trUn.length ? `;${UNTRACED_HEAD} ${trUn.length} 段(不計為觸及禁區):${trUn.map((s) => cut(s, 120)).join(';')}` : ''}${tr && (tr.inlineNotes || []).length ? `;待核對 ${tr.inlineNotes.length} 處(內嵌腳本之比對式含禁區字樣,不計為觸及禁區):${tr.inlineNotes.map((s) => cut(s, 80)).join('、')}` : ''}${dream.harness && dream.harness.toolbox ? `;共用工具區:${dream.harness.toolbox.ok ? '檢查通過' : '有問題'}(還原 ${(dream.harness.toolbox.reverted || []).length} 檔)` : ''};做夢耗時 ${dream.agent && dream.agent.durationSec ? dream.agent.durationSec : '—'} 秒`)
 }
 else {
     P('(做夢文件尚未產生)')
@@ -184,11 +209,11 @@ for (let d of docs) {
 }
 P(`## 樹之現況`)
 P('')
-P(`${docs.length} 個節點:${Object.keys(cnt).sort().map((k) => `${k} × ${cnt[k]}`).join('、')}`)
+PL(`${docs.length} 個節點:${Object.keys(cnt).sort().map((k) => `${k} × ${cnt[k]}`).join('、')}`)
 let top = docs.filter((d) => d.harness && d.harness.score && !(d.harness.score.flags && d.harness.score.flags.vetoed)).sort((a, b) => b.harness.score.S - a.harness.score.S).slice(0, 3)
 if (top.length) {
     P('')
-    P(`回測期 S 最高者:${top.map((d) => {
+    PL(`回測期 S 最高者:${top.map((d) => {
         let ns = d.harness.raw && d.harness.raw.metrics && d.harness.raw.metrics.nullSideAct; return `\`${d.nodeId.slice(0, 8)}\`(${d.spec.arms.join(' + ')})S ${d.harness.score.S}、階梯 ${d.harness.score.ladder}${ns && typeof ns.share === 'number' ? `、組成可重現 ${Math.round(ns.share * 100)}%` : ''}`
     }).join(';')}`)
 }

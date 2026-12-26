@@ -32,6 +32,13 @@ import { normBarHours } from './barGrid.mjs'
 //  一致性核對(meta.check): 策略檔之 numTrade(頂層之數字為先; 頂層未帶者取 summary.numTrade 之數字為後備; 兩者皆無者不核對)為求解窗 [summary.timeOhlcStart, summary.timeOhlcEnd] 內之進場數 ⇒ 帳本只計同窗(起點棒 ≤ 進場棒 ≤ 終點棒)者與之比; 未帶起點欄者自第 0 根;
 //    起點不在本帳本之棒上(早於帳本起點, 即帳本未涵蓋完整之求解窗; 或不在棒之開盤時間; 含空字串與非字串)者不納入核對(不計入 compared; 隻數記於 meta.check.skipped 並於記錄註明
 //    〔附第一個被略過者之檔名與其起點欄; 全數略過者以 WARN 起首〕; 無此情形時 meta.check 不含該鍵, 讀者以「缺 = 0」處理)
+//  缺值(規則 R-EV-63; 與回測套件同一口徑): K 線各欄與因子值為 null、空字串或其他不能轉為有限數者(數字字串不是缺值)一律為 NaN, 不當成 0 ——
+//    因子: 「有此時間點而值為缺值」⇒ 只有用到它之條件不成立, 同組 or 之其他條件為真者仍進場; 「無此時間點」(含未對到者)⇒ 該棒對用到該因子之策略整棒略過;
+//    收盤為缺值之棒不進場(給 unit 者, 該棒之基礎單位名義存 NaN: 該棒沒有單; 有收盤而非正者仍拋錯); 高價或低價為缺值之棒, 用到該值之止盈或止損視為未觸發, 另一側照常; 開盤與成交量只影響 K 線欄(px.f64);
+//    資料有缺值者, 帳本鍵另含缺值之位置(K 線各欄、各因子各在哪幾根棒; 位置不同即內容不同 ⇒ 不得同鍵); 沒有缺值者各檔與鍵不變
+//  策略檔之數值(規則 R-EV-63 ⑧; 與回測套件同一口徑): 門檻 conds[].th 未給或 null 為 0; 費率 settings.rFee 未給或 null 為 0.0005; 止盈 settings.rTakeProfit 與止損 settings.rStopLoss 未給或 null 為不設(該線永不觸及);
+//    皆收數字字串(轉為數值後才使用), 其餘無效者(費率另含負數; 止盈與止損另含 0 與負數)於寫出之前拋錯, 不改用預設
+//    入帳本鍵者(鍵之其餘輸入不含這些值): 有效費率不等於 0.0005 之各策略之費率(數值; 損益依之); 止盈或止損以數字字串給或不設之各策略之兩值(字串原以字串相加算出場價, 內容改變 ⇒ 不得同鍵); 沒有這兩類者鍵不變
 /**
  * 帳本格式版本號, 併入帳本鍵(meta.key)之雜湊與 meta.version
  *
@@ -43,6 +50,51 @@ let LEDGER_VERSION = 1
 let START_TIME_MSG = 'invalid startTime: must be the open time of a bar of the K lines (a time string in the same format as the K lines) and earlier than endTime'
 //起點之後(至 endTime 之前)之 K 線不滿 100 根之訊息(只於給了起點時用; 未給者沿用 K 線過少之原訊息; 不帶輸入值)
 let START_FEW_MSG = 'invalid startTime: must leave at least 100 bars before endTime'
+
+//dataNum, 策略庫之資料內單一欄位之數值, 缺值為 NaN(規則 R-EV-63)
+//  不可直接存入 Float64Array 或以 Number() 轉換: null、空字串、空陣列會成為 0, true 會成為 1, 而被當成有效值
+let dataNum = (v) => (isenum(v) ? Number(v) : NaN)
+
+//FEE_DEF, 費率之預設(有效費率等於此值者不入帳本鍵)
+let FEE_DEF = 0.0005
+//LINE_NONE, 不設止盈或止損之值: 存於 tp.f32、sl.f32 亦為 Infinity(排序時居該側之末; 比較恆為「較寬」)
+let LINE_NONE = Infinity
+
+//setNumOf, 策略檔之一個數值設定(規則 R-EV-63 ⑧): 未給(undefined 或 null)取 def; 數字原樣、數字字串轉為數值; 其餘(含不合 opt 之範圍者)拋錯(訊息不帶輸入值)
+let setNumOf = (v, def, name, desc, opt) => {
+    if (v === undefined || v === null) {
+        return def
+    }
+    if (!isenum(v, opt)) {
+        throw new Error(`invalid ${name}: must be ${desc}`)
+    }
+    return Number(v)
+}
+
+//notionalRangeOf, 各棒之基礎單位名義之最小與最大(略過收盤缺值之棒之 NaN); 一根也沒有者皆為 null
+let notionalRangeOf = (uN) => {
+    let vs = uN.filter((v) => !Number.isNaN(v))
+    return vs.length ? [vs.reduce((a, v) => Math.min(a, v)), vs.reduce((a, v) => Math.max(a, v))] : [null, null]
+}
+
+//numBarOf, 一根 K 線各欄之數值(缺值 NaN); 建帳本與策略之側寫(src/profile/profileBuild.mjs)核對 K 線檔時共用, 兩邊須為同一口徑
+/**
+ * 一根 K 線之時間與開高低收量之數值; 缺值(null、undefined、空字串、布林、物件與其他不能轉為有限數者)為 NaN, 數字字串轉為數字
+ *
+ * @param {Object} r 輸入 K 線物件 { time, Open, High, Low, Close, Volumn }
+ * @returns {Object} 回傳同鍵之物件, 各欄為數字或 NaN
+ * @example
+ * let b = numBarOf({ time: '2024-01-01T00:00:00', Open: '1.5', High: 2, Low: null, Close: 1.8, Volumn: 0 })
+ * // => { time: '2024-01-01T00:00:00', Open: 1.5, High: 2, Low: NaN, Close: 1.8, Volumn: 0 }
+ */
+let numBarOf = (r) => ({
+    time: r.time,
+    Open: dataNum(r.Open),
+    High: dataNum(r.High),
+    Low: dataNum(r.Low),
+    Close: dataNum(r.Close),
+    Volumn: dataNum(r.Volumn) + 0, //加 0: -0 存為 0
+})
 
 let clsOf = (k) => k.indexOf('index_') === 0 ? 1 : (k.indexOf('_vbs_') >= 0 ? 2 : 0) //0 一般類、1 指數類、2 成交量類
 
@@ -157,6 +209,9 @@ let alignSeries = (arr, kpTimeInd, n, stat = null) => {
 /**
  * 建置訂單帳本: 把策略庫每隻策略於 [數據起點, endTime) 之逐張訂單一次算出並存成緊湊二進位
  * K 線於 endTime 截斷(不含); 語義與輸出欄見檔頭說明
+ * K 線各欄與因子值之缺值(null、空字串與其他不能轉為有限數者; 數字字串不是缺值)不當成 0: 因子為缺值者用到它之條件不成立, 收盤為缺值之棒不進場, 高低價為缺值者用到該值之止盈或止損視為未觸發; 有缺值者於記錄提示, 帳本鍵另含其位置
+ * 策略檔之 conds[].th 未給或 null 為 0、settings.rFee 未給或 null 為 0.0005、settings.rTakeProfit 與 settings.rStopLoss 未給或 null 為不設; 皆收數字字串, 其餘無效者(rFee 另含負數; 止盈與止損另含 0 與負數)拋 invalid conds[<i>].th of strategy <檔名>… 或 invalid settings.<欄> of strategy <檔名>…(不寫出)
+ * 有效費率不等於 0.0005 者, 其費率入帳本鍵
  *
  * @param {Object} opt 輸入設定物件
  * @param {String} opt.libraryRoot 輸入策略庫根資料夾路徑(其下需有 ohlc、param、strategies 子資料夾)
@@ -167,7 +222,7 @@ let alignSeries = (arr, kpTimeInd, n, stat = null) => {
  * @param {Number} [opt.barHours=4] 輸入每根K棒小時數(須整除 24 小時; 數字或數字字串; 不合者於讀任何檔之前拋 invalid barHours…),預設4
  * @param {Integer} [opt.limit=0] 輸入只取前幾隻策略(0為全部),預設0
  * @param {String} [opt.seriesDir=null] 輸入外部序列資料夾路徑(選配; 其下每個 <名>.json 為一條序列 [{ time, value }], time 為K棒之開盤時間, 檔名以底線起首者略過; 名稱須英文字母起首、其後英數或底線、至多32字),預設null(不建入; 資料夾不存在者亦不建入並於記錄註明)
- * @param {Object} [opt.unit=null] 輸入基礎單位之設定(選配; 規則 R-EV-43){ rule: { stepSize, minQty, minNotional, asOf?, source? }, buffer = 0.1, uIni }: 給者另存每根棒之基礎單位名義(unit.f64)、meta.unit 與 meta.unitStat, 交易規則與緩衝入帳本鍵; 單一策略之全期最大同時持倉名義只記錄(最大者與超過 uIni 之隻數; 不拋錯、照寫出); 不合者拋 invalid unit…之錯誤,預設null(不啟用; 帳本與未加入本功能時逐位相同)
+ * @param {Object} [opt.unit=null] 輸入基礎單位之設定(選配; 規則 R-EV-43){ rule: { stepSize, minQty, minNotional, asOf?, source? }, buffer = 0.1, uIni }: 給者另存每根棒之基礎單位名義(unit.f64; 收盤為缺值之棒為 NaN)、meta.unit 與 meta.unitStat, 交易規則與緩衝入帳本鍵; 單一策略之全期最大同時持倉名義只記錄(最大者與超過 uIni 之隻數; 不拋錯、照寫出); 不合者拋 invalid unit…之錯誤,預設null(不啟用; 帳本與未加入本功能時逐位相同)
  * @param {Number} [opt.seriesOffGridMax=null] 輸入外部序列對不到棒之比例上限(0 ~ 1; 數字或數字字串; 選配; 規則 R-EV-44): 給者, 任一序列之時間落在帳本範圍內而對不到棒之列之占比超過即拋 invalid series…(不寫出); 不合者於讀任何檔之前拋 invalid seriesOffGridMax…,預設null(只記錄; 行為不變)
  * @param {Function} [opt.log=console.log] 輸入記錄函數,預設console.log
  * @returns {Promise<Object>} 回傳Promise,resolve為帳本 meta 物件(含 version、key、endTime、time0、nBars、nStrategies、nOrders、nUnsettled、check、keyNames、seriesNames 等; 給 startTime 者另含 startTime; 給 unit 者另含 unit、unitStat; check 於有策略因求解窗起點不在帳本之棒上而未納入核對時另含 skipped)
@@ -215,7 +270,8 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     if (hasStart && !(startTime < endTime && arrAll.some((r) => r.time === startTime))) {
         throw new Error(START_TIME_MSG)
     }
-    let arrOhlc = arrAll.filter((r) => (hasStart ? r.time >= startTime : true) && r.time < endTime)
+    //  各欄於此轉為數值(缺值 NaN; 規則 R-EV-63), 其後之 first-touch、進場價與 K 線欄皆用轉換後之值
+    let arrOhlc = arrAll.filter((r) => (hasStart ? r.time >= startTime : true) && r.time < endTime).map(numBarOf)
     let n = arrOhlc.length
     if (n < 100) {
         if (hasStart) {
@@ -239,6 +295,7 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     log(`ohlc ${keyOhlc}: ${n} 根, ${time0} ~ ${arrOhlc[n - 1].time}(${hasStart ? `startTime ${startTime} 含; ` : ''}endTime ${endTime} 不含)`)
     //每根棒之基礎單位名義(規則 R-EV-43; 給 unit 者): 進場價 = 進場棒之收盤價 ⇒ 每單之名義 = uN[進場棒]
     let uN = nu ? unitNotionalOf(C, nu, arrOhlc.map((r) => r.time)) : null
+    let [uMin, uMax] = nu ? notionalRangeOf(uN) : [null, null]
     //dN, 逐策略之持倉名義之差分(單一策略之峰值名義之記錄; 每隻策略算完即歸零重用)
     let dN = nu ? new Float64Array(n + 1) : null
     let uPeak = 0
@@ -247,7 +304,7 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     //uOverTop, 超過 uIni 者之峰值最高之至多 10 隻 [峰值, 策略序號](供核查; 峰值降冪、同值依策略序)
     let uOverTop = []
     if (nu) {
-        log(`基礎單位: 交易規則 ${unitKeyOf(nu)}(步長|最小數量|最小名義價值|緩衝), 每根棒之名義 ${uN.reduce((a, v) => Math.min(a, v), Infinity)} ~ ${uN.reduce((a, v) => Math.max(a, v), -Infinity)}u, 研究用本金 ${nu.uIni}u`)
+        log(`基礎單位: 交易規則 ${unitKeyOf(nu)}(步長|最小數量|最小名義價值|緩衝), 每根棒之名義 ${uMin === null ? '無(收盤皆為缺值)' : `${uMin} ~ ${uMax}u`}, 研究用本金 ${nu.uIni}u`)
     }
 
     //因子序列對位(缺值 NaN)
@@ -255,18 +312,37 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     let keyNames = fs.readdirSync(fdParam).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort()
     let keyIdxOf = new Map(keyNames.map((k, i) => [k, i]))
     let aligned = new Array(keyNames.length)
+    //missAt, 各因子「有此時間點而值為缺值」之棒(1; 沒有者為 null): 與「無此時間點」皆存為 NaN, 而進場之判定不同(規則 R-EV-63)
+    let missAt = new Array(keyNames.length).fill(null)
     for (let i = 0; i < keyNames.length; i++) {
         let arr = JSON.parse(fs.readFileSync(path.join(fdParam, `${keyNames[i]}.json`), 'utf8'))
         let a = new Float64Array(n).fill(NaN)
         for (let v of arr) {
             let ind = kpTimeInd.get(v.time)
             if (ind !== undefined) {
-                a[ind] = v.param
+                let y = dataNum(v.param)
+                a[ind] = y
+                if (Number.isNaN(y)) {
+                    if (missAt[i] === null) {
+                        missAt[i] = new Uint8Array(n)
+                    }
+                    missAt[i][ind] = 1
+                }
+                else if (missAt[i] !== null) {
+                    missAt[i][ind] = 0 //同一時間點重複給值者以後者為準
+                }
             }
         }
         aligned[i] = a
     }
     log(`因子序列 ${keyNames.length} 個已對位(${((Date.now() - t0) / 1000).toFixed(1)}s)`)
+    //缺值之位置(規則 R-EV-63): 供記錄與帳本鍵; 有缺值之各欄(K 線)與各因子各一項 { name, at(各棒之 0 / 1), n(筆數) }
+    let missOf = (list) => list.filter((x) => x.at !== null).map((x) => ({ ...x, n: x.at.reduce((a, v) => a + v, 0) })).filter((x) => x.n > 0)
+    let missBar = missOf(['Open', 'High', 'Low', 'Close', 'Volumn'].map((k) => ({ name: k, at: Uint8Array.from(arrOhlc, (r) => (Number.isNaN(r[k]) ? 1 : 0)) })))
+    let missFac = missOf(keyNames.map((k, i) => ({ name: k, at: missAt[i] })))
+    if (missBar.length + missFac.length > 0) {
+        log(`注意: 資料有缺值(不能轉為有限數者; 不當成 0): K 線${missBar.length ? ` ${missBar.map((x) => `${x.name} ${x.n} 根`).join('、')}` : '無'}; 因子${missFac.length ? ` ${missFac.length} 個共 ${missFac.reduce((a, x) => a + x.n, 0)} 筆` : '無'}`)
+    }
 
     //外部序列對位(選配; 規則 R-EV-34; 供挑選函數以 ctx.series 取決策棒以前之值): seriesDir 下每個 <名>.json 為一條序列(格式同因子檔: [{ time, value }]),
     //  名稱 = 檔名(依字典序); 檔名以底線起首者(報表等)略過。K 線已於 endTime 截斷 ⇒ 時間 ≥ endTime 之列對不到棒 ⇒ 帳本內之序列不含時間標記在 endTime 以後之列所帶之值
@@ -346,7 +422,9 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
         let k = `${mode}_${tp}_${sl}`
         let ft = kpFt.get(k)
         if (!ft) {
-            ft = genKLinesTpSl(arrOhlc, { tp, sl, mode })
+            //不設者以最大之有限數代之(genKLinesTpSl 只收正之有限數): 做多之止盈線為 Infinity、止損線為負, 做空相反 ⇒ 任一有限之價皆不觸及;
+            //  只有進場棒之收盤小於約 1e-300 者該線成為有限之價而可能被觸及: 取用處以「不設之側視為未觸及」處理(其後同一單之另一側若亦會觸及則看不到, 該單仍記未結; 不是實際會有之價格)
+            ft = genKLinesTpSl(arrOhlc, { tp: Math.min(tp, Number.MAX_VALUE), sl: Math.min(sl, Number.MAX_VALUE), mode })
             kpFt.set(k, ft)
         }
         return ft
@@ -377,13 +455,15 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     let keyTh = grow(Float64Array, 1 << 19)
     let keyOr = grow(Uint8Array, 1 << 19)
     let rule = { nConds: 0, nGt: 0, nLt: 0, nOr: 0, nSymOther: 0 } //nSymOther: 比較符號非 '>' / '<' 者(觸發時一律當 '<', 與既有語義相同; 應為 0)
+    let feeKey = [] //有效費率不等於預設之各策略「策略序號:費率」(入帳本鍵)
+    let lineKey = [] //止盈或止損以數字字串給或不設之各策略「策略序號:止盈:止損」(入帳本鍵)
     let nUnsettled = 0
     let chk = { n: 0, same: 0, diffs: [], skipped: 0, skippedFirst: null } //skippedFirst: 第一個被略過者之檔名與其起點欄(只供記錄, 不入 meta);與策略檔所存求解窗成交數之一致性(求解窗終點於帳本範圍內者); skipped: 求解窗起點不在本帳本之棒上而未納入核對之隻數(規則 R-EV-45)
     for (let si = 0; si < ns; si++) {
         let s = JSON.parse(fs.readFileSync(path.join(fdSt, files[si]), 'utf8'))
         let md = s.mode
         if (md !== 'long' && md !== 'short') {
-            throw new Error(`${files[si]}: mode ${md}`)
+            throw new Error(`invalid mode of strategy ${files[si]}: must be long or short`)
         }
         let st = s.settings || {}
         //每根秒數之宣告(規則 R-EV-44): 有帶者須等於 barHours × 3600(數字或數字字串); 未帶者不檢
@@ -391,24 +471,30 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
         if (isec !== undefined && isec !== null && !(isenum(isec) && Number(isec) === barSec)) {
             throw new Error(`invalid settings.intervalSec of strategy ${files[si]}: must equal barHours * 3600`)
         }
-        let rtp = st.rTakeProfit
-        let rsl = st.rStopLoss
-        let fee = typeof st.rFee === 'number' ? st.rFee : 0.0005
-        let conds = s.conds || []
-        if (conds.length === 0) {
-            throw new Error(`${files[si]}: 無 conds`)
+        let rtp = setNumOf(st.rTakeProfit, LINE_NONE, `settings.rTakeProfit of strategy ${files[si]}`, 'a positive number', { gt: 0 })
+        let rsl = setNumOf(st.rStopLoss, LINE_NONE, `settings.rStopLoss of strategy ${files[si]}`, 'a positive number', { gt: 0 })
+        let fee = setNumOf(st.rFee, FEE_DEF, `settings.rFee of strategy ${files[si]}`, 'a non-negative number', { min: 0 })
+        if (fee !== FEE_DEF) {
+            feeKey.push(`${si}:${fee}`)
         }
-        let cs = conds.map((c) => {
+        if (typeof st.rTakeProfit !== 'number' || typeof st.rStopLoss !== 'number') {
+            lineKey.push(`${si}:${rtp}:${rsl}`)
+        }
+        let conds = s.conds
+        if (!Array.isArray(conds) || conds.length === 0) {
+            throw new Error(`invalid conds of strategy ${files[si]}: must be a non-empty array`)
+        }
+        let cs = conds.map((c, i) => {
             let ki = keyIdxOf.get(c.key)
             if (ki === undefined) {
-                throw new Error(`${files[si]}: 因子 ${c.key} 不在 param`)
+                throw new Error(`invalid conds[${i}].key of strategy ${files[si]}: must be a factor in the param folder`)
             }
             let sym = c.sym === undefined ? '>' : c.sym
             let opr = c.opr === 'or' ? 'or' : 'and'
             if (sym !== '>' && sym !== '<') {
                 rule.nSymOther++
             }
-            return { ki, arr: aligned[ki], gt: sym === '>', th: c.th === undefined ? 0 : c.th, isOr: opr === 'or' }
+            return { ki, arr: aligned[ki], mis: missAt[ki], gt: sym === '>', th: setNumOf(c.th, 0, `conds[${i}].th of strategy ${files[si]}`, 'a finite number'), isOr: opr === 'or' }
         })
         let ft = ftOf(md, rtp, rsl)
         let win = ft.win
@@ -421,7 +507,8 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
             let okOr = false
             for (let c of cs) {
                 let y = c.arr[i]
-                if (Number.isNaN(y)) {
+                //無此時間點者整棒略過; 值為缺值者只有本條件不成立(NaN 之大小比較皆為假; 規則 R-EV-63)
+                if (Number.isNaN(y) && (c.mis === null || c.mis[i] === 0)) {
                     bSkip = true
                     break
                 }
@@ -438,7 +525,11 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
                 continue
             }
             let c0 = C[i]
-            let w = win[i]
+            if (Number.isNaN(c0)) {
+                continue //收盤為缺值之棒沒有進場價, 不進場(規則 R-EV-63)
+            }
+            //不設之側不得採為觸及(見 ftOf 之說明; 採用者之出場價為 Infinity)
+            let w = (win[i] === 1 && rtp === LINE_NONE) || (win[i] === 0 && rsl === LINE_NONE) ? -1 : win[i]
             ent.push(i)
             if (w >= 0) {
                 let priceEnd
@@ -589,6 +680,7 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     writeBin(path.join(outDir, 'keyOr.u8'), keyOr.done())
     //因子序列欄(規則 R-EV-29; 供挑選函數以 ctx.factor 取決策棒以前之值): 列 = 因子(序同 keyNames)、行 = K 棒, fac[ki * nBars + i]; 缺值 NaN
     //  即觸發進場所用之同一份序列(已於 endTime 截斷), 原值不降精度 ⇒ 以三個條件欄與本欄重算之進場 = 帳本之進場
+    //  例外(規則 R-EV-63): 本欄不分「無此時間點」與「值為缺值」(皆為 NaN)⇒ 含 or 條件之策略於因子值為缺值之棒, 與收盤為缺值之棒, 不能只由本欄重算
     let fac = new Float64Array(keyNames.length * n)
     for (let i = 0; i < keyNames.length; i++) {
         fac.set(aligned[i], i * n)
@@ -616,7 +708,7 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     if (rule.nSymOther > 0) {
         log(`注意: 比較符號非 '>' / '<' 之條件 ${rule.nSymOther} 個(觸發與 keySym 皆當 '<')`)
     }
-    //標的之 K 線欄(開高低收量; 供挑選函數以 ctx.market 取決策棒以前之市況)
+    //標的之 K 線欄(開高低收量; 供挑選函數以 ctx.market 取決策棒以前之市況); 缺值 NaN
     let px = new Float64Array(n * 5)
     for (let i = 0; i < n; i++) {
         let r = arrOhlc[i]
@@ -624,7 +716,7 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
         px[i * 5 + 1] = r.High
         px[i * 5 + 2] = r.Low
         px[i * 5 + 3] = r.Close
-        px[i * 5 + 4] = Number(r.Volumn) || 0
+        px[i * 5 + 4] = r.Volumn
     }
     writeBin(path.join(outDir, 'px.f64'), px)
     fs.writeFileSync(path.join(outDir, 'ids.json'), JSON.stringify(files), 'utf8')
@@ -635,6 +727,21 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     //基礎單位(給 unit 者): 交易規則與緩衝入鍵(規則改變 ⇒ 鍵改變); 未給者不加 ⇒ 鍵與未加入本功能時相同
     if (nu) {
         h.update(`|unit|${unitKeyOf(nu)}`)
+    }
+    //缺值(規則 R-EV-63): 有缺值者其位置入鍵(出場、損益與因子、K 線欄之改變不反映於上列之輸入 ⇒ 只加個數或不加, 則位置不同、或把缺值當成 0 者同鍵而內容不同); 沒有缺值者不加 ⇒ 鍵不變
+    for (let [kind, list] of [['bar', missBar], ['factor', missFac]]) {
+        for (let x of list) {
+            h.update(`|missing|${kind}|${JSON.stringify(x.name)}|`)
+            h.update(x.at)
+        }
+    }
+    //費率(規則 R-EV-63 ⑧): 有效費率不等於預設之各策略之費率入鍵(損益依費率, 而上列之輸入不含損益 ⇒ 只改費率而不入鍵者同鍵而內容不同); 皆用預設者不加 ⇒ 鍵不變
+    if (feeKey.length) {
+        h.update(`|fee|${feeKey.join(',')}`)
+    }
+    //止盈與止損(規則 R-EV-63 ⑧): 以數字字串給或不設者之兩值入鍵; 皆以數字給者不加 ⇒ 鍵不變
+    if (lineKey.length) {
+        h.update(`|line|${lineKey.join(',')}`)
     }
     let key = h.digest('hex').slice(0, 16)
     let meta = {
@@ -657,12 +764,12 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
         keyNames,
         seriesNames,
         //基礎單位(給 unit 者才有此二欄): unit = 交易規則、緩衝與研究用本金(其他標的之帳本自帶其交易規則; 評估器依此欄與 unit.f64);
-        //  unitStat = 每根棒之名義之範圍、單一策略之全期最大同時持倉名義之最大者與其策略、其超過研究用本金之隻數(nStrategyOverUIni; 恰等於者不算)與峰值最高之至多 10 隻之檔名(strategyOverFiles)
+        //  unitStat = 每根棒之名義之範圍(不計收盤缺值之棒)、單一策略之全期最大同時持倉名義之最大者與其策略、其超過研究用本金之隻數(nStrategyOverUIni; 恰等於者不算)與峰值最高之至多 10 隻之檔名(strategyOverFiles)
         //    只記錄於摘要(不另存逐策略之欄); 以帳本全期算得 ⇒ 不交給挑選函數與擴充診斷(loadLedger 之 L.meta 雖帶之, 評估器之 ctx.meta / api.meta 不含)
         ...(nu
             ? {
                 unit: { rule: { ...nu.rule }, buffer: nu.buffer, uIni: nu.uIni },
-                unitStat: { notionalMin: uN.reduce((a, v) => Math.min(a, v), Infinity), notionalMax: uN.reduce((a, v) => Math.max(a, v), -Infinity), strategyPeakNotional: uPeak, strategyPeakFile: uPeakFile, nStrategyOverUIni: uOver, strategyOverFiles: uOverTop.map(([, si]) => files[si]) },
+                unitStat: { notionalMin: uMin, notionalMax: uMax, strategyPeakNotional: uPeak, strategyPeakFile: uPeakFile, nStrategyOverUIni: uOver, strategyOverFiles: uOverTop.map(([, si]) => files[si]) },
             }
             : {}),
         buildSec: Number(((Date.now() - t0) / 1000).toFixed(1)),
@@ -678,5 +785,5 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
 }
 
 
-export { buildLedger, alignSeries, LEDGER_VERSION }
+export { buildLedger, alignSeries, numBarOf, LEDGER_VERSION }
 export default buildLedger

@@ -56,7 +56,7 @@ describe('共同儲存區:各列之擴充診斷之看板值(規則 R-REC-31)', f
         assert.deepEqual(Object.keys(r), Object.keys(EXPECT), '依名稱排序、非物件之診斷(陣列、null、數字)略過')
         assert.deepStrictEqual(r, EXPECT)
         assert.equal(r.iota.board, 'b'.repeat(80), '不截斷(看板之表格另行截 32 字)')
-        assert.equal(r.beta.board, 'a|b\nc', '原值(看板之表格另行清理直線與換行)')
+        assert.equal(r.beta.board, 'a|b\nc', '原值(看板之表格另行處理豎線與換行)')
         assert.deepEqual(PS.extRowOf({}), {})
         assert.deepEqual(PS.extRowOf(null), {})
         assert.deepEqual(PS.extRowOf(undefined), {})
@@ -81,7 +81,11 @@ describe('共同儲存區:各列之擴充診斷之看板值(規則 R-REC-31)', f
         assert.deepEqual(names('notContent'), s.notContent.map((x) => x.name).sort())
         assert.deepEqual(names('subset'), s.subsets.map((x) => x.name).sort())
         assert(s.cells.length >= 5 && s.flags.length >= 2 && s.notContent.length >= 1 && s.subsets.length >= 1, '鑑別前提: 四種集合皆非空')
-        let clean = (v, n) => String(v).replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n)
+        //參考值(另寫): 併為一行、逾上限者截短並補 ..., 豎線原樣
+        let clean = (v, n) => {
+            let one = String(v).split(/\s+/).filter(Boolean).join(' ')
+            return one.length > n ? `${one.slice(0, n)}...` : one
+        }
         for (let c of s.cells) {
             assert.equal(clean(r[c.name].board, 32), c.value, c.name)
         }
@@ -150,7 +154,7 @@ describe('共同儲存區:各列之擴充診斷之看板值(規則 R-REC-31)', f
             assert(readme.includes(`| \`${defKey}\` |`))
             //總表(INDEX.md)之欄不變
             let md = fs.readFileSync(path.join(dir, 'INDEX.md'), 'utf8')
-            assert(!md.includes('ext.') && md.split('\n').find((l) => l.startsWith('| 節點')) === '| 節點 | 輪 | 類型 | 臂(←起點) | 審計 | 回測期 S / 階梯 | 七相位 平均 / 最差 / 為正 | 挑選內容 內建 / 近 90 日(p) | 月均單 / 做多比例 | 保留期 績效 / 內容 | 機制(成品自述或結論摘要) |')
+            assert(!md.includes('ext.') && md.split('\n').find((l) => l.startsWith('| 節點')) === '| 節點 | 輪 | 類型 | 臂(←起點) | 審計 | 回測期 S / 階梯 | 七相位 平均 / 最差 / 為正 | 挑選內容 內建 / 近 90 日(p;時間誤差之 p) | 月均單 / 做多比例 | 保留期 績效 / 內容 | 機制(成品自述或結論摘要) |')
         }
         finally {
             t.cleanup()

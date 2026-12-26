@@ -115,9 +115,9 @@ try {
     })
 }
 catch (err) {
-    //每根之時長、策略檔之每根秒數之宣告、外部序列對不到棒之比例(規則 R-EV-44)、帳本之起點(規則 R-EV-45): 不寫出, 離開碼 2(設定之鍵名改為 source.*)
+    //每根之時長、策略檔之每根秒數之宣告、外部序列對不到棒之比例(規則 R-EV-44)、帳本之起點(規則 R-EV-45)、策略檔之方向、條件、因子、止盈、止損、費率與門檻(規則 R-EV-63): 不寫出, 離開碼 2(設定之鍵名改為 source.*)
     let m = String(err && err.message)
-    if (/^invalid (barHours|seriesOffGridMax|startTime|series |settings\.intervalSec)/.test(m)) {
+    if (/^invalid (barHours|seriesOffGridMax|startTime|series |settings\.(intervalSec|rTakeProfit|rStopLoss|rFee) |mode of |conds( of |\[))/.test(m)) {
         console.log(`ERROR ${m.replace(/^invalid (barHours|seriesOffGridMax|startTime)/, 'invalid source.$1')}`)
         process.exit(2)
     }

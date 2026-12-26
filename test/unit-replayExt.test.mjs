@@ -82,7 +82,7 @@ describe('迴圈之重放一併載入擴充診斷(規則 R-REC-42)', function ()
             assert.strictEqual(replayExtOf({ ext: {} }), null)
             assert.strictEqual(replayExtOf(null), null)
             assert.strictEqual(replayExtOf({ ext: { dN: { text: 'x' }, dE: { error: 'e', board: '1' } } }), null)
-            assert.deepEqual(replayExtOf({ ext: { dA: { board: 'a | b\nc', text: 't', groups: [1, 2] }, dN: { text: 'x' }, neutralExec: { board: '38.2 / Δ 17.4', delta: 17.43, sNeutral: 38.24 } } }), { dA: { board: 'a b c' }, neutralExec: { board: '38.2 / Δ 17.4', delta: 17.43 } })
+            assert.deepEqual(replayExtOf({ ext: { dA: { board: 'a | b\nc', text: 't', groups: [1, 2] }, dN: { text: 'x' }, neutralExec: { board: '38.2 / Δ 17.4', delta: 17.43, sNeutral: 38.24 } } }), { dA: { board: 'a | b c' }, neutralExec: { board: '38.2 / Δ 17.4', delta: 17.43 } })
             //neutralExec 無看板值而有 delta ⇒ 只存 delta; delta 非有限 ⇒ 不存
             assert.deepEqual(replayExtOf({ ext: { neutralExec: { delta: 0 } } }), { neutralExec: { delta: 0 } })
             assert.strictEqual(replayExtOf({ ext: { neutralExec: { delta: '1' } } }), null)
@@ -101,6 +101,35 @@ describe('迴圈之重放一併載入擴充診斷(規則 R-REC-42)', function ()
             assert.strictEqual(boardMeanOf(['1.5']), null, '少於 2 抽')
             assert.strictEqual(boardMeanOf(['甲', '甲']), null, '無數字')
             assert.strictEqual(boardMeanOf(null), null)
+        })
+        it('③ extBoardMeansOf:重放之看板值由較早之版本存下(豎線換成空白、只取前 32 字)⇒ 均值照列;現行之紀錄照原寫法', () => {
+            //oldOf, 較早之版本存重放之看板值時之清理
+            let oldOf = (v) => String(v).replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 32)
+            let nowOf = (v) => replayExtOf({ ext: { d: { board: v } } }).d.board
+            let L36 = (a, b) => `超額 ${a} / 前段 ${b} / 後段 2.5 / 逐季之明細見文件`
+            let P36 = (a, b) => `超額 ${a} | 前段 ${b} | 後段 2.5 | 逐季之明細另見該文件`
+            for (let [name, of, want] of [
+                ['含豎線', (a, b) => `${a} | ${b}`, ['1.40 3.40', '1.40 | 3.40']],
+                ['豎線在兩端、連續空白與換行', (a, b) => `| ${a}  |\n${b} |`, ['1.40 3.40', '| 1.40 | 3.40 |']],
+                ['逾 32 字', L36, [L36('1.40', '3.40').slice(0, 32).trim(), `${L36('1.40', '3.40').slice(0, 32)}...`]],
+                ['含豎線且逾 32 字', P36, [oldOf(P36('1.40', '3.40')).trim(), `${P36('1.40', '3.40').slice(0, 32)}...`]],
+                ['皆無', (a, b) => `${a} / ${b}`, ['1.40 / 3.40', '1.40 / 3.40']],
+            ]) {
+                let m = { ext: { d: { board: of('1.20', '3.20') } } }
+                let reps = [of('1.40', '3.40'), of('1.60', '3.60')]
+                for (let [k, conv] of [oldOf, nowOf].entries()) {
+                    assert.deepEqual(extBoardMeansOf(m, reps.map((v) => ({ ext: { d: { board: conv(v) } } }))), [{ name: 'd', label: 'd', value: want[k], n: 3 }], `${name} ${k ? '現行' : '較早'}之紀錄`)
+                }
+            }
+            assert(oldOf(P36('1.20', '3.20')).length === 32 && P36('1.20', '3.20').slice(0, 32).replace(/[|\s]+/g, ' ').length < 32, '前提: 先截短再去豎線者字數較少')
+            //兩種紀錄併存: 截短所補之 ... 不算文字之差異
+            let T33 = (a, b) => `超額 ${a} / 前段 ${b} / 後段共七季之值 | | |`
+            assert.deepEqual([T33('1.20', '3.20').length, nowOf(T33('1.60', '3.60')).endsWith('...')], [33, true], '前提')
+            let mix = [oldOf(T33('1.40', '3.40')), nowOf(T33('1.60', '3.60'))].map((v) => ({ ext: { d: { board: v } } }))
+            assert.deepEqual(extBoardMeansOf({ ext: { d: { board: T33('1.20', '3.20') } } }, mix), [{ name: 'd', label: 'd', value: '超額 1.40 / 前段 3.40 / 後段共七季之值', n: 3 }])
+            //文字真的不同者仍不列(去掉豎線與空白之差異後之樣板不同; 原文即以 ... 結尾而未逾 32 字者不去)
+            assert.deepEqual(extBoardMeansOf({ ext: { d: { board: '1.2 | 多 3.4' } } }, [{ ext: { d: { board: '1.4 空 3.4' } } }]), [])
+            assert.deepEqual(extBoardMeansOf({ ext: { d: { board: '1.2...' } } }, [{ ext: { d: { board: '1.4' } } }]), [])
         })
         it('③ extBoardMeansOf:只列正本有看板值、至少一次重放帶其值且可取均者;重放皆未帶 ext ⇒ [](與改前相同)', () => {
             let m = { ext: { dA: { board: '10.0 / 1' }, dB: { board: '5.0' }, dC: { board: 'x' }, dD: { board: '7.0' } } }

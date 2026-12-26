@@ -266,7 +266,10 @@ describe('texts:任務類型與共用工具區', function () {
         assert(!texts.dreamBrief(ctx(null)).includes('`market` / `factor` / `series`'))
         assert(!texts.dreamBrief(ctx(null)).includes('`stat`'), '未啟用共用工具區者不出現')
         //規則 R-EV-38: replaceNull 可只換一部分之席(onlyGroups / onlyDecisions)亦列於同一節(細節見合約 §7); 未啟用共用工具區者不出現
-        assert(s.includes('`replaceNull` 配對隨機替換(可只換所列子帳之席 `onlyGroups`、或只換遮罩內之決策之席 `onlyDecisions`)'), 'replaceNull 只換一部分之席之說明')
+        assert(s.includes('`replaceNull` 配對隨機替換(可只換所列子帳之席 `onlyGroups`、或只換遮罩內之決策之席 `onlyDecisions`;給 `time` 另回時間誤差)'), 'replaceNull 只換一部分之席、時間誤差之說明')
+        //規則 R-EV-64: simulate 之 byDay 與 timeStat 亦列於同一節; 未啟用共用工具區者不出現
+        assert(s.includes('給 `opts.byDay` 另回兩側之逐日單數與損益') && s.includes('`timeStat` 由兩組逐日單數與損益算含「換一段時間」之起伏之 p'), 'byDay 與 timeStat 之說明')
+        assert(!texts.dreamBrief(ctx(null)).includes('`timeStat`') && !texts.dreamBrief(ctx(null)).includes('`opts.byDay`'))
         assert(!texts.dreamBrief(ctx(null)).includes('`onlyGroups`'))
         //規則 R-EV-46: fillRandom(依各決策之兩側席數以活躍度匹配隨機填席)亦列於同一節(細節見合約 §7); 未啟用共用工具區者不出現
         assert(s.includes('`fillRandom` 依各決策之兩側席數以活躍度匹配隨機填席(回可直接交給 `simulate` 之選集'), 'fillRandom 之說明')
@@ -419,6 +422,11 @@ describe('texts:任務類型與共用工具區', function () {
                 ['- **評估器預設評估回測期**(`ctx` 之行為見合約 §2)。', '- **評估器預設評估回測期**(每個決策只看得到決策棒以前之資訊;挑選函數自帳本起點連續執行,只有落在回測期之決策計入績效)。', 1],
                 ['只靠某一個參數值或某一個相位者不要交)。每次都記入 `results.experiments`', '只靠某一個參數值或某一個相位者不要交)。試得越多,其中最佳者越可能只是運氣:每次都記入 `results.experiments`', null],
                 ['(`meta.arms` 照列指派之全部臂,不必刪)—— 各臂之成績只計作用中之臂。', '(`meta.arms` 照列指派之全部臂,不必刪)—— 看板之各臂成績、以及其後以本節點為起點之臂組合,只計作用中之臂。', 1],
+                //規則 R-REC-56(晚於 1.0.111): §1 之臂之說明改為該項之內之引用(原與標題同列)
+                ['活躍度:\n  > 近期有進場者\n', '活躍度:近期有進場者\n', 1],
+                ['同時持倉上限:\n  > accept 以 book.open 限制\n', '同時持倉上限:accept 以 book.open 限制\n', null],
+                //規則 R-EV-64(晚於 1.0.111): 判挑選內容之一項加「另看組成對照之時間誤差」(為守 15,000 位元組, 同一項之同劑量虛無之句與括號一併縮短)
+                ['- **與隨機挑比**:「同劑量虛無」(同決策時點、同選集大小、同執行規則之隨機挑)之超額與 p 供初判。**有無挑選內容,看「同側同活躍度虛無」(組成對照)與「幾何對照」之超額與 p,及前者之時間誤差之 p(大者未排除期間運氣)**(定義見合約 §5,含損益歸因與三等分;完整評估一律算出,不必另跑替換版)', '- **與隨機挑比**:評估輸出之「同劑量虛無」(同決策時點、同選集大小、同執行規則之隨機挑)之超額與 p 說明挑法有沒有內容。**有沒有挑選內容,以「同側同活躍度虛無」(組成對照)與「幾何對照」之超額與 p 為準**(定義見合約 §5,含損益歸因與三等分;完整評估一律算出,不必自己另跑替換版)', 1],
             ]
             let revert = (s) => {
                 let t = s

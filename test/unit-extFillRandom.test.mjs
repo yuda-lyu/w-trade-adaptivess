@@ -914,8 +914,8 @@ describe('擴充診斷之 api.fillRandom:給定各決策之兩側席數之活躍
             assert.strictEqual(m.ext[k].error, undefined, `${k}: ${m.ext[k].error}`)
         }
         assert.deepEqual([m.ext.mut.frozen, m.ext.mut.errs], [true, 3], '凍結: 掛屬性與改 call 皆被拒(TypeError)')
-        //(R-EV-59 起另有 stat, 附於 fillRandom 之後; 見 unit-extStat)
-        assert.deepEqual(m.ext.mut.keys, ['simulate', 'summarize', 'replaceNull', 'sideGroups', 'geoGroups', 'market', 'factor', 'series', 'rand', 'fillRandom', 'stat'])
+        //(R-EV-59 起另有 stat、R-EV-64 起另有 timeStat, 依序附於 fillRandom 之後; 見 unit-extStat、unit-evalTime)
+        assert.deepEqual(m.ext.mut.keys, ['simulate', 'summarize', 'replaceNull', 'sideGroups', 'geoGroups', 'market', 'factor', 'series', 'rand', 'fillRandom', 'stat', 'timeStat'])
         let { ms: _a, ...before } = m.ext.before
         let { ms: _b, ...after } = m.ext.after
         assert.deepEqual(after, before, '前一診斷之改動不影響後一診斷')

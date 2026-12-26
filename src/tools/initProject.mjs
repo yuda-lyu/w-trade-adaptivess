@@ -104,7 +104,7 @@ let CONTRACT_FACTS = [
     ['1/3/7/14/30 日新鮮度、同劑量虛無 64 抽', 1, (v) => `${v.hz.join('/')} 日新鮮度、同劑量虛無 ${v.draws} 抽`],
     ['選集於其後 1 / 3 / 7 / 14 / 30 日內之等效年化', 1, (v) => `選集於其後 ${v.hz.join(' / ')} 日內之等效年化`],
     ['重複 64 次', 1, (v) => `重複 ${v.draws} 次`],
-    ['1 = `S ≥ 15` 且各虛無(同劑量;有算時另含同訊號量、同活躍度、同側同活躍度)之 `p ≤ 0.05`;2 = 各地平線之新鮮度皆 ≥ 10 且最差相位 ≥ 5;3 = 月均單 ≤ 300 且最大同時持倉 ≤ 30。', 1, (v) => `1 = \`S ≥ ${v.sc.S}\` 且各虛無(同劑量;有算時另含同訊號量、同活躍度、同側同活躍度)之 \`p ≤ 0.05\`;2 = 各地平線之新鮮度皆 ≥ ${v.sc.freshMin} 且最差相位 ≥ ${v.sc.worstPhaseMin};3 = 月均單 ≤ ${v.sc.monthlyOrders} 且最大同時持倉 ≤ ${v.sc.peakHold}。`],
+    ['1 = `S ≥ 15` 且各虛無(同劑量;有算時另含同訊號量、同活躍度、同側同活躍度)之 `p ≤ 0.05`;2 = 各地平線之新鮮度皆 ≥ 10 且最差相位 ≥ 5;3 = 月均單 ≤ 300 且最大同時持倉 ≤ 30。', 1, (v) => `1 = \`S ≥ ${v.sc.S}\` 且各虛無(同劑量;有算時另含同訊號量、同活躍度、同側同活躍度)之 \`p ≤ 0.05\`${v.sc.timeP === undefined ? '' : `,且組成對照之時間誤差之 \`pTime\` ≤ ${v.sc.timeP}`};2 = 各地平線之新鮮度皆 ≥ ${v.sc.freshMin} 且最差相位 ≥ ${v.sc.worstPhaseMin};3 = 月均單 ≤ ${v.sc.monthlyOrders} 且最大同時持倉 ≤ ${v.sc.peakHold}。`],
     //虛無之 p 之門檻(上一列改寫後之 5 處; 同一值)
     ['p ≤ 0.05', 5, (v) => `p ≤ ${v.sc.nullP}`],
     ['分為 10 層', 1, (v) => `分為 ${v.bins} 層`],
@@ -155,6 +155,7 @@ let factsOf = (st) => {
         sc: {
             S: sc.ladder1.S,
             nullP: sc.ladder1.nullP,
+            timeP: sc.ladder1.timeP,
             freshMin: sc.ladder2.freshMin,
             worstPhaseMin: sc.ladder2.worstPhaseMin,
             monthlyOrders: sc.ladder3.monthlyOrders,
@@ -299,16 +300,17 @@ let initProject = (opt = {}) => {
         put(`tools/${t}.mjs`, shimOf(`${PKG}/src/tools/${t}.mjs`, 1), { needMark: !force })
     }
     let copy = (from, to, opt) => put(to, fs.readFileSync(path.join(FD_PKG, from), 'utf8'), opt)
-    //合約: 專案維護; 不存在才寫, 與參考版不同者另寫參考版供比對
+    //合約: 專案維護; 不存在才寫, 與參考版不同者另寫參考版供比對(先統一換行再比: 只有換行格式不同者, 如版控檢出為 CRLF, 視為相同)
     let differs = []
     {
         let ref = refContract
+        let lf = (s) => s.replace(/\r\n/g, '\n')
         let fpC = path.join(fdRoot, 'docs', 'pick-contract.md')
         let fpSide = path.join(fdRoot, 'docs', 'pick-contract.pkg.md')
         if (!fs.existsSync(fpC)) {
             put('docs/pick-contract.md', ref)
         }
-        else if (fs.readFileSync(fpC, 'utf8') === ref) {
+        else if (lf(fs.readFileSync(fpC, 'utf8')) === lf(ref)) {
             kept.push('docs/pick-contract.md')
             if (fs.existsSync(fpSide) && !dry) {
                 fs.rmSync(fpSide, { force: true })

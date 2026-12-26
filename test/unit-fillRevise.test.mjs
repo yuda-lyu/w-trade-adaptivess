@@ -175,7 +175,7 @@ describe('附算與補算之強健性(位置、攔截、待重試、心跳、狀
         let r1 = await P.fill({ runEval, storeAfter: false })
         assert.deepEqual(r1.blocked.map((x) => [x.id, x.kind]).sort(), [[ids[0], 'config'], [ids[2], 'reverify']].sort())
         assert.deepEqual(r1.retry, [ids[1]])
-        assert(r1.lines.some((l) => l.startsWith('附算之失敗而不重試:') && l.includes(`${ids[0].slice(0, 8)}(參數或設定不合)`) && l.includes(`${ids[2].slice(0, 8)}(須重驗:選集指紋與正本不同)`)), JSON.stringify(r1.lines))
+        assert(r1.lines.some((l) => l.startsWith('附算之失敗而不重試:') && l.includes(`${ids[0].slice(0, 8)}(參數或設定不合)`) && l.includes(`${ids[2].slice(0, 8)}(須重驗:選集指紋或組成對照之值與正本不同)`)), JSON.stringify(r1.lines))
         assert.deepEqual(r1.capped, [])
         //連續失敗: 次數累計, 達上限(3)者列出
         let r2 = await P.fill({ targets: [ids[1]], runEval, storeAfter: false })

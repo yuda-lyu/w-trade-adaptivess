@@ -21,7 +21,7 @@ let ENTRIES = [
     ['src/cli/toolbox.mjs', [], {}],
     ...['archiveDocs', 'armDecide', 'armInactive', 'briefPreview', 'dreamProfile', 'exposure', 'fakeRound', 'formSet', 'improveTrend', 'libCheck', 'nodeAudit', 'pickStore', 'quota', 'rankCompare', 'roundDigest', 'scanCheck', 'searchMap', 'smokeDispatch', 'waitEvent'].map((n) => [`src/tools/${n}.mjs`, [], {}]),
 ]
-let NO_SETTINGS = ['src/cli/launch.mjs', 'src/tools/buildCatalog.mjs', 'src/tools/initProject.mjs', 'src/tools/replayCheck.mjs']
+let NO_SETTINGS = ['src/cli/launch.mjs', 'src/tools/buildCatalog.mjs', 'src/tools/initProject.mjs', 'src/tools/replayCheck.mjs', 'src/tools/timeFamily.mjs']
 
 //codeLinesOf, 去掉註解列(整行為 // 、* 、/* 起首者)之程式行
 let codeLinesOf = (text) => text.split(/\r?\n/).filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))

@@ -76,11 +76,11 @@ describe('一般物件之判定與呈現', function () {
         assert.notDeepEqual(checkNodeAgentPart({ plan: {} }), ['節點文件不是 JSON 物件'], '對照')
     })
 
-    it('節點文件之表格:值含換行者併為一列;數字與無換行者原樣(連續空白不壓縮);豎線換為斜線', () => {
+    it('節點文件之表格:值含換行者併為一列;數字與無換行者原樣(連續空白不壓縮);豎線原樣(跳脫為 \\|;原:換為斜線)', () => {
         let claimed = { a: 'x\ny', b: 'x\r\ny | z', c: 'x  y', d: 1.23456, e: '' }
         let md = renderNodeMd({ nodeId: 'n1', round: 1, spec: { arms: ['A01_nt'], base: null }, results: { claimed }, harness: { summary: [{ key: 'a', label: '甲\n乙', value: 'p\nq' }] } })
         let rows = md.split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| 項 '))
-        for (let l of ['| 甲 乙 | x y | p q |', '| b | x y / z | — |', '| c | x  y | — |', '| d | 1.2346 | — |', '| e | — | — |']) {
+        for (let l of ['| 甲 乙 | x y | p q |', '| b | x y \\| z | — |', '| c | x  y | — |', '| d | 1.2346 | — |', '| e | — | — |']) {
             assert(rows.includes(l), `${l}\n${rows.join('\n')}`)
         }
     })

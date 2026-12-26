@@ -203,6 +203,19 @@ describe('套件:專案根之錨點與專案接入', function () {
         fs.writeFileSync(path.join(root, 'docs', 'pick-contract.md'), refC)
         assert.deepEqual(initProject({ root }).differs, [])
         assert(!fs.existsSync(path.join(root, 'docs', 'pick-contract.pkg.md')))
+        //只有換行格式不同(版控之檢出、編輯器之轉存)者視為相同: 不列為不同、不另寫參考版(既有之副本照樣移除)、專案之檔不改寫; 換行格式不同而內容亦不同者照列
+        for (let nl of ['\r\n', '\n']) {
+            let mine = refC.replace(/\r\n/g, '\n').replace(/\n/g, nl)
+            fs.writeFileSync(path.join(root, 'docs', 'pick-contract.md'), mine)
+            fs.writeFileSync(path.join(root, 'docs', 'pick-contract.pkg.md'), '前次之參考版')
+            let r = initProject({ root })
+            assert.deepEqual([r.differs, r.written, r.kept.includes('docs/pick-contract.md')], [[], [], true], JSON.stringify(nl))
+            assert.deepEqual([fs.readFileSync(path.join(root, 'docs', 'pick-contract.md'), 'utf8') === mine, fs.existsSync(path.join(root, 'docs', 'pick-contract.pkg.md'))], [true, false])
+        }
+        fs.writeFileSync(path.join(root, 'docs', 'pick-contract.md'), `${refC.replace(/\n/g, '\r\n')}多一字`)
+        assert.deepEqual(initProject({ root }).differs, ['docs/pick-contract.md'])
+        fs.writeFileSync(path.join(root, 'docs', 'pick-contract.md'), refC)
+        assert.deepEqual(initProject({ root }).differs, [])
         //force: 覆寫非本工具所產生之進入檔
         let r3 = initProject({ root, force: true })
         assert.deepEqual(r3.written.sort(), ['g_eval.mjs', 'tools/waitEvent.mjs'])
@@ -278,15 +291,19 @@ describe('套件:發布內容不含宿主之痕跡', function () {
     let homesOf = (h) => [...new Set([h, h.replace(/\\/g, '/')])].filter((x) => x.length >= 4).map((x) => esc(x.toLowerCase()))
     let privIp = (a, b) => a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)
     //tracesOf, 找出一段文字內之宿主痕跡(hs = 家目錄之正規式字串陣列, 預設為本機; js = 是否為 JS / JSON 之原始碼):
-    //  磁碟機絕對路徑(前一字元不得為字母數字、斜線或點 —— 排除正規式內之 \/C: 之類)、file URL 之本機路徑、POSIX 形式之家目錄路徑、
+    //  磁碟機絕對路徑(前一字元不得為字母數字、斜線或點 —— 排除正規式內之 \/C: 之類; JS 另排除「單字母之識別字、冒號、正規式字面值」, 見 RE_LITERAL_USE)、file URL 之本機路徑、POSIX 形式之家目錄路徑、
     //  UNC 分享(JS / JSON 之字串內須跳脫, 故只認四個反斜線之寫法 —— 兩個反斜線在其中是正規式之 \b、\s 等; 其他文字檔認原文之兩個反斜線)、
     //  內網主機名(.internal、.intranet、.corp、.lan、.ts.net、.home.arpa)、本機家目錄、私有網段(RFC 1918、CGNAT 100.64/10、鏈結本地)之 IPv4 位址(有無埠皆算; 前一字元為字母數字或點者如 v10.1.2.3 不算)
+    //RE_LITERAL_USE, 壓縮後之程式把三元式與物件之「單字母之識別字、冒號、正規式字面值」寫成一串(例: 其後呼叫 .test 者), 字樣同磁碟機路徑:
+    //  只排除冒號之前為三元式或物件之標點、且正規式(含旗標)之後即呼叫 test 或 exec 者 —— 引號內之路徑、其後接副檔名或其他字元者皆不在此限; 只於 JS 之原始碼排除, 同一檔內其後之路徑照樣指出
+    let RE_LITERAL_USE = String.raw`(?<=[?:{,])[A-Za-z]:\/(?![*\/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^\/\\[\n])+\/[dgimsuvy]*\.(?:test|exec)\(`
+    let RE_DRIVE = String.raw`(?<![\w\\/.])[A-Za-z]:[\\/]{1,2}[^\s'"\x60<>|*?:()[\]{},;]+`
     let tracesOf = (text, hs = homesOf(home), { js = false } = {}) => {
         //示意路徑以佔位字取代(不直接刪除: 刪除後其下之路徑段會緊接引號而被當成 UNC)
         let s = text.replace(DEMO, '<示意路徑>')
         let out = []
         let rules = [
-            ['磁碟機絕對路徑', /(?<![\w\\/.])[A-Za-z]:[\\/]{1,2}[^\s'"`<>|*?:()[\]{},;]+/],
+            ['磁碟機絕對路徑', new RegExp(js ? `(?!${RE_LITERAL_USE})${RE_DRIVE}` : RE_DRIVE)],
             ['file URL 之本機路徑', /file:\/\/(?:localhost)?\/(?:[A-Za-z]:|[A-Za-z0-9._~-]+\/)/i],
             ['家目錄路徑', /(?:^|[\s'"`(=])\/(?:[A-Za-z]\/)?(?:Users|home)\/[^\s\\/'"`)]+/m],
             ['UNC 分享', js ? /(?:^|[\s'"`(=])\\\\\\\\[A-Za-z0-9][\w.-]*\\\\[\w$.-]+/m : /(?:^|[\s'"`(=])\\\\[A-Za-z0-9][\w.-]*\\[\w$.-]+/m],
@@ -365,6 +382,38 @@ describe('套件:發布內容不含宿主之痕跡', function () {
         assert(tracesOf(`let p = ${uncJs}`, undefined, { js: true }).length > 0, `應指出: ${uncJs}`)
         let reJs = `new RegExp(\`${bs}${bs}bimport${bs}${bs}s*${bs}${bs}(\`)`
         assert.deepEqual(tracesOf(reJs, undefined, { js: true }), [], `不應誤判: ${reJs}`)
+        //JS 原始碼之磁碟機路徑: 「單字母之識別字、冒號、正規式字面值」後接呼叫者不誤判(壓縮後之三元式、物件); 其他文字檔無此寫法, 照樣指出
+        let lit = (re) => ['l', ':', re].join('')
+        let reUses = [
+            `null===l?e:${lit('/user/i.test(i)&&n')}`,
+            `a?${lit('/^\\/x[/]y$/.exec(t)')}`,
+            `{${lit('/a b/gu.test(s)')},${lit('/c/.test(s)')}}`,
+        ]
+        for (let x of reUses) {
+            assert.deepEqual(tracesOf(x, undefined, { js: true }), [], `不應誤判: ${x}`)
+        }
+        assert(tracesOf(reUses[0]).length > 0)
+        //真的路徑之各種寫法於 JS 原始碼皆指出(含緊接於上述標點之後者、路徑之末段恰為旗標之字母者、檔名含 .test 者、與上述片段同列者)
+        let P0 = (sep, ...xs) => [['C', ':'].join(''), ...xs].join(sep)
+        let realPaths = [
+            P0('/', 'work', 'a.mjs'),
+            P0(bs, 'work', 'a.mjs'),
+            P0(bs + bs, 'work', 'a.mjs'),
+            P0('/', 'work', ''),
+            P0('/', 'user', 'i'),
+            P0('/', 'user', 'i.test'),
+            P0('/', 'user', 'i.test.mjs'),
+            P0('/', 'secret.txt'),
+        ]
+        for (let p of realPaths) {
+            for (let x of [`let p = '${p}'`, `let p = "${p}"`, `let p = \`${p}\``, `f('${p}','x')`, `//見 ${p}`, `//(${p})`, `a=${p}`, `a?${p}`, `a?b:${p}`, `{${p}}`, `[1,${p}]`, `${reUses[0]};f("${p}")`]) {
+                assert.deepEqual(tracesOf(x, undefined, { js: true }), [`磁碟機絕對路徑 ${p}`], `應指出: ${x}`)
+            }
+        }
+        //檔名恰為上述片段之字樣者, 緊接於引號、空白、等號、括號之後仍指出
+        for (let q of ['\'', '"', '`', ' ', '=', '(']) {
+            assert.deepEqual(tracesOf(`x${q}${P0('/', 'user', 'i.test(1).txt')}`, undefined, { js: true }), [`磁碟機絕對路徑 ${P0('/', 'user', 'i.test')}`], q)
+        }
         //無 v 前綴之四段數字(如 release 後接一個落在私有網段之四段版本號)無從與位址區分 ⇒ 依「衝突收嚴」列出(寧可報出由人核對)
         assert(tracesOf(`release ${ip('10', '1', '2', '3')}`).length > 0)
         //家目錄之分支: 以不被其他規則辨識之假家目錄單獨驗證(給了才指出, 不給即不指出; 尾端之標點不影響; 相似名稱不算)

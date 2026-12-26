@@ -451,6 +451,7 @@ let TOOL_FLAGS = {
     scanCheck: { flags: {}, positional: 1, pos: [{ name: 'node', kind: 'idList' }] },
     searchMap: { flags: { quiet: null }, positional: 0 },
     smokeDispatch: { flags: {}, positional: 1, pos: [{ name: 'target', enum: ['node', 'dream', 'both', 'deny'] }] },
+    timeFamily: { flags: { json: null }, positional: Infinity },
     waitEvent: { flags: { 'timeout-min': '<N>', 'since': '<ISO-time>', 'poll-sec': '<N>' }, positional: 0 },
 }
 

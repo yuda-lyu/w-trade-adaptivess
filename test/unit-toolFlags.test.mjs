@@ -41,10 +41,12 @@ let FLAGS = {
     scanCheck: [],
     searchMap: ['quiet'],
     smokeDispatch: [],
+    //多個成品之校正(規則 R-EV-64)
+    timeFamily: ['json'],
     waitEvent: ['timeout-min', 'since', 'poll-sec'],
 }
 //位置引數之個數上限(獨立預期)
-let POS = { dreamProfile: 1, roundDigest: 1, scanCheck: 1, smokeDispatch: 1, replayCheck: Infinity }
+let POS = { dreamProfile: 1, roundDigest: 1, scanCheck: 1, smokeDispatch: 1, replayCheck: Infinity, timeFamily: Infinity }
 let posOf = (n) => (n in POS ? POS[n] : 0)
 //布林旗標(獨立預期; 其餘為帶值旗標)
 let BOOL = {
@@ -58,6 +60,7 @@ let BOOL = {
     quota: ['all', 'probe'],
     roundDigest: ['out'],
     searchMap: ['quiet'],
+    timeFamily: ['json'],
 }
 //無值由工具自己處理之旗標(沿用既有之固定訊息)
 let OWN = { initProject: ['bar-hours'], libCheck: ['dir-hi', 'dir-lo'] }

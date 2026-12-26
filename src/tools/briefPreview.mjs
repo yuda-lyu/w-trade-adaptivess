@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import mdGetSections from 'wsemi/src/mdGetSections.mjs'
 import { settingsOrExit, cliGuard } from '../cfg.mjs'
 import { makeProjectOrExit } from '../domain/domain.mjs'
 import { makeTexts } from '../domain/texts.mjs'
@@ -30,7 +31,7 @@ for (let f of fr) {
     }
     let task = P.taskFor(spec)
     let s = texts.nodeBrief({ workDir: path.join(st.records.workDir, id), task, round: 0, nodeId: id, attempt: 1 })
-    let parts = s.split(/\n(?=##+ )/).map((p) => `${p.split('\n')[0].replace(/^#+\s*/, '').slice(0, 14)} ${Buffer.byteLength(p, 'utf8')}`)
+    let parts = mdGetSections(s, { level: 3 }).map((x) => `${x.title.slice(0, 14)} ${Buffer.byteLength(x.text, 'utf8')}`)
     let n = Buffer.byteLength(s, 'utf8')
     console.log(`${id.slice(0, 10)} ${spec.arms.join('+')}: ${n} 位元組${n > 15000 ? ' **逾門檻**' : ''} | ${parts.join(';')}`)
     if (outDir) {

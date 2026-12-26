@@ -211,7 +211,29 @@ describe('只做夢輪次與前緣為空(R-RUN-9)', function () {
             //擴建一節之 api 列舉之句併入 stat(規則 R-EV-59; 只在有共用工具區時出現): 雜湊取「把該句換回改前之原文 STAT_OLD」之後之全文 ⇒ 其餘文字仍與釘死之值逐字相同; 新句出現次數 = 有共用工具區者 1、無者 0, 原句不殘留
             let STAT_OLD = '`market` / `factor` / `series` 取某棒以前之行情、因子、外部序列之值'
             let STAT_NEW = '`market` / `factor` / `series` / `stat` 取某棒以前之行情、因子、外部序列、各策略之進出場統計之值'
-            let sha = (s00, nFill) => {
+            //§1 之 13 欄表由 mdTable 產生(規則 R-REC-56): 分隔列之寫法由 |---| 改為 | --- |; 雜湊取「換回改前之寫法」之後之全文 ⇒ 表格之其餘各列與改前逐字相同
+            let SEP_NEW = `\n|${' --- |'.repeat(13)}\n`
+            let SEP_OLD = `\n|${'---|'.repeat(13)}\n`
+            //時間誤差(規則 R-EV-64; 晚於 1.0.111): 表之一欄、審計規程第 7、8 點、進度之量尺、方向之判準、擴建一節之 api 列舉各多一段; 雜湊取「把各段換回改前之原文(字面值)」之後之全文 ⇒ 四個雜湊值不改;
+            //  各段之出現次數另斷言(true = 恰 1; false = 有共用工具區者 1、無者 0)
+            let TIME_REVERT = [
+                ['組成對照之超額 / p / 時間誤差之 p / 可重現;幾何對照之超額 / p', '組成對照之超額 / p / 可重現;幾何對照之超額 / p', true],
+                ['、對隨機挑之超額與 p、組成對照之時間誤差之 p。**靠多次嘗試', '、對隨機挑之超額與 p。**靠多次嘗試', true],
+                [';**p 過而時間誤差之 p 大者(標「時間誤差未過」),於 `evidence` 並列兩個 p 並註明「未排除期間運氣」**;超額只集中於', ';超額只集中於', true],
+                ['(未驗者只是候選;最高者是從多個成品挑出,其 p 偏小,校正作法見合約 §5)', '(未驗者只是候選)', true],
+                ['判準以組成對照之 p 為條件者,併列其時間誤差之 p(`metrics.nullSideAct.time.both.pTime`)。', '', true],
+                ['只換同一進場棒之訊號次序、給 `opts.byDay` 另回兩側之逐日單數與損益、', '只換同一進場棒之訊號次序、', false],
+                [';給 `time` 另回時間誤差)、`timeStat` 由兩組逐日單數與損益算含「換一段時間」之起伏之 p(自組之隨機組用)、', ')、', false],
+            ]
+            let sha = (s0000, nFill) => {
+                let s000 = s0000
+                for (let [nw, old, all] of TIME_REVERT) {
+                    assert.equal(s000.split(nw).length - 1, all ? 1 : nFill, `時間誤差之新句之出現次數:${nw.slice(0, 24)}`)
+                    s000 = s000.split(nw).join(old)
+                }
+                assert(!s000.includes('時間誤差'), '時間誤差之文字只在上列各處')
+                assert.deepEqual([s000.split(SEP_NEW).length - 1, s000.split(SEP_OLD).length - 1], [1, 0], '分隔列恰一列, 改前之寫法不殘留')
+                let s00 = s000.split(SEP_NEW).join(SEP_OLD)
                 assert.equal(s00.split(STAT_NEW).length - 1, nFill, 'stat 併入之句之出現次數')
                 assert.equal(s00.split(STAT_OLD).length - 1, 0, '改前之句不殘留')
                 let s0 = s00.split(STAT_NEW).join(STAT_OLD)

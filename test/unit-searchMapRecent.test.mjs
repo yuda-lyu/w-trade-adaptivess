@@ -5,6 +5,7 @@ import { getSettings } from '../src/cfg.mjs'
 import { makeProject } from '../src/domain/domain.mjs'
 import { specHash } from '../src/engineApi.mjs'
 import { makeTmp } from './tools/synthLedger.mjs'
+import { dropTimeText } from './tools/timeText.mjs'
 
 
 //搜尋地圖之「有內容」與近期活躍度版之組成對照(規則 R-REC-38): 接縫不用替身 —— 真 w-recursi 之樹 + 本套件真實之領域(makeProject 之 writeBoard → writeSearchMap); 節點以 putNode 直接入樹
@@ -87,8 +88,8 @@ describe('搜尋地圖之「有內容」與近期活躍度版之組成對照(規
         return { P, ids, arms, map: rd('SEARCH_MAP.md'), board: rd('ARMS_BOARD.md') }
     }
     let id8 = (x, k) => x.ids[k].slice(0, 8)
-    //lineOf, 譜系之該節點之列; sum6, §2 各層之「其中有內容者」之和; gaugeOf, §1 該輪之量尺與「截至該輪『有內容』之最高 S」
-    let lineOf = (x, k) => x.map.split('\n').find((l) => new RegExp(`^ *- \`${id8(x, k)}\` `).test(l)) || ''
+    //lineOf, 譜系之該節點之列(去掉時間誤差之字樣; 該字樣由 unit-evalTime 驗); sum6, §2 各層之「其中有內容者」之和; gaugeOf, §1 該輪之量尺與「截至該輪『有內容』之最高 S」
+    let lineOf = (x, k) => dropTimeText(x.map.split('\n').find((l) => new RegExp(`^ *- \`${id8(x, k)}\` `).test(l)) || '')
     let sum6 = (x) => {
         let sec = x.map.split('## 2. 各層之覆蓋')[1].split('## 3.')[0]
         return sec.split('\n').filter((l) => /^\| [A-Z] /.test(l)).reduce((s, l) => s + Number(l.split('|')[6].trim()), 0)
@@ -96,7 +97,7 @@ describe('搜尋地圖之「有內容」與近期活躍度版之組成對照(規
     let roundRow = (x, r) => (x.map.split('\n').find((l) => l.startsWith(`| r00${r} |`)) || '').split('|').map((s) => s.trim())
     let nContentOf = (x) => Number((/有內容之節點 (\d+) 個/.exec(x.map) || [])[1])
     let boardCompCell = (x, k) => {
-        let ls = x.board.split('\n')
+        let ls = dropTimeText(x.board).split('\n')
         let head = ls.find((l) => l.startsWith('| 節點 | 臂 |')).split('|').map((s) => s.trim())
         let ci = head.indexOf('組成對照之超額 / p / 可重現')
         let row = ls.find((l) => l.startsWith(`| \`${x.ids[k]}\` |`))
@@ -106,10 +107,10 @@ describe('搜尋地圖之「有內容」與近期活躍度版之組成對照(規
     //改前之原文(1.0.33 之 writeSearchMap 之說明一列; 門檻 0.05)
     let DESC0 = '**「有內容」**= 組成對照(同側同活躍度虛無)之超額 > 0、p ≤ 0.05,且組成可重現之比例 < 80%(扣掉「方向 × 活躍度」後仍贏過隨機);未被否決。擴充診斷自述「組成對照不是挑選內容之量」之成品(例:執行規則非中性且本身帶來大增益者,其組成對照共用該規則)不計入,譜系於其組成對照後註明理由。**「可信」**= 做夢審計為 trusted。'
 
-    it('④ 整棵樹皆無近期版之值(不帶此鍵、error、缺 p、缺 side、非數值、null、非物件):搜尋地圖與看板之全文與不帶此鍵者逐字相同;說明一列與譜系之列為改前原文;有內容之計數同改前之判準', () => {
+    it('④ 整棵樹皆無近期版之值(不帶此鍵、error、缺 p、缺 side、非數值、null、非物件):搜尋地圖與看板之全文與不帶此鍵者逐字相同;說明一列與譜系之列(去掉時間誤差之字樣後)為改前原文;有內容之計數同改前之判準', () => {
         let x0 = mk(() => undefined)
         //④ 說明一列 = 改前原文(字面值)
-        assert(x0.map.split('\n').includes(DESC0), '說明一列與改前逐字相同')
+        assert(dropTimeText(x0.map).split('\n').includes(DESC0), '說明一列(去掉時間誤差之字樣後)與改前逐字相同')
         assert(!x0.map.includes(MARK) && !x0.board.includes(MARK) && !x0.map.includes('nullRecentAct') && !x0.board.includes('nullRecentAct'), '無標記、無新增句')
         //④ 改前之判準(內建版之超額 > 0、p ≤ 0.05、可重現 < 0.8、未自述 notContent)= 節點 1、2、5、7、9;§4 之計數另去否決 ⇒ 1、2、5、9
         assert.equal(nContentOf(x0), 4)
@@ -177,7 +178,7 @@ describe('搜尋地圖之「有內容」與近期活躍度版之組成對照(規
         assert(x.map.includes('其中 1 個屬此子集') && x.map.includes(`S 最高 \`${id8(x, 2)}\``), '子集: 只節點 2(節點 1 不一致)')
         //④ 說明之新增句: 樹上有值之節點 8 個、一過一不過者 3 個(1、3、7)
         assert(x.map.includes('不計入,譜系於其組成對照後註明理由。成品另有近期活躍度版之組成對照(擴充診斷 `nullRecentAct` 之 `side`;樹上 8 個節點有其值)者,另須其超額 > 0、p ≤ 0.05:') &&
-            x.map.includes('一過一不過者(3 個)於譜系標「活躍度定義不一致」,不計入「有內容」與量尺。**「可信」**= 做夢審計為 trusted。'), x.map.split('\n').find((l) => l.startsWith('**「有內容」**')))
+            x.map.includes('一過一不過者(3 個)於譜系標「活躍度定義不一致」,不計入「有內容」與量尺。**此為機械判準,不等於已證實有挑選內容**') && x.map.includes('(只標示,不改判定)。**「可信」**= 做夢審計為 trusted。'), x.map.split('\n').find((l) => l.startsWith('**「有內容」**')))
         //② 看板: 組成對照一欄之末標記(該欄之其餘不變)、表前一段列兩版之判定; 欄數不變
         for (let [k, cell] of [[1, `12.3 / 0.0154 / 31% ${MARK}`], [3, `6.1 / 0.08 / 22% ${MARK}`], [7, `15.5 / 0.011 / 12% ${MARK}`], [2, '8.7 / 0.03 / 52%'], [4, '0.0 / 0.012 / 15%'], [5, '3.3 / 0.05 / 44%'], [6, '4.4 / 0.021 / 80%'], [8, '11.1 / 0.014 / 27% ※'], [9, '9.9 / 0.02 / 36%']]) {
             let c = boardCompCell(x, k)

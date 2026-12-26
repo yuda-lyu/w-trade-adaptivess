@@ -316,7 +316,7 @@ describe('擴充診斷之各策略自身之歷史統計(api.stat;R-EV-59)', func
         assert(Buffer.compare(bytesOf(L.xPnlCum), bytesOf(keep.xPnlCum)) === 0 && Buffer.compare(bytesOf(L.xWinCum), bytesOf(keep.xWinCum)) === 0 && Buffer.compare(bytesOf(L.ent), bytesOf(keep.ent)) === 0 && Buffer.compare(bytesOf(L.ext), bytesOf(keep.ext)) === 0)
     })
 
-    it('函數物件凍結且每個診斷各一份:一個診斷於 api.stat 上掛屬性、改 call ⇒ 被拒且不影響其他診斷;api 之函數由十增為十一(stat 附於末尾)', () => {
+    it('函數物件凍結且每個診斷各一份:一個診斷於 api.stat 上掛屬性、改 call ⇒ 被拒且不影響其他診斷;api 之函數為十二個(stat 與其後增之 timeStat 附於末尾)', () => {
         //R-EV-35 ①: 資料不共用 —— 新增之函數不新增診斷之間之旁路
         let seen = []
         let rec = (api) => {
@@ -349,7 +349,7 @@ describe('擴充診斷之各策略自身之歷史統計(api.stat;R-EV-59)', func
             assert.equal(m.ext[k].error, undefined, `${k}: ${m.ext[k].error}`)
         }
         assert.deepEqual([m.ext.mut.frozen, m.ext.mut.errs], [true, 3], '凍結: 掛屬性與改 call 皆被拒(TypeError)')
-        assert.deepEqual(m.ext.mut.keys, ['simulate', 'summarize', 'replaceNull', 'sideGroups', 'geoGroups', 'market', 'factor', 'series', 'rand', 'fillRandom', 'stat'])
+        assert.deepEqual(m.ext.mut.keys, ['simulate', 'summarize', 'replaceNull', 'sideGroups', 'geoGroups', 'market', 'factor', 'series', 'rand', 'fillRandom', 'stat', 'timeStat'])
         let { ms: _a, ...before } = m.ext.before
         let { ms: _b, ...after } = m.ext.after
         assert.deepEqual(after, before, '前一診斷之改動不影響後一診斷')

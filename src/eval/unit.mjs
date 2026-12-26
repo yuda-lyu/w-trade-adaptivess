@@ -88,5 +88,18 @@ let unitKeyOf = (nu) => `${nu.rule.stepSize}|${nu.rule.minQty}|${nu.rule.minNoti
  */
 let sameUnit = (a, b) => (a === null && b === null) || (a !== null && b !== null && unitKeyOf(a) === unitKeyOf(b) && a.uIni === b.uIni)
 
+/**
+ * 一根棒之基礎單位名義是否合格: 正有限數; 或收盤為缺值(K 線欄之收盤為 NaN; 規則 R-EV-63)之棒之 NaN(該棒沒有單, 名義不會用到)
+ *
+ * @param {Number} v 輸入該棒之名義
+ * @param {Integer} i 輸入棒序
+ * @param {Float64Array|null} px 輸入帳本之 K 線欄(px[i * 5 + 3] 為收盤), 無此欄者給 null(NaN 一律不合格)
+ * @returns {Boolean} 回傳是否合格
+ * @example
+ * let ok = isNotionalAt(NaN, 0, Float64Array.of(1, 2, 0.5, NaN, 10))
+ * // => true
+ */
+let isNotionalAt = (v, i, px) => (v > 0 && v < Infinity) || (Number.isNaN(v) && Boolean(px) && Number.isNaN(px[i * 5 + 3]))
 
-export { normUnit, unitKeyOf, sameUnit }
+
+export { normUnit, unitKeyOf, sameUnit, isNotionalAt }
