@@ -182,7 +182,7 @@ describe('求解窗後段之近期活躍度版之組成對照:metrics.afterFit.s
                 }
                 return true
             }
-            let m = ev.evalPolicy(pick, { accept: acc, fromBar: 739, toBar: 1290, ext: [{ name: 'p', fn: (api) => {
+            let fnP = (api) => {
                 on = true
                 try {
                     return api.replaceNull({ actDays: 90, half, draws: 64 })
@@ -190,7 +190,8 @@ describe('求解窗後段之近期活躍度版之組成對照:metrics.afterFit.s
                 finally {
                     on = false
                 }
-            } }] })
+            }
+            let m = ev.evalPolicy(pick, { accept: acc, fromBar: 739, toBar: 1290, ext: [{ name: 'p', fn: fnP }] })
             assert(!m.ext.p.error, JSON.stringify(m.ext.p))
             assert(seen.size >= 8, `觀察到之決策過少(${seen.size})`)
             for (let [k, ids] of seen) {

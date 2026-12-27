@@ -52,14 +52,14 @@ describe('評估之執行面之數字(seed、tieSalt、replicaSeeds、replicaNul
             assert.strictEqual(CN.evalRunNumsOf({ replicaSeeds: 0, replicaNullDraws: 0 }).replicaNullDraws, 0, '0 合法(重放不算虛無)')
             //逾時: 換成毫秒不超過 2147483647(Node 計時器之上限; 超過者計時器溢位而立即觸發)之邊界
             assert.strictEqual(CN.evalRunNumsOf({ timeoutSec: 2147483 }).timeoutSec, 2147483)
-            assert.strictEqual(CN.evalRunNumsOf({ timeoutSec: '2147483.647' }).timeoutSec, 2147483.647)
+            assert.strictEqual(CN.evalRunNumsOf({ timeoutSec: ' 2147483 ' }).timeoutSec, 2147483)
             assert.strictEqual(CN.evalRunNumsOf({ timeoutSec: 0.001 }).timeoutSec, 0.001)
         })
 
         it('給了而無效者拋 invalid <名>.<鍵>: must be <種類描述>(V19), 訊息不帶輸入值(V20); 布林、NaN、±Infinity、非數字字串、空字串、BigInt、陣列、物件一律無效; 值域外(小數之整數鍵、非正之正數鍵)無效', () => {
             //對應規格:「布林、NaN、±Infinity、空字串、BigInt 無效」「無效之處置沿用 settings.eval.* 既有之口徑(給了而無效即拋)」
             let want = { seed: 'an integer', tieSalt: 'an integer', replicaSeeds: 'a non-negative integer', replicaNullDraws: 'a non-negative integer', timeoutSec: 'a positive number of seconds that is at most 2147483', geoTp: 'a positive integer', geoSl: 'a positive integer' }
-            let extra = { seed: [1.5, '1.5', 2 ** 53, '9007199254740993'], tieSalt: [0.5, 2 ** 53], replicaSeeds: [-1, '-1', 1.5], replicaNullDraws: [-1, 1.5, '2.5'], timeoutSec: [0, '0', -1, '-5', 2147484, '2147483.648', 3e6], geoTp: [0, '0', -1, 1.5], geoSl: [0, 1.5] }
+            let extra = { seed: [1.5, '1.5', 2 ** 53, '9007199254740993'], tieSalt: [0.5, 2 ** 53], replicaSeeds: [-1, '-1', 1.5], replicaNullDraws: [-1, 1.5, '2.5'], timeoutSec: [0, '0', -1, '-5', 2147483.1, '2147483.647', 2147484, 3e6], geoTp: [0, '0', -1, 1.5], geoSl: [0, 1.5] }
             for (let [k, desc] of Object.entries(want)) {
                 for (let v of [...INVALID, ...extra[k]]) {
                     let m = msgOf(() => CN.evalRunNumsOf({ [k]: v }, 'eval'))
@@ -138,8 +138,9 @@ describe('評估之執行面之數字(seed、tieSalt、replicaSeeds、replicaNul
             for (let bad of ['abc', null, '', true, -1]) {
                 assert.strictEqual(msgOf(() => scoreOf(mk(100, 5), { ...OPT, limits: { monthlyOrders: bad } })), bad === null ? null : 'invalid eval.limits.monthlyOrders: must be a non-negative number', json(bad))
             }
-            //無評估結果者先回傳(不讀 limits)
-            assert.strictEqual(scoreOf(null, { ...OPT, limits: { monthlyOrders: 'abc' } }).flags.vetoed, true)
+            //無評估結果者亦先檢查設定(R-EV-65; 原: 先回傳而不讀 limits)
+            assert.strictEqual(msgOf(() => scoreOf(null, { ...OPT, limits: { monthlyOrders: 'abc' } })), 'invalid eval.limits.monthlyOrders: must be a non-negative number')
+            assert.strictEqual(scoreOf(null, OPT).flags.vetoed, true)
         })
 
         it('合約之參考版(renderContract)與任務書(makeTexts)之硬限制: 缺 limits 之鍵 ⇒ 與參考設定之 400 / 50 逐字相同; 字串之上限寫為其數值; 同一個取值函數', () => {

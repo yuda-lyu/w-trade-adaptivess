@@ -1,6 +1,6 @@
 {
   "name": "w-trade-adaptivess",
-  "version": "1.0.113",
+  "version": "1.0.114",
   "description": "以代理迴圈探尋策略挑選政策之框架,含無前視評估器",
   "main": "dist/w-trade-adaptivess.umd.js",
   "dependencies": {
@@ -12,7 +12,7 @@
   },
   "devDependencies": {
     "w-dispatch-ai": "^1.0.176",
-    "w-package-tools": "^1.1.43"
+    "w-package-tools": "^1.1.44"
   },
   "scripts": {
     "test": "mocha --no-parallel \"test/*.test.mjs\" --timeout 180000",

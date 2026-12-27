@@ -16,9 +16,9 @@ let GUARDS = ['unit-ledgerStart', 'unit-fakeRound', 'unit-fullLedgerHint'] //對
 //M, [編號, 檔(相對套件根), 變異之編輯 [[找, 換, 全部?]…], 優先跑之測試, 分類(選配): 'equiv'(語意等價: 輸出與行為逐位不變) 或 'survive'(已知存活: 行為確有改變而測試未能不加測試掛鉤地觀察; 逐項註明)]
 let M = [
     //── src/eval/ledgerBuild.mjs: 起點之檢查與截取 ──
-    ['S01', 'src/eval/ledgerBuild.mjs', [["if (hasStart && !(typeof startTime === 'string' && Number.isFinite(Date.parse(`${startTime}Z`)))) {", 'if (false) {']], ['unit-ledgerStart']],
-    ['S02', 'src/eval/ledgerBuild.mjs', [["if (hasStart && !(typeof startTime === 'string' && Number.isFinite(Date.parse(`${startTime}Z`)))) {", 'if (hasStart && !Number.isFinite(Date.parse(`${startTime}Z`))) {']], ['unit-ledgerStart']],
-    ['S03', 'src/eval/ledgerBuild.mjs', [["if (hasStart && !(typeof startTime === 'string' && Number.isFinite(Date.parse(`${startTime}Z`)))) {", "if (hasStart && typeof startTime !== 'string') {"]], ['unit-ledgerStart']],
+    ['S01', 'src/eval/ledgerBuild.mjs', [["if (hasStart && !istime(startTime)) {", "if (false) {"]], ['unit-ledgerStart']],
+    ['S02', 'src/eval/ledgerBuild.mjs', [["if (hasStart && !istime(startTime)) {", "if (hasStart && !Number.isFinite(Date.parse(`${startTime}Z`))) {"]], ['unit-ledgerStart']],
+    ['S03', 'src/eval/ledgerBuild.mjs', [["if (hasStart && !istime(startTime)) {", "if (hasStart && typeof startTime !== 'string') {"]], ['unit-ledgerStart']],
     ['S04', 'src/eval/ledgerBuild.mjs', [['if (hasStart && !(startTime < endTime && arrAll.some((r) => r.time === startTime))) {', 'if (hasStart && !arrAll.some((r) => r.time === startTime)) {']], ['unit-ledgerStart']],
     ['S05', 'src/eval/ledgerBuild.mjs', [['if (hasStart && !(startTime < endTime && arrAll.some((r) => r.time === startTime))) {', 'if (hasStart && !(startTime < endTime)) {']], ['unit-ledgerStart']],
     ['S06', 'src/eval/ledgerBuild.mjs', [['if (hasStart && !(startTime < endTime && arrAll.some((r) => r.time === startTime))) {', 'if (hasStart && !(startTime <= endTime && arrAll.some((r) => r.time === startTime))) {']], ['unit-ledgerStart']],
@@ -47,13 +47,13 @@ let M = [
     ['S35', 'src/eval/ledgerBuild.mjs', [['String(JSON.stringify(chk.skippedFirst.t)).slice(0, 40)', 'String(JSON.stringify(chk.skippedFirst.t)).slice(0, 10)']], ['unit-ledgerStart']],
     ['S36', 'src/eval/ledgerBuild.mjs', [['let iStart = tStart === undefined || tStart === null ? 0 : kpTimeInd.get(tStart)', 'let iStart = !tStart ? 0 : kpTimeInd.get(tStart)']], ['unit-ledgerStart']],
     ['S37', 'src/eval/ledgerBuild.mjs', [['            if (iStart === undefined) {\n', '            if (iStart === undefined || iStart > iEnd) {\n']], ['unit-ledgerStart']],
-    ['S38', 'src/eval/ledgerBuild.mjs', [["Number.isFinite(Date.parse(`${startTime}Z`))", 'Number.isFinite(Date.parse(startTime))']], ['unit-ledgerStart']],
+    ['S38', 'src/eval/ledgerBuild.mjs', [["if (hasStart && !istime(startTime)) {", "if (hasStart && !(typeof startTime === 'string' && Number.isFinite(Date.parse(startTime)))) {"]], ['unit-ledgerStart']],
     ['S39', 'src/eval/ledgerBuild.mjs', [["${chk.n === 0 ? '(全數略過 ⇒ 無一隻受核對)' : ''}", '']], ['unit-ledgerStart']],
     ['S31', 'src/eval/ledgerBuild.mjs', [["    log(`ohlc ${keyOhlc}: ${n} 根, ${time0} ~ ${arrOhlc[n - 1].time}(${hasStart ? `startTime ${startTime} 含; ` : ''}endTime ${endTime} 不含)`)", "    log(`ohlc ${keyOhlc}: ${n} 根, ${time0} ~ ${arrOhlc[n - 1].time}(endTime ${endTime} 不含)`)"]], ['unit-ledgerStart']],
     //── src/cli/build.mjs ──
     ['B01', 'src/cli/build.mjs', [['        ...(startTime !== undefined && startTime !== null ? { startTime } : {}),\n', '']], ['unit-ledgerStart']],
-    ['B02', 'src/cli/build.mjs', [['if (/^invalid (barHours|seriesOffGridMax|startTime|series |settings\\.intervalSec)/.test(m)) {', 'if (/^invalid (barHours|seriesOffGridMax|series |settings\\.intervalSec)/.test(m)) {']], ['unit-ledgerStart']],
-    ['B03', 'src/cli/build.mjs', [[".replace(/^invalid (barHours|seriesOffGridMax|startTime)/, 'invalid source.$1')", ".replace(/^invalid (barHours|seriesOffGridMax)/, 'invalid source.$1')"]], ['unit-ledgerStart']],
+    ['B02', 'src/cli/build.mjs', [["seriesDir|startTime|keyOhlc|libraryRoot|factor file ", "seriesDir|keyOhlc|libraryRoot|factor file "]], ['unit-ledgerStart']],
+    ['B03', 'src/cli/build.mjs', [["seriesDir|startTime|keyOhlc|libraryRoot)/,", "seriesDir|keyOhlc|libraryRoot)/,"]], ['unit-ledgerStart']],
     ['B04', 'src/cli/build.mjs', [['...(meta.startTime !== undefined ? { startTime: meta.startTime } : {}), ', '']], ['unit-ledgerStart']],
     //B05: 起首列回顯起點(1.0.30 之起首列不回顯; 輸入無效時亦回顯輸入值)
     ['B05', 'src/cli/build.mjs', [['終點 ${endTime} → ${path.resolve(outDir)}`)', "終點 ${endTime}${typeof startTime === 'string' ? `(起點 ${startTime})` : ''} → ${path.resolve(outDir)}`)"]], ['unit-ledgerStart']],

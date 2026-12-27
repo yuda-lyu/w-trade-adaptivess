@@ -253,7 +253,7 @@ describe('庫況體檢(libStats 與 tools/libCheck.mjs)', function () {
         fs.writeFileSync(path.join(r3, 'settings.json'), JSON.stringify(settingsOf()), 'utf8')
         let c = run(r3, [])
         assert.equal(c.status, 2)
-        assert(c.stdout.startsWith('ERROR 無法載入評估帳本(settings.eval.ledgerDir;'), c.stdout)
+        assert(/^ERROR 無法載入評估帳本\(settings\.eval\.ledgerDir;[^)]{5,}\);請先建帳本: node g_build\.mjs\n$/.test(c.stdout), `須帶原因: ${c.stdout}`)
     })
 
     it('設定讀不到(settings.json 不存在、為資料夾、不是合法之 JSON、缺必要欄位):離開碼 2、訊息一句固定(只帶 settings.json 之路徑,不帶原錯誤之內容)、不輸出庫況、無例外堆疊', () => {
@@ -272,6 +272,7 @@ describe('庫況體檢(libStats 與 tools/libCheck.mjs)', function () {
             //節或路徑欄不合者(排程第 611 項 ①: 經 settingsOrExit, 與各進入檔、工具同一入口): 印 `ERROR invalid settings.<節或欄>: must be …`(原: 同為上列之固定訊息)
             ['缺 eval 欄位', mkRoot('setNoEval', (fp) => fs.writeFileSync(fp, JSON.stringify({ rsi: { root: './rsi' }, records: {}, dispatch: {} }), 'utf8')), 'ERROR invalid settings.eval: must be an object\n'],
             ['缺 records 欄位', mkRoot('setNoRec', (fp) => fs.writeFileSync(fp, JSON.stringify({ ...settingsOf(), records: undefined }), 'utf8')), 'ERROR invalid settings.records: must be an object\n'],
+            ['records 有不認得之鍵(R-EV-65; 本工具不經 makeProject)', mkRoot('setBadKey', (fp) => fs.writeFileSync(fp, JSON.stringify({ ...settingsOf(), records: { workDir: './rsi/work', secretKeyXyz: './x' } }), 'utf8')), 'ERROR invalid settings.records: must only have keys nodeDir, dreamDir, trashDir, workDir, toolboxDir\n'],
         ]
         for (let [what, r, want] of cases) {
             for (let args of [[], ['--json']]) {
@@ -295,7 +296,7 @@ describe('庫況體檢(libStats 與 tools/libCheck.mjs)', function () {
         fs.writeFileSync(path.join(r3, 'settings.json'), JSON.stringify(settingsOf()), 'utf8')
         let c = run(r3, [])
         assert.equal(c.status, 2)
-        assert(c.stdout.startsWith('ERROR 無法載入評估帳本(settings.eval.ledgerDir;'), c.stdout)
+        assert(/^ERROR 無法載入評估帳本\(settings\.eval\.ledgerDir;[^)]{5,}\);請先建帳本: node g_build\.mjs\n$/.test(c.stdout), `須帶原因: ${c.stdout}`)
     })
 
     it('agent(ARSI_AGENT_ROLE = node / dream)一律拒跑:印一行理由(主控專用、含事後資訊;不帶輸入值)、離開碼 2、不輸出庫況;未設角色者照常', () => {

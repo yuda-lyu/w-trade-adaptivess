@@ -412,7 +412,7 @@ describe('evalCore:無前視、執行規則、虛無與靜態欄', function () {
         //數字字串(安全整數)依 wsemi iseint 通過
         assert.deepEqual(Array.from(evalCore.ntStaticOf(L, '500')), Array.from(brute(500)))
         //不合者: 訊息不帶輸入值
-        for (let bad of [-1, 1.5, NaN, Infinity, -Infinity, undefined, null, 'abc', '', ' ', [5], {}, 5n, true, Symbol('x'), new Number(3)]) {
+        for (let bad of [-1, 1.5, NaN, Infinity, -Infinity, undefined, null, 'abc', '', ' ', [5], {}, 5n, true, Symbol('x'), Object(3)]) {
             let m = null
             try {
                 evalCore.ntStaticOf(L, bad)

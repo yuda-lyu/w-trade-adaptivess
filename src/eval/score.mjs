@@ -52,7 +52,7 @@ let OOS_WHY = {
 /**
  * 判讀評估器之原料, 算出分數 S、階梯 ladder、旗標 flags 與格 cell
  * S = 0.7 × 七相位平均等效年化 + 0.3 × 最差相位等效年化; 階梯與檢定旗標之判準見檔頭說明
- * raw 無評估結果時回傳 S 0、ladder 0 且 flags.vetoed 為 true
+ * raw 無評估結果時回傳 S 0、ladder 0 且 flags.vetoed 為 true;設定(limits、score)先於此檢查, 無效或有不認得之鍵者一律拋錯
  *
  * @param {Object} raw 輸入評估器之評估結果(可為帶 metrics 欄之物件, 或 metrics 本身)
  * @param {Object} opt 輸入設定物件
@@ -66,6 +66,12 @@ let OOS_WHY = {
  * let r = scoreOf(m, { limits: { monthlyOrders: 60, peakHold: 20 }, score, layer: 'L1' })
  */
 let scoreOf = (raw, { limits, score, layer = null, evidence = null, nPh = 7 } = {}) => {
+    //設定之取值與檢測先於「無評估結果」之返回(規則 R-EV-65; 原: 在其後 ⇒ 評估失敗時設定之錯誤不顯露)
+    //硬上限之取值與檢測(evalLimitsOf; 與合約、任務書之參考版同一函數與同一預設 400 / 50; 規則 R-EV-44 ④之二): 未給 = 預設; 數字字串轉為數值後才比較; 給了而無效 ⇒ 拒絕(原: 無檢測, 缺鍵或非數字者永不否決, null 或空字串被當 0 而一律否決)
+    let lim = evalLimitsOf({ limits }, 'eval')
+    //判讀之門檻之取值與檢測(evalScoreOf; 排程第 606 項; R-EV-44 ④之二、R-EV-55; 與設定之預檢、任務書、合約之參考版同一函數): 未給 = 預設(15 / 0.05 / 10 / 5 / 300 / 30 / [100, 250]); 數字字串轉為數值後才比較; 給了而無效 ⇒ 拒絕
+    //  (原: 以原值比較 —— null、空字串、陣列被當 0、true 被當 1、數字字串以隱式轉型比較、非數字者使比較恆假; 缺鍵於讀取時為 TypeError)
+    let sc = evalScoreOf(score, 'score')
     let m = raw && raw.metrics ? raw.metrics : raw
     let why = []
     if (!m || !m.op) {
@@ -76,11 +82,6 @@ let scoreOf = (raw, { limits, score, layer = null, evidence = null, nPh = 7 } = 
     let S = Math.round((0.7 * mean + 0.3 * min) * 100) / 100
     let mo = m.op.monthlyOrders.mean
     let pk = m.op.peakHold.max
-    //硬上限之取值與檢測(evalLimitsOf; 與合約、任務書之參考版同一函數與同一預設 400 / 50; 規則 R-EV-44 ④之二): 未給 = 預設; 數字字串轉為數值後才比較; 給了而無效 ⇒ 拒絕(原: 無檢測, 缺鍵或非數字者永不否決, null 或空字串被當 0 而一律否決)
-    let lim = evalLimitsOf({ limits }, 'eval')
-    //判讀之門檻之取值與檢測(evalScoreOf; 排程第 606 項; R-EV-44 ④之二、R-EV-55; 與設定之預檢、任務書、合約之參考版同一函數): 未給 = 預設(15 / 0.05 / 10 / 5 / 300 / 30 / [100, 250]); 數字字串轉為數值後才比較; 給了而無效 ⇒ 拒絕
-    //  (原: 以原值比較 —— null、空字串、陣列被當 0、true 被當 1、數字字串以隱式轉型比較、非數字者使比較恆假; 缺鍵於讀取時為 TypeError)
-    let sc = evalScoreOf(score, 'score')
     //hard: 使階梯歸零之否決(成品本身不可用)
     let hard = false
     if (mo > lim.monthlyOrders) {

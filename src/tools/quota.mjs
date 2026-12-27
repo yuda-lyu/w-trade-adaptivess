@@ -1,5 +1,6 @@
 import path from 'path'
 import { createRequire } from 'module'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { settingsOrExit, cliGuard, argNumOf } from '../cfg.mjs'
 import { checkQuota, makeErrText, wdaMsgOf } from '../arsi/dispatchers.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
@@ -44,7 +45,7 @@ if (process.argv.includes('--all')) {
         console.log(qc && qc.ok === true && Array.isArray(qc.windows) ? `Claude 訂閱之全部視窗: ${qc.windows.map((w) => `${w.label} ${w.usedPercent}%`).join(' | ')}` : 'Claude 訂閱之全部視窗: 查詢失敗')
     }
     catch (err) {
-        console.log(`Claude 訂閱之全部視窗: 查詢失敗(${errText(String((err && err.message) || err), { max: 120 })})`)
+        console.log(`Claude 訂閱之全部視窗: 查詢失敗(${errText(getErrorMessage(err), { max: 120 })})`)
     }
 }
 console.log(q.ok ? `此刻起跑: 不會被額度擋下(起跑門檻 ${max}%)` : `此刻起跑: 會被擋下 —— ${q.why}(可加 --force 起跑一次)`)

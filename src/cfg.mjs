@@ -2,10 +2,12 @@ import os from 'os'
 import path from 'path'
 import fsReadJson from 'wsemi/src/fsReadJson.mjs'
 import istime from 'wsemi/src/istime.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { rsiNumOf, RSI_NUM_KINDS } from './arsi/rsiNums.mjs'
 import { agentsCheck } from './arsi/inputs.mjs'
 import { writeTextReq } from './arsi/files.mjs'
 import { evalScoreOf, FREQ_BANDS_ORDER_CODE } from './eval/cfgNum.mjs'
+import { settingsKeysCheck } from './cfgKeys.mjs'
 
 
 //專案根(唯一之路徑錨點)與設定載入; 設定內之相對路徑一律以專案根解析
@@ -58,6 +60,7 @@ let isoOf = (ms) => new Date(ms).toISOString().slice(0, 19)
  * 讀取專案根之 settings.json, 並把路徑欄(eval.ledgerDir、rsi.root、records.*)轉為絕對路徑
  * dispatch.skillsRoot 未給時取使用者家目錄下之 .claude/skills; 回傳物件另帶 FD_ROOT 欄
  * 必給之節(eval、rsi、records、dispatch)非一般物件、或路徑欄(eval.ledgerDir、rsi.root、records.*)非字串或空字串者拋 invalid settings.<節或欄>: must be …(固定訊息, 不帶輸入值)
+ * 各節及其下各層有不認得之鍵者拋 invalid settings.<節>: must only have keys …(只列認得之鍵名; 最外層、agents、rsi.budget 不檢查; 見 cfgKeys.mjs)
  *
  * @returns {Object} 回傳設定物件
  * @example
@@ -113,6 +116,8 @@ let getSettings = () => {
             throw err
         }
     }
+    //各節之鍵名(規則 R-EV-65): 不認得之鍵(多為拼錯)⇒ 拒絕; 置於上列各檢查之後(既有之訊息先出)
+    settingsKeysCheck(st, 'settings.')
     st.FD_ROOT = FD_ROOT
     return st
 }
@@ -309,20 +314,6 @@ let timeMsOf = (v) => {
     //帶時差者之時差須為 00:00 ~ 23:59(以下之 Date.parse 對 +99:99 之類回 NaN, 一併擋)
     let ms = Date.parse(v)
     return Number.isFinite(ms) ? ms : null
-}
-
-//isLocalTimeStr, 無時區之時間字串(YYYY-MM-DDTHH:mm:ss, 可帶 .SSS; 設定檔 periods 所用之寫法, 評估器以 `${v}Z` 解析)是否有效: 真實存在之時刻(同 timeMsOf 之範圍核對); 帶 Z 或時差者無效(附加 Z 後不可解析)
-/**
- * 無時區之時間字串(YYYY-MM-DDTHH:mm:ss, 可帶 .SSS)是否為真實存在之時刻(設定檔 periods.* 所用之寫法; g_build 之保留期之門用)
- *
- * @param {*} v 輸入時間字串
- * @returns {Boolean} 回傳是否有效
- * @example
- * isLocalTimeStr('2026-08-01T00:00:00') // => true
- * isLocalTimeStr('2026-02-30T00:00:00') // => false
- */
-let isLocalTimeStr = (v) => {
-    return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?$/.test(v) && istime(v.slice(0, 19)) && Number.isFinite(Date.parse(`${v}Z`))
 }
 
 //CLI_VALUE_DESC, 'time' 之描述(其餘數字種類之描述取 RSI_NUM_KINDS)
@@ -612,7 +603,7 @@ let cliGuard = (entry, opt = {}) => {
  * inputMsgOf(new Error('invalid guard.forbidden: must be an array')) // => 'invalid guard.forbidden: must be an array'
  */
 let inputMsgOf = (err) => {
-    let msg = String((err && err.message) || err).split('\n')[0]
+    let msg = getErrorMessage(err).split('\n')[0]
     //rsi.formGate / rsi.backfill(規則 R-REC-54、R-RUN-13): 同 rsi.rankBy(組裝時拋 invalid rsi.<鍵>: must be boolean; 不帶輸入值)
     return /^invalid (guard[.:]|source\.libraryRoot|rsi\.(?:rankBy|formGate|backfill)|settings[.:]|backtest:|score\.freqBands:)/.test(msg) ? msg : null
 }
@@ -668,4 +659,4 @@ let writeJson = (fp, obj) => {
 }
 
 
-export { FD_ROOT, P, tms, isoOf, getSettings, argOf, argStrOf, argNumOf, CLI_FLAGS, CLI_ENUMS, CLI_VALUES, CLI_OWN, CLI_MODE_FLAGS, CLI_MODE_OWN, CLI_MODE_NEEDS, TOOL_FLAGS, timeMsOf, isLocalTimeStr, valueMsgOf, posMsgOf, eqFlagMsgOf, cliMsgOf, cliGuard, inputMsgOf, settingsOrExit, readJson, writeJson }
+export { FD_ROOT, P, tms, isoOf, getSettings, argOf, argStrOf, argNumOf, CLI_FLAGS, CLI_ENUMS, CLI_VALUES, CLI_OWN, CLI_MODE_FLAGS, CLI_MODE_OWN, CLI_MODE_NEEDS, TOOL_FLAGS, timeMsOf, valueMsgOf, posMsgOf, eqFlagMsgOf, cliMsgOf, cliGuard, inputMsgOf, settingsOrExit, readJson, writeJson }

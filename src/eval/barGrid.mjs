@@ -1,9 +1,11 @@
 import isenum from 'wsemi/src/isenum.mjs'
-import { evalCfgNumsOf, evalRunNumsOf, evalLimitsOf, evalScoreOf, cfgListOf } from './cfgNum.mjs'
+import istime from 'wsemi/src/istime.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
+import { evalCfgNumsOf, evalRunNumsOf, evalLimitsOf, evalScoreOf, cfgListOf, sectOf, evalKeysCheck } from './cfgNum.mjs'
 
 
 //每根 K 棒之時長與時刻格線(規則 R-EV-44): 每根時長須整除 24 小時(每日棒數為整數), 設定之時刻須落在帳本之棒格線上
-//  只含檢查與換算(只匯入 wsemi 之 isenum); 建帳本(ledgerBuild.mjs)、評估器(evalCore.mjs)、命令列與 initProject 共用
+//  只含檢查與換算(只匯入 wsemi 與同夾之 cfgNum.mjs); 建帳本(ledgerBuild.mjs)、評估器(evalCore.mjs)、命令列與 initProject 共用
 //  錯誤訊息依 invalid <位置>: must be …(不帶輸入值)
 
 /**
@@ -28,22 +30,22 @@ let normBarHours = (v, where = 'barHours') => {
 }
 
 /**
- * 時刻字串(無時區; 與 K 線之 time 同一約定)是否落在帳本之棒格線上: 以同一假想時區 Z 解析, 與 time0 之差為每根毫秒數之整數倍
+ * 時刻字串(無時區; 與 K 線之 time 同一約定)是否落在帳本之棒格線上: 須為真實存在之時刻且寫法為 YYYY-MM-DDTHH:mm:ss(wsemi istime), 以同一假想時區 Z 解析, 與 time0 之差為每根毫秒數之整數倍
  *
  * @param {*} t 輸入時刻字串
  * @param {Number} time0Ms 輸入帳本第一根之毫秒數(Date.parse(`${time0}Z`))
  * @param {Number} barMs 輸入每根之毫秒數
- * @returns {Boolean} 回傳是否落在格線上(非字串、無法解析者為 false)
+ * @returns {Boolean} 回傳是否落在格線上(不是該寫法者為 false: 非字串、帶毫秒或時區、只有日期、2025-02-30 之類不存在之日期)
  * @example
  * let ok = onBarGrid('2020-01-08T00:00:00', Date.parse('2020-01-01T00:00:00Z'), 86400000)
  * // => true
  */
 let onBarGrid = (t, time0Ms, barMs) => {
-    if (typeof t !== 'string') {
+    //寫法先以 istime 判定(規則 R-EV-65; 與建帳本之 endTime、startTime 同一判準): Date.parse 對不存在之日期滾動(2025-02-30 ⇒ 3 月 2 日)而通過, 對帶毫秒者亦通過而與 K 線之 time 之字串比較不合
+    if (!istime(t)) {
         return false
     }
-    let ms = Date.parse(`${t}Z`)
-    return Number.isFinite(ms) && Number.isFinite(time0Ms) && barMs > 0 && (ms - time0Ms) % barMs === 0
+    return Number.isFinite(time0Ms) && barMs > 0 && (Date.parse(`${t}Z`) - time0Ms) % barMs === 0
 }
 
 
@@ -105,6 +107,25 @@ let gridCheck = (t, meta, where) => {
 }
 
 /**
+ * 求解窗終點(eval.fitEnd;{ long, short })之取值與檢測(評估器 makeEvaluator 與設定之預檢 checkEvalSettings 共用;規則 R-EV-65):
+ * 未給(undefined 或 null)之側為 null;fitEnd 不是物件、有 long 與 short 以外之鍵、或某側給了而不是帳本棒格線上之時刻字串(含空字串)者拋 invalid <who>.fitEnd…(不帶輸入值);各側只讀一次
+ *
+ * @param {*} v 輸入 fitEnd 之值
+ * @param {Number} time0Ms 輸入帳本第一根之毫秒數
+ * @param {Number} barMs 輸入每根之毫秒數
+ * @param {String} [who='eval'] 輸入錯誤訊息所用之物件名稱,預設'eval'
+ * @returns {Object} 回傳 { long, short }(時刻字串或 null)
+ * @example
+ * fitEndOf({ long: '2020-01-08T00:00:00' }, Date.parse('2020-01-01T00:00:00Z'), 86400000)
+ * // => { long: '2020-01-08T00:00:00', short: null }
+ */
+let fitEndOf = (v, time0Ms, barMs, who = 'eval') => {
+    let rd = sectOf(v, `${who}.fitEnd`, ['long', 'short'])
+    let sideOf = (side) => rd.strict(side, null, (t) => onBarGrid(t, time0Ms, barMs), 'a time on the bar grid of the ledger (the open time of a bar, in the same string format as the K lines)')
+    return { long: sideOf('long'), short: sideOf('short') }
+}
+
+/**
  * 評估之設定之預檢(規則 R-EV-44;迴圈組裝專案時用, 與 g_eval.mjs、g_backtest.mjs 之檢查同一組):期間之界線(periods.train.end、periods.backtest.start;缺 periods 或其下之段亦為 invalid periods.…, 不是 TypeError)與求解窗(eval.fitEnd 各側)須落在帳本之棒格線上、eval.trainFromStart 須合法、
  * 影響評估之數字(eval.warmupDays、cadenceDays、nullDraws、actBins、sideActHalf)給了而無效即拒絕(evalNumsOf)、判讀之門檻(score.ladder1 ~ 3、freqBands)給了而無效即拒絕(evalScoreOf);
  * 不合者拋 invalid …(訊息同 g_eval.mjs);帳本之 time0 或每棒小時數本身無效者不檢
@@ -116,6 +137,8 @@ let gridCheck = (t, meta, where) => {
  * checkEvalSettings(st, ledgerMeta)
  */
 let checkEvalSettings = (st, meta) => {
+    //鍵名之檢查不需帳本 ⇒ 先於帳本無效之返回(規則 R-EV-65)
+    evalKeysCheck(objOf(st))
     let time0Ms = Date.parse(`${meta && meta.time0}Z`)
     let barMs = meta ? meta.barHours * 3600000 : NaN
     if (!(Number.isFinite(time0Ms) && barMs > 0 && Number.isFinite(barMs))) {
@@ -125,19 +148,13 @@ let checkEvalSettings = (st, meta) => {
     let tr = objOf(periodsOf(st).train)
     gridCheck(tr.end, meta, 'periods.train.end')
     gridCheck(periodAt(st, 'backtest', 'start'), meta, 'periods.backtest.start')
-    //期間之另兩端(訓練期起點、回測期終點): 任務書與評估結果之標示取其日期、回測期長度取其日數差 ⇒ 須為可解析之時刻字串(缺者否則於組裝任務書時以 TypeError 結束); 不要求在棒格線上(只有 eval.trainFromStart 與 g_backtest.mjs 才要求 —— g_backtest.mjs 以回測期終點為重放之界, 一律檢查〔規則 R-EV-52〕,見其各處)
+    //期間之另兩端(訓練期起點、回測期終點): 任務書與評估結果之標示取其日期、回測期長度取其日數差 ⇒ 須為 YYYY-MM-DDTHH:mm:ss 之時刻(istime; 缺者否則於組裝任務書時以 TypeError 結束); 不要求在棒格線上(只有 eval.trainFromStart 與 g_backtest.mjs 才要求 —— g_backtest.mjs 以回測期終點為重放之界, 一律檢查〔規則 R-EV-52〕,見其各處)
     for (let [seg, end] of [['train', 'start'], ['backtest', 'end']]) {
-        let v = periodAt(st, seg, end)
-        if (!(typeof v === 'string' && Number.isFinite(Date.parse(`${v}Z`)))) {
+        if (!istime(periodAt(st, seg, end))) {
             throw new Error(`invalid periods.${seg}.${end}: must be a time string (the same format as the K lines)`)
         }
     }
-    let fe = st && st.eval && st.eval.fitEnd && typeof st.eval.fitEnd === 'object' ? st.eval.fitEnd : {}
-    for (let side of ['long', 'short']) {
-        if (fe[side] && !onBarGrid(fe[side], time0Ms, barMs)) {
-            throw new Error(`invalid eval.fitEnd.${side}: must be a time on the bar grid of the ledger (the open time of a bar, in the same string format as the K lines)`)
-        }
-    }
+    fitEndOf(st && st.eval ? st.eval.fitEnd : undefined, time0Ms, barMs, 'eval')
     trainFromBarOf(st, meta, Math.round((Date.parse(`${tr.end}Z`) - time0Ms) / barMs))
     //影響評估之數字(暖機日數、決策間隔、虛無抽數、活躍度分層數、名次寬度)給了而無效 ⇒ 拒絕(與 makeEvaluator 同一函數 evalNumsOf)
     let bpd = Math.round(24 / meta.barHours)
@@ -259,9 +276,9 @@ let periodAt = (st, seg, end) => objOf(periodsOf(st)[seg])[end]
  * // => 'invalid eval.nullDraws: must be a non-negative integer'
  */
 let configMsgOf = (err) => {
-    let msg = String((err && err.message) || err).replace(/^invalid cfg\./, 'invalid eval.')
-    return /^invalid (eval\.|periods\.|backtest\.|score[.:]|ARSI_EVAL_FROM|opt\.nullDraws|--null)/.test(msg) ? msg : null
+    let msg = getErrorMessage(err).replace(/^invalid cfg\./, 'invalid eval.')
+    return /^invalid (eval[.:]|periods[.:]|backtest[.:]|score[.:]|ARSI_EVAL_FROM|opt\.nullDraws|--null)/.test(msg) ? msg : null
 }
 
 
-export { normBarHours, onBarGrid, trainFromBarOf, gridCheck, checkEvalSettings, evalNumsOf, evalListsOf, wholeBarsOf, periodAt, configMsgOf }
+export { normBarHours, onBarGrid, trainFromBarOf, gridCheck, fitEndOf, checkEvalSettings, evalNumsOf, evalListsOf, wholeBarsOf, periodAt, configMsgOf }

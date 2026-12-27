@@ -128,9 +128,9 @@ describe('帳本之起點(opt.startTime)與求解窗核對之下界(規則 R-EV-
             assert.deepEqual([mF.key, ledgerDigestOf(path.join(t.dir, 'uF'))], [PIN.key, PIN.digestFee])
         })
 
-        it('擴充輸入(① 之二):基礎單位、只有 summary.numTrade 而無頂層 numTrade 之策略檔、_vbs_ 類因子名、非 > / < 之比較符號、外部序列 ⇒ 指紋與帳本鍵 = 發布版所得之釘死值;undefined / null 與不給逐位相同', async () => {
+        it('擴充輸入(① 之二):基礎單位、只有 summary.numTrade 而無頂層 numTrade 之策略檔、_vbs_ 類因子名、外部序列 ⇒ 指紋與帳本鍵 = 發布版所得之釘死值;undefined / null 與不給逐位相同', async () => {
             //R-EV-45 ①(擴充): 釘死案之輸入涵蓋 unit(meta.unit / meta.unitStat / unit.f64)、頂層 numTrade 缺而只有 summary.numTrade(發布版之核對略過、compared 只計有頂層者 = 8; 1.0.48 起以 summary.numTrade 為後備核對 = 12; 見下 digest2)、
-            //  因子名含 _vbs_(cls 之第 3 類)、比較符號 '>='(帳本當作 '<'、meta.rule.nSymOther = 1); 值取自發布版(1.0.30)於同一份合成資料之輸出
+            //  因子名含 _vbs_(cls 之第 3 類)、值取自發布版(1.0.30)於同一份合成資料之輸出(當時第 5 隻之比較符號為 '>=', 帳本當作 '<' 而 meta.rule.nSymOther = 1; 該寫法現在拒絕 ⇒ 改為 '<', 比對前把 nSymOther 改回 1)
             let libQ = path.join(t.dir, 'libQ')
             let optQ = {
                 key: 'SYN_4hr',
@@ -144,7 +144,7 @@ describe('帳本之起點(opt.startTime)與求解窗核對之下界(規則 R-EV-
                         delete s.numTrade
                     }
                     if (i === 5) {
-                        s.conds[0].sym = '>='
+                        s.conds[0].sym = '<'
                     }
                 },
             }
@@ -161,17 +161,21 @@ describe('帳本之起點(opt.startTime)與求解窗核對之下界(規則 R-EV-
             //鑑別前提: 輸入確含上列各形
             //排程第 564 項(1.0.48): 頂層 numTrade 缺而有 summary.numTrade 者(4 隻)改以 summary.numTrade 為後備核對 ⇒ compared 由 8 增為 12、same 同(原: 整隻不核對)
             assert.deepEqual(m0.check, { compared: 12, same: 12, diffs: [] }, '頂層 numTrade 缺者 4 隻以 summary.numTrade 核對(原: 不核對 ⇒ compared 8)')
-            assert.equal(m0.rule.nSymOther, 1)
+            assert.equal(m0.rule.nSymOther, 0)
             assert(m0.keyNames.some((k) => k.includes('_vbs_')) && m0.unit && m0.unitStat)
             assert.notEqual(m0.key, PIN_Q.key, '費率逐隻相異 ⇒ 入鍵')
             //帳本之各檔與 meta 之其餘各鍵不變: 把 meta.check 改回改前之值(compared 8、same 8)後之指紋 = 發布版(1.0.30)所得之釘死值(PIN_Q.digest); 現行之指紋 = PIN_Q.digest2(只多 check.compared / same 之改變)
+            let symBack = (key) => (m) => {
+                keyBack(key)(m)
+                m.rule.nSymOther = 1
+            }
             let revertCheck = (m) => {
-                keyBack(PIN_Q.key)(m)
+                symBack(PIN_Q.key)(m)
                 m.check.compared = 8
                 m.check.same = 8
             }
             assert.equal(ledgerDigestOf(d[0], revertCheck), PIN_Q.digest, '改回 compared 8 / same 8 後 ⇒ 與發布版逐位相同(只有 meta.check 變)')
-            assert.equal(ledgerDigestOf(d[0], keyBack(PIN_Q.key)), PIN_Q.digest2, '除帳本鍵外同 1.0.48 起之值')
+            assert.equal(ledgerDigestOf(d[0], symBack(PIN_Q.key)), PIN_Q.digest2, '除帳本鍵外同 1.0.48 起之值')
             //費率皆為預設者: 鍵與各檔皆與加入費率入鍵之規則前相同
             let libF = path.join(t.dir, 'libQ_fee')
             writeSynthLib(libF, {
@@ -182,7 +186,7 @@ describe('帳本之起點(opt.startTime)與求解窗核對之下界(規則 R-EV-
                 },
             })
             let mF = await buildLedger({ ...base, libraryRoot: libF, outDir: path.join(t.dir, 'qF') })
-            assert.deepEqual([mF.key, ledgerDigestOf(path.join(t.dir, 'qF'))], [PIN_Q.key, PIN_Q.digestFee])
+            assert.deepEqual([mF.key, ledgerDigestOf(path.join(t.dir, 'qF'), symBack(mF.key))], [PIN_Q.key, PIN_Q.digestFee])
         })
     })
 
@@ -698,14 +702,19 @@ describe('帳本之起點(opt.startTime)與求解窗核對之下界(規則 R-EV-
             }
         })
 
-        it('WARN 以時刻比較:訓練期起點寫法不同(空格分隔)而同一時刻或較晚者不印、較早者印;訓練期起點非字串(陣列、數字、物件)或無法解析者不印', () => {
-            //R-EV-45: 以 Date.parse(`${x}Z`) 比較, 不是字串比較(空格分隔之寫法於字串比較下 'T' > ' ' 而誤報); 訓練期起點須為字串且可解析, 其餘不印(含 [] 與單元素陣列: 陣列轉字串後會被解析, 故須先判型別)
+        it('[紅] WARN 只看格式為 YYYY-MM-DDTHH:mm:ss 之訓練期起點:較早者印;不是該格式者(空格分隔、帶毫秒、不存在之日期、非字串、無法解析)不印(評估時由設定之檢查拒收)', () => {
+            //R-EV-45、R-EV-65: 訓練期起點先過 wsemi istime(與評估時之設定檢查同一判準; 原: 以 Date.parse 判斷, 2020-02-30 滾動為 3 月 1 日而照印)
             let T0 = '2020-07-01T00:00:00'
             let per = (start) => ({ train: { start, end: '2021-03-01T00:00:00' }, backtest: { start: '2021-03-01T00:00:00', end: END1 }, holdoutFrom: '2021-12-15T00:00:00' })
             for (let [name, v, doWarn] of [
                 ['same_space', '2020-07-01 00:00:00', false], //同一時刻、空格分隔
                 ['later_space', '2020-07-01 12:00:00', false], //訓練期起點較晚
-                ['earlier_space', '2020-06-30 12:00:00', true], //訓練期起點較早 ⇒ 印
+                ['earlier', '2020-06-30T12:00:00', true], //訓練期起點較早 ⇒ 印
+                ['later', '2020-07-01T12:00:00', false], //訓練期起點較晚
+                ['earlier_space', '2020-06-30 12:00:00', false], //以下四者換算後皆較早而不是該格式 ⇒ 不印
+                ['earlier_ms', '2020-06-30T12:00:00.000', false],
+                ['rolled', '2020-02-30T00:00:00', false],
+                ['dateOnly', '2020-06-30', false],
                 ['abc', 'abc', false],
                 ['arr_empty', [], false],
                 ['arr_one', ['2020-01-01T00:00:00'], false],

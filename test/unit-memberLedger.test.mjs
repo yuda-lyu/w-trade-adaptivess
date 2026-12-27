@@ -348,8 +348,8 @@ describe('成員重抽之半庫帳本(memberLedger)與命令列之 --member', fu
         //逐欄: 型別不合(換成另一種定型陣列)與長度短一者皆拒絕(keySym / keyTh / keyOr 於舊帳本為 null 則可)
         for (let k of ['off', 'keyOff', 'mode', 'tp', 'sl', 'nKeys', 'lv', 'fitNt', 'cls', 'ent', 'ext', 'pnl', 'keyIdx', 'keySym', 'keyTh', 'keyOr']) {
             let Ctor = L[k].constructor
-            let other = Ctor === Int16Array ? Int32Array : Int16Array
-            for (let [what, v] of [['型別', new other(L[k].length)], ['短一', new Ctor(L[k].length - 1)]]) {
+            let Other = Ctor === Int16Array ? Int32Array : Int16Array
+            for (let [what, v] of [['型別', new Other(L[k].length)], ['短一', new Ctor(L[k].length - 1)]]) {
                 let msg = msgOf(() => memberLedger({ ...L, [k]: v }, SALT, 0))
                 assert.equal(msg, 'invalid L: must be a ledger object (see loadLedger and memberLedger)', `${k} ${what}: ${msg}`)
             }
@@ -392,14 +392,23 @@ describe('成員重抽之半庫帳本(memberLedger)與命令列之 --member', fu
         //檢查之值即使用之值: cfg.tieSalt 之存取子(可執行呼叫端之程式)於檢查 srcIdx 之前被讀取 ⇒ 其於存取子內把 srcIdx 改成負值者,於檢查時即被拒(不是檢查後才被改而仍被使用)
         let sneaky = Int32Array.from(A0.srcIdx)
         let cfgSneaky = { ...CFG }
-        Object.defineProperty(cfgSneaky, 'tieSalt', { get: () => { sneaky[0] = -1; return 0 } })
+        let getSneaky = () => {
+            sneaky[0] = -1
+            return 0
+        }
+        Object.defineProperty(cfgSneaky, 'tieSalt', { get: getSneaky })
         let msgS = msgOf(() => makeEvaluatorRaw({ ...A0, ntStatic: nt, srcIdx: sneaky }, cfgSneaky))
         assert(/^invalid L\.srcIdx: must be /.test(msgS), `存取子改動 srcIdx: ${msgS}`)
         //cfg.tieSalt 只讀一次: 存取子第一次回 0、其後回帶 valueOf 之物件(valueOf 內改動已檢查之 srcIdx)⇒ 只讀一次者不會呼叫 valueOf, srcIdx 不被改動
         let calls = { get: 0, valueOf: 0 }
         let intact = Int32Array.from(A0.srcIdx)
         let cfgTwice = { ...CFG }
-        Object.defineProperty(cfgTwice, 'tieSalt', { get: () => (++calls.get === 1 ? 0 : { valueOf: () => { calls.valueOf++; intact[0] = -1; return 3 } }) })
+        let valueOfTwice = () => {
+            calls.valueOf++
+            intact[0] = -1
+            return 3
+        }
+        Object.defineProperty(cfgTwice, 'tieSalt', { get: () => (++calls.get === 1 ? 0 : { valueOf: valueOfTwice }) })
         let evTwice = makeEvaluatorRaw({ ...A0, ntStatic: nt, srcIdx: intact }, cfgTwice)
         assert.deepEqual(calls, { get: 1, valueOf: 0 }, 'cfg.tieSalt 只讀一次')
         assert.equal(intact[0], A0.srcIdx[0])
@@ -593,7 +602,7 @@ describe('成員重抽之半庫帳本(memberLedger)與命令列之 --member', fu
 
         it('挑選模組載入失敗(靜態檢查未過)之評估:評估紀錄之列與失敗之結果檔皆帶 member(載入失敗者亦然);未給 --member 者皆無', () => {
             let root = mkProject('cliScan')
-            fs.writeFileSync(path.join(root, 'rsi', 'work', 'w1', 'pick_bad.mjs'), "import fs from 'fs'\nexport default function pick(ctx) { return [] }\n", 'utf8')
+            fs.writeFileSync(path.join(root, 'rsi', 'work', 'w1', 'pick_bad.mjs'), 'import fs from \'fs\'\nexport default function pick(ctx) { return [] }\n', 'utf8')
             let a = run(root, [], 'pick_bad.mjs')
             let b = run(root, ['--member', '0x5bd1e995:1'], 'pick_bad.mjs')
             let z = run(root, ['--member', '0:0'], 'pick_bad.mjs') //鹽 0 / 甲半亦帶標記(不因假值而漏)

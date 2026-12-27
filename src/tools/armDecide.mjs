@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { settingsOrExit, argOf, argStrOf, cliGuard, FD_ROOT } from '../cfg.mjs'
 import { takeRoundLockOrExit } from '../arsi/roundLock.mjs'
 import { ARM_LABELS, armProposalLine } from '../arsi/records.mjs'
@@ -46,7 +47,7 @@ try {
     led = gov.ledger()
 }
 catch (err) {
-    console.error(`提案帳讀取失敗(不以空帳處理): ${String((err && err.message) || err).split('\n')[0]}`)
+    console.error(`提案帳讀取失敗(不以空帳處理): ${getErrorMessage(err).split('\n')[0]}`)
     process.exit(2)
 }
 if (typeof id !== 'string') {
@@ -108,7 +109,7 @@ catch (err) {
         console.error(err.message)
         process.exit(1)
     }
-    console.error(`審定未執行(提案帳與擴充檔皆不變): ${String((err && err.message) || err).split('\n').slice(0, 3).join(' | ')}`)
+    console.error(`審定未執行(提案帳與擴充檔皆不變): ${getErrorMessage(err).split('\n').slice(0, 3).join(' | ')}`)
     process.exit(1)
 }
 let note = r.renderError ? `;**${path.basename(fpLedgerMd)} 未能重產**(${r.renderError})` : ''

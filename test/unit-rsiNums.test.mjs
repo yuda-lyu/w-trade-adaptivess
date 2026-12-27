@@ -39,7 +39,19 @@ describe('settings.rsi / agents 之數值鍵(排程第 595 項)', function () {
                 nonNegNum: { ok: [[0, 0], [2.5, 2.5], ['0', 0], ['3.5', 3.5]], no: [-0.1, '-0.1', ...BAD] },
                 num: { ok: [[0, 0], [-5, -5], [95, 95], ['90', 90], ['-1.5', -1.5], [150, 150]], no: BAD },
                 unit: { ok: [[0, 0], [1, 1], [0.6, 0.6], ['0.5', 0.5], ['1', 1]], no: [-0.1, 1.2, '1.2', '-0.1', ...BAD] },
-                timerMin: { ok: [[1, 1], [0.5, 0.5], [120, 120], ['30', 30], [35791, 35791]], no: [0, -1, 35792, '0', '36000', ...BAD] },
+                //  [紅](R-EV-65): 上限取訊息所寫之整數(35791 分、2147483 秒); 其間之小數(35791.394… 換成毫秒因浮點誤差為 2147483647.0000002, 超過計時器上限)不收
+                timerMin: { ok: [[1, 1], [0.5, 0.5], [120, 120], ['30', 30], [35791, 35791]], no: [0, -1, 35791.1, String(2147483647 / 60000), 35792, '0', '36000', ...BAD] },
+                //計時器上限之兩側(Node 之計時器至多 2147483647 毫秒; 超過者立即觸發)
+                timerMs: { ok: [[1, 1], [2147483647, 2147483647], ['5000', 5000]], no: [0, -1, 2147483648, ...BAD] },
+                timerSec: { ok: [[0.5, 0.5], [2147483, 2147483]], no: [0, -1, 2147483.1, 2147483.647, 2147483.648, ...BAD] },
+                waitSec: { ok: [[0, 0], [2147483, 2147483]], no: [-0.1, 2147483.1, 2147483.647, 2147483.648, ...BAD] },
+                waitMin: { ok: [[0, 0], ['0.5', 0.5], [35791, 35791]], no: [-0.1, 35791.1, 2147483647 / 60000, 35792, ...BAD] },
+            }
+            //收受之最大值換成毫秒皆不超過計時器之上限
+            for (let [kind, ms] of [['timerMin', 60000], ['waitMin', 60000], ['timerSec', 1000], ['waitSec', 1000]]) {
+                for (let [v] of T[kind].ok) {
+                    assert(Number(v) * ms <= 2147483647, `${kind} ${v}`)
+                }
             }
             let nOk = 0
             let nNo = 0
@@ -404,15 +416,17 @@ describe('settings.rsi / agents 之數值鍵(排程第 595 項)', function () {
             })
         }
 
-        it('其餘不變: rule / grade 之鍵序與預設(meanMin、worstPhaseMin 在前; enabled、pAbove、pBelow、pStrong、splits、matchSides 之序)、未知之鍵與 enabled / matchSides 照舊展開; 合法輸入之輸出逐位同修前', () => {
+        it('其餘不變: rule / grade 之鍵序與預設(meanMin、worstPhaseMin 在前; enabled、pAbove、pBelow、pStrong、splits、matchSides 之序)、合法輸入之輸出逐位同修前; 不認得之鍵拒絕(R-EV-65; 1.0.113 以前照舊展開)', () => {
             assert.deepEqual(Object.keys(backtestCfg({}).rule), ['meanMin', 'worstPhaseMin'])
             assert.deepEqual(Object.keys(backtestCfg({}).grade), ['enabled', 'pAbove', 'pBelow', 'pStrong', 'splits', 'matchSides'])
             assert.deepEqual(backtestCfg({}).grade, { enabled: true, pAbove: 0.05, pBelow: 0.95, pStrong: 0.01, splits: 2, matchSides: true })
-            let c = backtestCfg({ backtest: { rule: { worstPhaseMin: 1, meanMin: 2, extra: 'x' }, grade: { splits: 3, matchSides: false, enabled: false, pAbove: 0.1, other: 7 } } })
-            assert.deepEqual(c.rule, { meanMin: 2, worstPhaseMin: 1, extra: 'x' })
-            assert.deepEqual(Object.keys(c.rule), ['meanMin', 'worstPhaseMin', 'extra'])
-            assert.deepEqual(c.grade, { enabled: false, pAbove: 0.1, pBelow: 0.95, pStrong: 0.01, splits: 3, matchSides: false, other: 7 })
-            assert.deepEqual(Object.keys(c.grade), ['enabled', 'pAbove', 'pBelow', 'pStrong', 'splits', 'matchSides', 'other'])
+            let c = backtestCfg({ backtest: { rule: { worstPhaseMin: 1, meanMin: 2 }, grade: { splits: 3, matchSides: false, enabled: false, pAbove: 0.1 } } })
+            assert.deepEqual(c.rule, { meanMin: 2, worstPhaseMin: 1 })
+            assert.deepEqual(Object.keys(c.rule), ['meanMin', 'worstPhaseMin'])
+            assert.deepEqual(c.grade, { enabled: false, pAbove: 0.1, pBelow: 0.95, pStrong: 0.01, splits: 3, matchSides: false })
+            assert.deepEqual(Object.keys(c.grade), ['enabled', 'pAbove', 'pBelow', 'pStrong', 'splits', 'matchSides'])
+            assert.throws(() => backtestCfg({ backtest: { rule: { extra: 'x' } } }), /^Error: invalid backtest\.rule: must only have keys meanMin, worstPhaseMin$/)
+            assert.throws(() => backtestCfg({ backtest: { grade: { other: 7 } } }), /^Error: invalid backtest\.grade: must only have keys enabled, pAbove, pBelow, pStrong, splits, matchSides$/)
             //enabled: false 之判定與 matchSides 不經本次之取值(布林類; 不屬本項)
             assert.strictEqual(backtestCfg({ backtest: { grade: { enabled: false } } }).grade.enabled, false)
         })

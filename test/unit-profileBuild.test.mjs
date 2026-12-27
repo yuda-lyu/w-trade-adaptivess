@@ -687,6 +687,18 @@ describe('策略之側寫與行為群之建置(規則 R-EV-60)', function () {
             assert.equal(msgOf(() => warmupOf(L, 10)), 'invalid K-line file: must be readable JSON')
         })
 
+        it('[紅] K 線檔有任一列之時間不是 YYYY-MM-DDTHH:mm:ss(不存在之日期、帶毫秒、無時間、非物件)⇒ 拋固定訊息(同建帳本之判準; 原: 滾動為另一日或靜默略過該列)', () => {
+            let msg = 'invalid K-line file: must have bar times in the format YYYY-MM-DDTHH:mm:ss'
+            let base = rows[rows.length - 1]
+            for (let bad of [{ ...base, time: '2022-02-30T00:00:00' }, { ...base, time: '2022-01-05' }, { ...base, time: undefined }, { ...base, time: 20220105 }, null, 'x']) {
+                write([...rows, bad])
+                assert.equal(msgOf(() => warmupOf(L, 10)), msg, JSON.stringify(bad))
+            }
+            //全檔帶毫秒: 原照收
+            write(rows.map((x) => ({ ...x, time: `${x.time}.000` })))
+            assert.equal(msgOf(() => warmupOf(L, 10)), msg)
+        })
+
         it('成交量缺值或非數字之列:以 buildLedger 由同一份 K 線檔建出之帳本(px 記缺值 NaN)核對通過;成交量之數值不同仍拒', async () => {
             let lib = path.join(t.dir, 'lib_vol')
             writeSynthLib(lib, { key: 'SYN_1day', barHours: 24, nBars: 200, n: 4 })

@@ -95,6 +95,9 @@ describe('命令列之「模式 × 旗標」與 g_backtest.mjs --seed 之拒收(
                 if (/\bonlyOf\(\)/.test(txt)) {
                     out.add('only')
                 }
+                if (/\bextListOf\(\)/.test(txt)) {
+                    out.add('ext')
+                }
                 out.delete('mode')
                 return [...out].sort()
             }

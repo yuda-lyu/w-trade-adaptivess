@@ -70,6 +70,61 @@ describe('命令列對 L.ntStatic 之接線:g_eval.mjs 之兩條路徑(帳本涵
         assert(r.nt.some((v, s) => v < full[s]), '合成帳本於訓練期以後確有進場(否則上列比對無意義)')
     })
 
+    it('[對照] g_eval.mjs:回測期起點早於帳本起點 ⇒ 自帳本之第一根起評估(與起點 = 帳本起點者之指標相同), 評估起點之記錄仍為設定之起點', () => {
+        //R-EV-65: 評估器之 fromBar 須為非負整數; 命令列之起點為設定之時刻, 早於帳本者不因此拒絕, 記錄亦不改寫為帳本起點
+        let evalAt = (name, start) => {
+            let root = mkProject(name, 2400)
+            let fpS = path.join(root, 'settings.json')
+            let st = JSON.parse(fs.readFileSync(fpS, 'utf8'))
+            st.periods.backtest.start = start
+            fs.writeFileSync(fpS, JSON.stringify(st), 'utf8')
+            fs.writeFileSync(path.join(root, 'pick_all.mjs'), 'export default function pick(ctx) { return [0, 1, 2, 3, 4, 5] }\n', 'utf8')
+            let fp = path.join(root, 'out.json')
+            let env = { ...process.env, ARSI_ROOT: root }
+            delete env.ARSI_HARNESS
+            let r = spawnSync(process.execPath, [path.join(FD_ROOT, 'src', 'cli', 'eval.mjs'), '--pick', path.join(root, 'pick_all.mjs'), '--mode', 'quick', '--out', fp], { cwd: root, env, windowsHide: true, encoding: 'utf8' })
+            assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`.slice(0, 800))
+            return JSON.parse(fs.readFileSync(fp, 'utf8')).metrics
+        }
+        let m0 = evalAt('startEq', '2022-07-01T00:00:00')
+        let m1 = evalAt('startEarly', '2022-06-01T00:00:00')
+        assert.equal(m0.period.evalFrom, '2022-07-01T00:00:00')
+        assert.equal(m1.period.evalFrom, '2022-06-01T00:00:00')
+        assert.equal(m1.period.firstEvalDecision, m0.period.firstEvalDecision)
+        //其餘指標逐值相同(ms 為耗時, 每次執行皆不同)
+        let strip = (m) => ({ ...m, ms: null, period: { ...m.period, evalFrom: null } })
+        assert.deepEqual(strip(m1), strip(m0))
+    })
+
+    it('[對照] g_eval.mjs:擴充診斷載入失敗、參考模組拋錯、挑選函數拋錯 ⇒ 結果檔帶原因; 訊息為空者記 Error', () => {
+        //R-EV-65 ⑧ 之取錯誤訊息: 三處皆須有非空之原因(單一診斷或參考模組之失敗不影響正本)
+        let root = mkProject('why', 2400)
+        let put = (rel, s) => fs.writeFileSync(path.join(root, rel), s, 'utf8')
+        put('pick_all.mjs', 'export default function pick(ctx) { return [0, 1, 2, 3, 4, 5] }\n')
+        put('ref_msg.mjs', 'export default function pick(ctx) { throw new Error("ref-reason") }\n')
+        put('ref_empty.mjs', 'export default function pick(ctx) { throw new Error("") }\n')
+        put('pick_empty.mjs', 'export default function pick(ctx) { throw new Error("") }\n')
+        put('rsi/toolbox/metrics/bad_msg.mjs', 'throw new Error("ext-reason")\nexport default function (api) { return { text: "" } }\n')
+        put('rsi/toolbox/metrics/bad_empty.mjs', 'throw new Error("")\nexport default function (api) { return { text: "" } }\n')
+        let fp = path.join(root, 'out.json')
+        let evalWith = (pick, ...args) => {
+            let env = { ...process.env, ARSI_ROOT: root }
+            delete env.ARSI_HARNESS
+            let r = spawnSync(process.execPath, [path.join(FD_ROOT, 'src', 'cli', 'eval.mjs'), '--pick', path.join(root, pick), '--out', fp, ...args], { cwd: root, env, windowsHide: true, encoding: 'utf8' })
+            return { status: r.status, out: `${r.stdout}\n${r.stderr}`, json: JSON.parse(fs.readFileSync(fp, 'utf8')) }
+        }
+        let r1 = evalWith('pick_all.mjs', '--mode', 'full', '--ref', `${path.join(root, 'ref_msg.mjs')},${path.join(root, 'ref_empty.mjs')}`)
+        assert.equal(r1.status, 0, r1.out.slice(0, 800))
+        assert.deepEqual(r1.json.metrics.ext, { bad_empty: { error: '載入失敗: Error' }, bad_msg: { error: '載入失敗: ext-reason' } })
+        assert.deepEqual(r1.json.refOverlaps.map((x) => x.error), ['ref-reason', 'Error'])
+        let r2 = evalWith('pick_nt.mjs', '--mode', 'quick')
+        assert.equal(r2.status, 3, r2.out.slice(0, 800))
+        assert(r2.json.ok === false && r2.json.code === 'PICK_RUN' && r2.json.error.startsWith('NT '), JSON.stringify(r2.json).slice(0, 300))
+        let r3 = evalWith('pick_empty.mjs', '--mode', 'quick')
+        assert.equal(r3.status, 3, r3.out.slice(0, 800))
+        assert.equal(r3.json.error, 'Error')
+    })
+
     it('g_eval.mjs:帳本只涵蓋訓練期(600 棒 ≤ 訓練期終點;--period train 之診斷)⇒ 照常建評估器(L.ntStatic 恆給), ctx.meta.ntAll = 帳本全期之進場數', () => {
         let root = mkProject('narrow', 600)
         let r = ntOf(root, ['--period', 'train'])

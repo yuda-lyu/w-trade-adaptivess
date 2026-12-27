@@ -4,8 +4,19 @@ import crypto from 'crypto'
 import genKLinesTpSl from 'w-trade-backtest/src/genKLinesTpSl.mjs'
 import settleOrderPnl from 'w-trade-backtest/src/settleOrderPnl.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
+import isestr from 'wsemi/src/isestr.mjs'
+import istime from 'wsemi/src/istime.mjs'
+import fsReadJson from 'wsemi/src/fsReadJson.mjs'
+import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
+import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
+import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
+import fsWriteBufferAtomic from 'wsemi/src/fsWriteBufferAtomic.mjs'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { normUnit, unitKeyOf } from './unit.mjs'
 import { normBarHours } from './barGrid.mjs'
+import { sectOf } from './cfgNum.mjs'
 
 
 //訂單帳本之建置: 把策略庫之每隻策略於 [數據起點, endTime) 之逐張訂單(進場棒、出場棒、每單位損益)一次算出並存成緊湊二進位
@@ -25,6 +36,8 @@ import { normBarHours } from './barGrid.mjs'
 //  每根之時長(規則 R-EV-44): barHours 須整除 24 小時(每日棒數為整數; 例 1、2、4、6、12、24), 不合者於讀任何檔之前拋錯; 數字字串通過即轉為數值;
 //    策略檔帶 settings.intervalSec(每根秒數之宣告)者須等於 barHours × 3600, 不合者拋錯(不寫出; 防混入另一週期之策略); 未帶者不檢
 //    外部序列對不到棒之比例上限 seriesOffGridMax(選配; 0 ~ 1): 給者, 任一序列之「時間落在帳本範圍內而對不到棒之開盤時間」之列占比超過即拋錯(不寫出); 未給 ⇒ 只記錄(行為不變)
+//  範圍之參數(規則 R-EV-65): endTime 與 startTime 須為 YYYY-MM-DDTHH:mm:ss(K 線檔各列之 time 亦須為此格式: 取捨以字串比較, 格式不同者會多收或少收 K 線); limit 給了而非非負整數、
+//    seriesDir 給了而非非空字串者拋錯, 不當成未給(未給 = 全庫、不建入外部序列); endTime、startTime、limit、seriesDir 於讀任何檔之前檢查
 //  帳本之起點 startTime(選配; 規則 R-EV-45; 與 endTime 對稱, 含): K 線取 startTime ≤ time < endTime, time0 = startTime —— 策略庫之 K 線因因子之暖機而早於求解窗(訓練期)之起點者, 帳本得自求解窗起點起算
 //    (不給 ⇒ 自 K 線檔之第一根起, 帳本與未加入本功能時逐位相同); 須為 K 線檔內某一根之開盤時間(與 K 線同一字串格式)且早於 endTime, 不合者於寫出之前拋錯; 起點之後之 K 線不滿 100 根者拋 invalid startTime: must leave at least 100 bars before endTime;
 //    給了起點之帳本 ≡ 未給者「只留進場棒 ≥ 起點所對應之棒、棒序平移」: 進場棒、出場棒(未結者仍為 -1)、損益逐單相同, 逐棒之欄(因子、外部序列、K 線、基礎單位名義)為原欄之切片(first-touch 只依該棒之後之 K 線, 名義只依該棒之收盤價);
@@ -38,6 +51,7 @@ import { normBarHours } from './barGrid.mjs'
 //    資料有缺值者, 帳本鍵另含缺值之位置(K 線各欄、各因子各在哪幾根棒; 位置不同即內容不同 ⇒ 不得同鍵); 沒有缺值者各檔與鍵不變
 //  策略檔之數值(規則 R-EV-63 ⑧; 與回測套件同一口徑): 門檻 conds[].th 未給或 null 為 0; 費率 settings.rFee 未給或 null 為 0.0005; 止盈 settings.rTakeProfit 與止損 settings.rStopLoss 未給或 null 為不設(該線永不觸及);
 //    皆收數字字串(轉為數值後才使用), 其餘無效者(費率另含負數; 止盈與止損另含 0 與負數)於寫出之前拋錯, 不改用預設
+//    比較方向 conds[].sym 未給為 '>'、組合 conds[].opr 未給或 null 為 'and'; 給了而不是 '>' 或 '<'(sym 含 null)、不是 'and' 或 'or' 者拋錯(規則 R-EV-65; 原: 其他之 sym 一律當 '<'、其他之 opr 一律當 'and')
 //    入帳本鍵者(鍵之其餘輸入不含這些值): 有效費率不等於 0.0005 之各策略之費率(數值; 損益依之); 止盈或止損以數字字串給或不設之各策略之兩值(字串原以字串相加算出場價, 內容改變 ⇒ 不得同鍵); 沒有這兩類者鍵不變
 /**
  * 帳本格式版本號, 併入帳本鍵(meta.key)之雜湊與 meta.version
@@ -46,6 +60,11 @@ import { normBarHours } from './barGrid.mjs'
  */
 let LEDGER_VERSION = 1
 
+//帳本終點不合之訊息(規則 R-EV-65; 不帶輸入值)
+let END_TIME_MSG = 'invalid endTime: must be a time string YYYY-MM-DDTHH:mm:ss (no milliseconds and no time zone)'
+//K 線檔不合之訊息(規則 R-EV-65): 讀不到、不是 JSON、不是陣列(前者)與時間格式(後者)
+let OHLC_FILE_MSG = 'invalid keyOhlc: must be the name of a readable JSON file (an array of bars) in the ohlc folder of libraryRoot'
+let OHLC_TIME_MSG = 'invalid keyOhlc: must be the name of a K-line file whose bar times are all in the format YYYY-MM-DDTHH:mm:ss'
 //帳本起點不合之訊息(規則 R-EV-45; 型別不合與「不是 K 線之棒」「不早於 endTime」共用; 不帶輸入值)
 let START_TIME_MSG = 'invalid startTime: must be the open time of a bar of the K lines (a time string in the same format as the K lines) and earlier than endTime'
 //起點之後(至 endTime 之前)之 K 線不滿 100 根之訊息(只於給了起點時用; 未給者沿用 K 線過少之原訊息; 不帶輸入值)
@@ -60,15 +79,71 @@ let FEE_DEF = 0.0005
 //LINE_NONE, 不設止盈或止損之值: 存於 tp.f32、sl.f32 亦為 Infinity(排序時居該側之末; 比較恆為「較寬」)
 let LINE_NONE = Infinity
 
-//setNumOf, 策略檔之一個數值設定(規則 R-EV-63 ⑧): 未給(undefined 或 null)取 def; 數字原樣、數字字串轉為數值; 其餘(含不合 opt 之範圍者)拋錯(訊息不帶輸入值)
-let setNumOf = (v, def, name, desc, opt) => {
-    if (v === undefined || v === null) {
-        return def
+//setNumOf, 策略檔之一個數值設定(規則 R-EV-63 ⑧): 未給(undefined 或 null)取 def; 數字原樣(含 -0)、數字字串轉為數值; 其餘(含不合 opt 之範圍者)拋錯(訊息不帶輸入值)
+let setNumOf = (rd, key, def, desc, opt) => Number(rd.strict(key, def, (v) => isenum(v, opt), desc))
+
+//readJsonReq, 讀取一個必要之 JSON 檔: 讀不到或不是 JSON ⇒ 拋固定訊息(不帶路徑; 錯誤帶原系統錯誤碼)
+let readJsonReq = (fp, msg) => chkFsResult(fsReadJson(fp), msg)
+
+//listJson, 資料夾內之 .json 檔名(依字典序); 讀不到 ⇒ 拋固定訊息(不帶路徑)
+let listJson = (fd, msg) => {
+    let fns
+    try {
+        fns = fs.readdirSync(fd)
     }
-    if (!isenum(v, opt)) {
-        throw new Error(`invalid ${name}: must be ${desc}`)
+    catch (err) {
+        throw Object.assign(new Error(msg), { code: err.code })
     }
-    return Number(v)
+    return fns.filter((f) => f.endsWith('.json')).sort()
+}
+
+//strategyOf, 一隻策略檔之設定(檢查並轉換; 未給者取預設): { md, rtp, rsl, fee, bLineNum, conds: [{ key, gt, th, isOr }] }
+//  不合者拋 invalid <欄> of strategy <檔名>: must be …(不帶輸入值; 檔名於 catch 補上 —— 讀取器之名稱有字數上限, 不能含檔名)
+//  condKeyOk(key) 為因子名是否在因子夾; barSec 為每根秒數
+let strategyOf = (s, file, barSec, condKeyOk) => {
+    try {
+        let rs = sectOf(s === undefined || s === null ? NaN : s, 'content')
+        let md = rs.read('mode')
+        if (md !== 'long' && md !== 'short') {
+            throw new Error('invalid mode: must be long or short')
+        }
+        let st = sectOf(rs.read('settings'), 'settings')
+        //每根秒數之宣告(規則 R-EV-44): 有帶者須等於 barHours × 3600(數字或數字字串); 未帶者不檢
+        let isec = st.read('intervalSec')
+        if (isec !== undefined && isec !== null && !(isenum(isec) && Number(isec) === barSec)) {
+            throw new Error('invalid settings.intervalSec: must equal barHours * 3600')
+        }
+        let rtp = setNumOf(st, 'rTakeProfit', LINE_NONE, 'a positive number', { gt: 0 })
+        let rsl = setNumOf(st, 'rStopLoss', LINE_NONE, 'a positive number', { gt: 0 })
+        let fee = setNumOf(st, 'rFee', FEE_DEF, 'a non-negative number', { min: 0 })
+        let bLineNum = typeof st.read('rTakeProfit') === 'number' && typeof st.read('rStopLoss') === 'number'
+        let conds = rs.read('conds')
+        if (!Array.isArray(conds) || conds.length === 0) {
+            throw new Error('invalid conds: must be a non-empty array')
+        }
+        conds = conds.map((c, i) => {
+            let rc = sectOf(c === undefined || c === null ? NaN : c, `conds[${i}]`)
+            let key = rc.read('key')
+            if (!condKeyOk(key)) {
+                throw new Error(`invalid conds[${i}].key: must be a factor in the param folder`)
+            }
+            //比較方向: 未給(undefined)為 '>'; null 不是未給(舊資料之 null 曾被當成 '<', 改當 '>' 會使方向靜默反轉; 與回測套件同一口徑)
+            if (rc.read('sym') === null) {
+                throw new Error(`invalid conds[${i}].sym: must be one of '>', '<'`)
+            }
+            let sym = rc.strictEnum('sym', '>', ['>', '<'])
+            let opr = rc.strictEnum('opr', 'and', ['and', 'or'])
+            return { key, gt: sym === '>', th: setNumOf(rc, 'th', 0, 'a finite number'), isOr: opr === 'or' }
+        })
+        return { md, rtp, rsl, fee, bLineNum, conds }
+    }
+    catch (err) {
+        let m = /^invalid ([^:]+): (.*)$/.exec(getErrorMessage(err))
+        if (m === null) {
+            throw err
+        }
+        throw new Error(`invalid ${m[1]} of strategy ${file}: ${m[2]}`)
+    }
 }
 
 //notionalRangeOf, 各棒之基礎單位名義之最小與最大(略過收盤缺值之棒之 NaN); 一根也沒有者皆為 null
@@ -115,7 +190,11 @@ let grow = (Ctor, cap) => {
     }
 }
 
-let writeBin = (fp, ta) => fs.writeFileSync(fp, Buffer.from(ta.buffer, ta.byteOffset, ta.byteLength))
+//rmFile, 移除帳本夾內之一個舊檔(不存在者不動; 失敗 ⇒ 拋固定訊息, 只帶檔名)
+let rmFile = (fp) => chkFsResult(fsDeleteFileSafe(fp), `failed to remove the old ledger file ${path.basename(fp)}`)
+
+//writeBin, 寫出一個定型陣列(同夾暫存檔再改名; 失敗 ⇒ 拋固定訊息, 只帶欄之檔名)
+let writeBin = (fp, ta) => chkFsResult(fsWriteBufferAtomic(fp, new Uint8Array(ta.buffer, ta.byteOffset, ta.byteLength)), `failed to write the ledger file ${path.basename(fp)}`)
 
 //外部序列之名稱: 英文字母起首, 其後英數或底線, 至多 32 字(作為 ctx.series 之引數與檔名; 底線起首者為略過之檔, 故不在其內)
 let RE_SERIES_NAME = /^[A-Za-z][A-Za-z0-9_]{0,31}$/
@@ -216,12 +295,12 @@ let alignSeries = (arr, kpTimeInd, n, stat = null) => {
  * @param {Object} opt 輸入設定物件
  * @param {String} opt.libraryRoot 輸入策略庫根資料夾路徑(其下需有 ohlc、param、strategies 子資料夾)
  * @param {String} opt.keyOhlc 輸入K線檔鍵名(讀取 libraryRoot/ohlc/<keyOhlc>.json)
- * @param {String} opt.endTime 輸入截止時間字串(無時區, 不含)
+ * @param {String} opt.endTime 輸入截止時間字串(YYYY-MM-DDTHH:mm:ss, 無時區、無毫秒, 不含; 不合者於讀任何檔之前拋 invalid endTime…; K 線檔各列之 time 亦須為此格式, 不合者拋 invalid keyOhlc…)
  * @param {String} [opt.startTime=null] 輸入帳本起點時間字串(無時區, 含; 選配; 規則 R-EV-45): 給者, K 線取 startTime ≤ time < endTime、帳本之 time0 = startTime; 須為 K 線檔內某一根之開盤時間(與 K 線同一字串格式)且早於 endTime, 不合者於寫出之前拋 invalid startTime…(起點之後之 K 線不滿 100 根者亦然); 型別不合(非字串或無法解析)者於讀任何檔之前拋出,預設null(自 K 線檔之第一根起; 帳本與未加入本功能時逐位相同)
  * @param {String} opt.outDir 輸入帳本輸出資料夾路徑
  * @param {Number} [opt.barHours=4] 輸入每根K棒小時數(須整除 24 小時; 數字或數字字串; 不合者於讀任何檔之前拋 invalid barHours…),預設4
- * @param {Integer} [opt.limit=0] 輸入只取前幾隻策略(0為全部),預設0
- * @param {String} [opt.seriesDir=null] 輸入外部序列資料夾路徑(選配; 其下每個 <名>.json 為一條序列 [{ time, value }], time 為K棒之開盤時間, 檔名以底線起首者略過; 名稱須英文字母起首、其後英數或底線、至多32字),預設null(不建入; 資料夾不存在者亦不建入並於記錄註明)
+ * @param {Integer} [opt.limit=0] 輸入只取前幾隻策略(0為全部; 整數或整數字串; 給了而非非負整數者於讀任何檔之前拋 invalid limit…),預設0
+ * @param {String} [opt.seriesDir=null] 輸入外部序列資料夾路徑(選配; 其下每個 <名>.json 為一條序列 [{ time, value }], time 為K棒之開盤時間, 檔名以底線起首者略過; 名稱須英文字母起首、其後英數或底線、至多32字),預設null(不建入; 資料夾不存在者亦不建入並於記錄註明; 給了而非非空字串者於讀任何檔之前拋 invalid seriesDir…)
  * @param {Object} [opt.unit=null] 輸入基礎單位之設定(選配; 規則 R-EV-43){ rule: { stepSize, minQty, minNotional, asOf?, source? }, buffer = 0.1, uIni }: 給者另存每根棒之基礎單位名義(unit.f64; 收盤為缺值之棒為 NaN)、meta.unit 與 meta.unitStat, 交易規則與緩衝入帳本鍵; 單一策略之全期最大同時持倉名義只記錄(最大者與超過 uIni 之隻數; 不拋錯、照寫出); 不合者拋 invalid unit…之錯誤,預設null(不啟用; 帳本與未加入本功能時逐位相同)
  * @param {Number} [opt.seriesOffGridMax=null] 輸入外部序列對不到棒之比例上限(0 ~ 1; 數字或數字字串; 選配; 規則 R-EV-44): 給者, 任一序列之時間落在帳本範圍內而對不到棒之列之占比超過即拋 invalid series…(不寫出); 不合者於讀任何檔之前拋 invalid seriesOffGridMax…,預設null(只記錄; 行為不變)
  * @param {Function} [opt.log=console.log] 輸入記錄函數,預設console.log
@@ -243,9 +322,20 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
             throw new Error('invalid seriesOffGridMax: must be a number from 0 to 1')
         }
     }
-    //帳本之起點(規則 R-EV-45; 選配): 型別於讀任何檔之前檢查(須為可解析之時間字串); 「是 K 線檔內某一根之開盤時間且早於 endTime」須讀 K 線檔才能判定, 於其後、任何寫出之前檢查; 訊息不帶輸入值
+    //範圍之參數(規則 R-EV-65): 先於讀任何檔檢查; 給了而無效即拒絕(endTime 之毫秒會使以字串比較之截斷多收一根; limit、seriesDir 之無效值原當成未給 = 全庫、不建入外部序列)
+    if (!istime(endTime)) {
+        throw new Error(END_TIME_MSG)
+    }
+    limit = limit === undefined || limit === null ? 0 : (iseint(limit, { min: 0 }) ? Number(limit) : NaN)
+    if (!(limit >= 0)) {
+        throw new Error('invalid limit: must be a non-negative integer (0 for all strategies)')
+    }
+    if (seriesDir !== undefined && seriesDir !== null && !isestr(seriesDir)) {
+        throw new Error('invalid seriesDir: must be a non-empty string')
+    }
+    //帳本之起點(規則 R-EV-45; 選配): 型別於讀任何檔之前檢查(格式同 endTime); 「是 K 線檔內某一根之開盤時間且早於 endTime」須讀 K 線檔才能判定, 於其後、任何寫出之前檢查; 訊息不帶輸入值
     let hasStart = startTime !== undefined && startTime !== null
-    if (hasStart && !(typeof startTime === 'string' && Number.isFinite(Date.parse(`${startTime}Z`)))) {
+    if (hasStart && !istime(startTime)) {
         throw new Error(START_TIME_MSG)
     }
     //基礎單位之設定(規則 R-EV-43): 先於讀任何檔檢查(不合者不耗時)
@@ -265,7 +355,13 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     }
 
     //ohlc(於 endTime 截斷)
-    let arrAll = JSON.parse(fs.readFileSync(path.join(libraryRoot, 'ohlc', `${keyOhlc}.json`), 'utf8'))
+    let arrAll = readJsonReq(path.join(libraryRoot, 'ohlc', `${keyOhlc}.json`), OHLC_FILE_MSG)
+    if (!Array.isArray(arrAll)) {
+        throw new Error(OHLC_FILE_MSG)
+    }
+    if (!arrAll.every((r) => r && istime(r.time))) {
+        throw new Error(OHLC_TIME_MSG)
+    }
     //起點(規則 R-EV-45): 須為 K 線檔內某一根之開盤時間且早於 endTime(與 endTime 同樣以字串比較); 不合者於任何寫出之前拋錯
     if (hasStart && !(startTime < endTime && arrAll.some((r) => r.time === startTime))) {
         throw new Error(START_TIME_MSG)
@@ -309,13 +405,13 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
 
     //因子序列對位(缺值 NaN)
     let fdParam = path.join(libraryRoot, 'param')
-    let keyNames = fs.readdirSync(fdParam).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort()
+    let keyNames = listJson(fdParam, 'invalid libraryRoot: must have a readable param folder').map((f) => f.slice(0, -5)).sort()
     let keyIdxOf = new Map(keyNames.map((k, i) => [k, i]))
     let aligned = new Array(keyNames.length)
     //missAt, 各因子「有此時間點而值為缺值」之棒(1; 沒有者為 null): 與「無此時間點」皆存為 NaN, 而進場之判定不同(規則 R-EV-63)
     let missAt = new Array(keyNames.length).fill(null)
     for (let i = 0; i < keyNames.length; i++) {
-        let arr = JSON.parse(fs.readFileSync(path.join(fdParam, `${keyNames[i]}.json`), 'utf8'))
+        let arr = readJsonReq(path.join(fdParam, `${keyNames[i]}.json`), `invalid factor file ${keyNames[i]}.json: must be a readable JSON file`)
         let a = new Float64Array(n).fill(NaN)
         for (let v of arr) {
             let ind = kpTimeInd.get(v.time)
@@ -351,23 +447,17 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     let seriesNames = []
     let alignedSer = []
     let stats = []
-    if (seriesDir) {
+    if (seriesDir !== undefined && seriesDir !== null) {
         if (!fs.existsSync(seriesDir)) {
             log(`注意: 外部序列夾不存在, 不建入外部序列: ${seriesDir}`)
         }
         else {
-            seriesNames = fs.readdirSync(seriesDir).filter((f) => f.endsWith('.json') && !f.startsWith('_')).map((f) => f.slice(0, -5)).sort()
+            seriesNames = listJson(seriesDir, 'invalid seriesDir: must be a readable folder').filter((f) => !f.startsWith('_')).map((f) => f.slice(0, -5)).sort()
             for (let nm of seriesNames) {
                 if (!RE_SERIES_NAME.test(nm)) {
                     throw new Error(`外部序列之名稱不合(英文字母起首, 其後英數或底線, 至多 32 字): ${nm}`)
                 }
-                let arr
-                try {
-                    arr = JSON.parse(fs.readFileSync(path.join(seriesDir, `${nm}.json`), 'utf8'))
-                }
-                catch (err) {
-                    throw new Error(`外部序列檔 ${nm}.json 讀取或解析失敗: ${err.message}`)
-                }
+                let arr = readJsonReq(path.join(seriesDir, `${nm}.json`), `外部序列檔 ${nm}.json 讀取或解析失敗`)
                 if (!Array.isArray(arr)) {
                     throw new Error(`外部序列檔 ${nm}.json 須為 [{ time, value }] 陣列`)
                 }
@@ -432,7 +522,7 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
 
     //策略
     let fdSt = path.join(libraryRoot, 'strategies')
-    let files = fs.readdirSync(fdSt).filter((f) => f.endsWith('.json')).sort()
+    let files = listJson(fdSt, 'invalid libraryRoot: must have a readable strategies folder')
     if (limit > 0) {
         files = files.slice(0, limit)
     }
@@ -454,47 +544,23 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     let keySym = grow(Int8Array, 1 << 19)
     let keyTh = grow(Float64Array, 1 << 19)
     let keyOr = grow(Uint8Array, 1 << 19)
-    let rule = { nConds: 0, nGt: 0, nLt: 0, nOr: 0, nSymOther: 0 } //nSymOther: 比較符號非 '>' / '<' 者(觸發時一律當 '<', 與既有語義相同; 應為 0)
+    let rule = { nConds: 0, nGt: 0, nLt: 0, nOr: 0, nSymOther: 0 } //nSymOther: 比較符號非 '>' / '<' 者; 此類策略檔一律拒收(規則 R-EV-65)⇒ 恆為 0, 只為 meta 之形不變而保留
     let feeKey = [] //有效費率不等於預設之各策略「策略序號:費率」(入帳本鍵)
     let lineKey = [] //止盈或止損以數字字串給或不設之各策略「策略序號:止盈:止損」(入帳本鍵)
     let nUnsettled = 0
     let chk = { n: 0, same: 0, diffs: [], skipped: 0, skippedFirst: null } //skippedFirst: 第一個被略過者之檔名與其起點欄(只供記錄, 不入 meta);與策略檔所存求解窗成交數之一致性(求解窗終點於帳本範圍內者); skipped: 求解窗起點不在本帳本之棒上而未納入核對之隻數(規則 R-EV-45)
     for (let si = 0; si < ns; si++) {
-        let s = JSON.parse(fs.readFileSync(path.join(fdSt, files[si]), 'utf8'))
-        let md = s.mode
-        if (md !== 'long' && md !== 'short') {
-            throw new Error(`invalid mode of strategy ${files[si]}: must be long or short`)
-        }
-        let st = s.settings || {}
-        //每根秒數之宣告(規則 R-EV-44): 有帶者須等於 barHours × 3600(數字或數字字串); 未帶者不檢
-        let isec = st.intervalSec
-        if (isec !== undefined && isec !== null && !(isenum(isec) && Number(isec) === barSec)) {
-            throw new Error(`invalid settings.intervalSec of strategy ${files[si]}: must equal barHours * 3600`)
-        }
-        let rtp = setNumOf(st.rTakeProfit, LINE_NONE, `settings.rTakeProfit of strategy ${files[si]}`, 'a positive number', { gt: 0 })
-        let rsl = setNumOf(st.rStopLoss, LINE_NONE, `settings.rStopLoss of strategy ${files[si]}`, 'a positive number', { gt: 0 })
-        let fee = setNumOf(st.rFee, FEE_DEF, `settings.rFee of strategy ${files[si]}`, 'a non-negative number', { min: 0 })
+        let s = readJsonReq(path.join(fdSt, files[si]), `invalid content of strategy ${files[si]}: must be a readable JSON file`)
+        let { md, rtp, rsl, fee, bLineNum, conds } = strategyOf(s, files[si], barSec, (k) => keyIdxOf.has(k))
         if (fee !== FEE_DEF) {
             feeKey.push(`${si}:${fee}`)
         }
-        if (typeof st.rTakeProfit !== 'number' || typeof st.rStopLoss !== 'number') {
+        if (!bLineNum) {
             lineKey.push(`${si}:${rtp}:${rsl}`)
         }
-        let conds = s.conds
-        if (!Array.isArray(conds) || conds.length === 0) {
-            throw new Error(`invalid conds of strategy ${files[si]}: must be a non-empty array`)
-        }
-        let cs = conds.map((c, i) => {
+        let cs = conds.map((c) => {
             let ki = keyIdxOf.get(c.key)
-            if (ki === undefined) {
-                throw new Error(`invalid conds[${i}].key of strategy ${files[si]}: must be a factor in the param folder`)
-            }
-            let sym = c.sym === undefined ? '>' : c.sym
-            let opr = c.opr === 'or' ? 'or' : 'and'
-            if (sym !== '>' && sym !== '<') {
-                rule.nSymOther++
-            }
-            return { ki, arr: aligned[ki], mis: missAt[ki], gt: sym === '>', th: setNumOf(c.th, 0, `conds[${i}].th of strategy ${files[si]}`, 'a finite number'), isOr: opr === 'or' }
+            return { ki, arr: aligned[ki], mis: missAt[ki], gt: c.gt, th: c.th, isOr: c.isOr }
         })
         let ft = ftOf(md, rtp, rsl)
         let win = ft.win
@@ -655,10 +721,10 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     }
 
     //寫出
-    fs.mkdirSync(outDir, { recursive: true })
+    chkFsResult(fsCreateFolder(outDir), 'failed to create the ledger folder')
     //重建於已有帳本之資料夾時, 先移除舊之 meta.json(最後才寫新者): 寫出中途失敗或中止者, 留下之半份帳本因無 meta 而載入即失敗,
     //  不致以舊 meta 配上新欄(新舊欄長度相同時, 無從由長度察覺; 例如序列欄)
-    fs.rmSync(path.join(outDir, 'meta.json'), { force: true })
+    rmFile(path.join(outDir, 'meta.json'))
     let E = ent.done()
     let X = ext.done()
     let Pn = pnl.done()
@@ -696,17 +762,14 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
         writeBin(path.join(outDir, 'ser.f64'), ser)
     }
     else {
-        fs.rmSync(path.join(outDir, 'ser.f64'), { force: true })
+        rmFile(path.join(outDir, 'ser.f64'))
     }
     //每根棒之基礎單位名義(規則 R-EV-43; 給 unit 者): unit.f64 = Float64Array(nBars); 未給者不留檔(重建於同一資料夾時移除舊檔)
     if (nu) {
         writeBin(path.join(outDir, 'unit.f64'), uN)
     }
     else {
-        fs.rmSync(path.join(outDir, 'unit.f64'), { force: true })
-    }
-    if (rule.nSymOther > 0) {
-        log(`注意: 比較符號非 '>' / '<' 之條件 ${rule.nSymOther} 個(觸發與 keySym 皆當 '<')`)
+        rmFile(path.join(outDir, 'unit.f64'))
     }
     //標的之 K 線欄(開高低收量; 供挑選函數以 ctx.market 取決策棒以前之市況); 缺值 NaN
     let px = new Float64Array(n * 5)
@@ -719,7 +782,7 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
         px[i * 5 + 4] = r.Volumn
     }
     writeBin(path.join(outDir, 'px.f64'), px)
-    fs.writeFileSync(path.join(outDir, 'ids.json'), JSON.stringify(files), 'utf8')
+    chkFsResult(fsWriteTextAtomic(path.join(outDir, 'ids.json'), JSON.stringify(files)), 'failed to write the ledger file ids.json')
     let h = crypto.createHash('sha1')
     h.update(`${LEDGER_VERSION}|${endTime}|${time0}|${n}|${ns}|${E.length}|`)
     h.update(files.join(','))
@@ -774,7 +837,7 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
             : {}),
         buildSec: Number(((Date.now() - t0) / 1000).toFixed(1)),
     }
-    fs.writeFileSync(path.join(outDir, 'meta.json'), JSON.stringify(meta, null, 1), 'utf8')
+    chkFsResult(fsWriteTextAtomic(path.join(outDir, 'meta.json'), JSON.stringify(meta, null, 1)), 'failed to write the ledger file meta.json')
     if (chk.skipped > 0) {
         //記錄(只供閱讀, 不入 meta): 附第一個被略過者之檔名與其起點欄(JSON 字串化後截至 40 字; 字串格式與 K 線不同者即由此看出); 全數略過(一隻也未受核對)者以 WARN 起首
         let tfs = String(JSON.stringify(chk.skippedFirst.t)).slice(0, 40)

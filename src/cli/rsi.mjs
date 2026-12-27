@@ -15,6 +15,8 @@ import { guardEntry } from '../domain/agentEntries.mjs'
 import { preflightOf, resourceCfgOf } from '../arsi/rsiNums.mjs'
 import { phaseCountOfMetrics, phaseCountOfAll, phaseText } from '../domain/factsText.mjs'
 import { fileURLToPath } from 'url'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
+import fsReadText from 'wsemi/src/fsReadText.mjs'
 
 
 //agent(ARSI_AGENT_ROLE = node / dream)執行寫檔之模式 ⇒ 拒跑(離開碼 2; 於讀設定、組裝專案與任何寫入之前; 規則 R-RUN-11); 唯讀之模式(status、dry、frontier 之列出、fill --dry)照常
@@ -188,6 +190,19 @@ let onlyOf = () => {
     console.log(`--only 命中已執行之節點 ${hit.length} 個`)
     return list
 }
+//extListOf, --ext <診斷名,…> 之解析(extfill / fill 共用; 原字串): 未給 ⇒ null(全部); 給了而無任何名稱(空字串、只有逗號)⇒ 印原因、離開碼 2(於取鎖與任何寫入之前呼叫; 規則 R-EV-65; 原: 視同未給 ⇒ 補全部之診斷)
+let extListOf = () => {
+    let v = argStrOf('ext', null)
+    if (v === null) {
+        return null
+    }
+    let list = typeof v === 'string' ? v.split(',').map((s) => s.trim()).filter((s) => s.length > 0) : []
+    if (!list.length) {
+        console.log('--ext 須給擴充診斷名(逗號分隔)')
+        process.exit(2)
+    }
+    return list
+}
 //stopAtStart, 補算(--mode fill、--mode extfill)開始前之停止檔檢查(排程第 545 項; R-RUN-12): 狀態根之 STOP(與輪次同一個檔、同一個檢查函數 stopFileExists)存在 ⇒ 本次不補算(離開碼 3 = 未啟動, 同本檔輪次之 stop-file 慣例; 未取鎖、未寫任何檔)
 let stopAtStart = () => {
     if (stopFileExists(st.rsi.root)) {
@@ -326,7 +341,14 @@ else if (mode === 'round') {
         }
         else if (argOf('force', false) !== true) {
             let mx = preNum.maxConsecutiveFailures
-            let nf = trailingFailures(readEvents(fpEvents))
+            //事件檔在而讀不到 ⇒ 無從得知連續失敗之輪數 ⇒ 不啟動(規則 R-EV-65; 原: 當成沒有失敗而放行); 上限為 0(不設)者不讀
+            let nf = 0
+            try {
+                nf = mx > 0 ? trailingFailures(readEvents(fpEvents)) : 0
+            }
+            catch (err) {
+                why = ['events-unreadable', `事件檔 ${relOf(fpEvents)} 讀不到,無從得知連續失敗之輪數;查明後再起,或加 --force 起跑一次`]
+            }
             if (mx > 0 && nf >= mx) {
                 why = ['failures', `最近連續 ${nf} 輪失敗(上限 ${mx});查明後加 --force 起跑一次即解除`]
             }
@@ -344,7 +366,7 @@ else if (mode === 'round') {
                 }
             }
             catch (err) {
-                console.log(`額度查詢失敗(不擋): ${errText(String((err && err.message) || err), { max: 160 })}`)
+                console.log(`額度查詢失敗(不擋): ${errText(getErrorMessage(err), { max: 160 })}`)
             }
         }
         if (why) {
@@ -359,7 +381,7 @@ else if (mode === 'round') {
     let failRun = (err, round) => {
         P.setStatus({ stage: 'error', done: true, error: errText(String((err && err.stack) || err), { max: 2000 }) })
         P.log(`輪次失敗: ${errText(String((err && err.stack) || err), { max: Infinity })}`)
-        ev({ event: 'run-failed', ...(round ? { round } : {}), error: errText(String((err && err.message) || err), { max: 300, firstLine: true }) })
+        ev({ event: 'run-failed', ...(round ? { round } : {}), error: errText(getErrorMessage(err), { max: 300, firstLine: true }) })
         process.exit(1)
     }
     //skipBusy, 末輪開著而其持有者判為存活(2026-12-12; 主控裁示 Q1 甲): 不起輪、事件 skipped(reason round-busy; 不計連續失敗)、離開碼 3; 訊息為固定字樣(只帶輪名)
@@ -726,6 +748,14 @@ else if (mode === 'reverify') {
     console.log(`依現行規則重掃操作紀錄而有變動之節點文件: ${P.rescanTraces()} 份`)
     let r = await P.reverifyAll({ why, keepFlags: argOf('keep-flags', false) === true, only })
     console.log(`重跑 ${r.length} 個節點:${r.map((x) => `${x.nodeId.slice(0, 8)} ${x.ok ? `S ${x.before} → ${x.S}、階梯 ${x.ladderBefore} → ${x.ladder}${x.flag ? `、檢定旗標 ${x.flag}` : ''}` : `失敗`}`).join(';')}`)
+    //共同儲存區亦已於末步重產(同 --mode fill); 產生失敗者以離開碼 1 結束(重跑之結果已寫入)
+    if (P.isStoreFailed()) {
+        console.log('ERROR 共同儲存區重產失敗(原因見上);以上之結果已寫入,排除後執行 node g_rsi.mjs --mode board 重產')
+        process.exitCode = 1
+    }
+    else {
+        console.log('共同儲存區 已重產')
+    }
     endBoard()
 }
 else if (mode === 'extfill') {
@@ -733,9 +763,7 @@ else if (mode === 'extfill') {
     //  --ext <診斷名,…>(預設 = metrics/ 之全部)、--only <id 前綴,…>、--force(已有者亦重算)、--null N(所補之診斷不使用虛無時可給 1 以省時間; 用到虛無者不得縮減)
     //--only 於取鎖之前解析(onlyOf: 原字串、命中數、0 個即拒絕)
     let only = onlyOf()
-    let list = (k) => {
-        let v = argStrOf(k, null); return typeof v === 'string' && v ? v.split(',').map((s) => s.trim()).filter((s) => s.length > 0) : null
-    }
+    let names = extListOf()
     //停止檔(排程第 545 項; R-RUN-12; extFill 經 fill 執行而同承): 開始前已有 ⇒ 本次不補算(stopAtStart); 進行中才建立者 ⇒ 已取者做完、輸出之末列寫「因停止檔提前結束」與已完成 / 未完成數
     stopAtStart()
     //與輪次共用同一把鎖(R-RUN-4): 補算會改寫樹與節點文件, 不得與輪次並行
@@ -748,10 +776,10 @@ else if (mode === 'extfill') {
     let nullArg = argOf('null', null)
     let r
     try {
-        r = await P.extFill({ names: list('ext'), only, force: argOf('force', false) === true, nullDraws: nullArg })
+        r = await P.extFill({ names, only, force: argOf('force', false) === true, nullDraws: nullArg })
     }
     catch (err) {
-        console.log(`未執行: ${String((err && err.message) || err).split('\n')[0]}`)
+        console.log(`未執行: ${getErrorMessage(err).split('\n')[0]}`)
         process.exit(2)
     }
     let okN = r.results.filter((x) => x.ok)
@@ -771,12 +799,9 @@ else if (mode === 'fill') {
     //  時間誤差(規則 R-EV-64): 正本之組成對照無現行之時間誤差者(評估於加入該欄之前之節點)一併補入 —— 與擴充診斷共用同一次完整評估, 選集指紋與組成對照之各值與正本相同才併入樹與節點文件; 給 --null(縮減抽數)者只列入待補算
     //  --dry: 只列待算之計畫(不評估、不寫任何檔); 離開碼 0 = 全部成功、5 = 有失敗(失敗者記為待重試)、2 = 參數不合、3 = 有輪次或另一次重算執行中、或狀態根有停止檔 STOP(本次不補算)
     //  停止檔 STOP(狀態根之直下; 同輪次): 補算進行中建立者 ⇒ 工作者於取下一個成品之前檢查、不再取新成品(已取者做完; 每個成品算完即寫入)、正常結束(離開碼依有無失敗為 0 或 5), 摘要寫明「因停止檔提前結束」與已完成 / 未完成之成品數
-    let list = (k) => {
-        let v = argStrOf(k, null); return typeof v === 'string' && v ? v.split(',').map((s) => s.trim()).filter((s) => s.length > 0) : null
-    }
     //--only: 原字串、命中數、0 個即拒絕(onlyOf)
     let only = onlyOf()
-    let extArg = list('ext')
+    let extArg = extListOf()
     let ext = extArg ? (extArg.length === 1 && extArg[0] === 'none' ? false : extArg) : true
     let nullArg = argOf('null', null)
     let parArg = argNumOf('par', 'posInt', null)
@@ -798,7 +823,7 @@ else if (mode === 'fill') {
             }
         }
         catch (err) {
-            console.log(`未執行: ${String((err && err.message) || err).split('\n')[0]}`)
+            console.log(`未執行: ${getErrorMessage(err).split('\n')[0]}`)
             process.exit(2)
         }
         process.exit(0)
@@ -818,7 +843,7 @@ else if (mode === 'fill') {
         r = await P.fill({ ...opt, onEach: () => lockV.beat() })
     }
     catch (err) {
-        console.log(`未執行: ${String((err && err.message) || err).split('\n')[0]}`)
+        console.log(`未執行: ${getErrorMessage(err).split('\n')[0]}`)
         process.exit(2)
     }
     let bad = r.results.filter((x) => x.postfit === 'failed' || x.ext.failed.length > 0 || x.time === 'failed' || x.member === 'failed')
@@ -943,27 +968,36 @@ else if (mode === 'frontier') {
 }
 else if (mode === 'annotate') {
     //於某輪之做夢文件加迴圈註記: node g_rsi.mjs --mode annotate --round 1 --file <註記文字檔(UTF-8)>
+    //  檔名取命令列之原字串(argStrOf; K4: 以 argOf 讀者 `--file 001` 會轉成數值 1 而讀另一個檔); 未註記(引數不合、檔讀不到、該輪無做夢文件)⇒ 離開碼 2(原: 0)
     let rd = argNumOf('round', 'posInt', 0)
-    let fpTxt = argOf('file', '')
+    let fpTxt = argStrOf('file', '')
+    let txt = typeof fpTxt === 'string' && fpTxt ? fsReadText(fpTxt) : null
     //引數合格才取鎖與寫入(用法之錯照舊印用法、不取鎖); 與輪次共用同一把鎖(R-RUN-15)
-    let argsOk = rd > 0 && fpTxt && fpTxt !== true && fs.existsSync(String(fpTxt))
+    let argsOk = rd > 0 && txt !== null && !txt.error
     if (argsOk) {
         lockOrExit('註記')
     }
-    let ok = argsOk && P.annotateDream(rd, fs.readFileSync(String(fpTxt), 'utf8').trim())
+    let ok = argsOk && P.annotateDream(rd, txt.success.trim())
+    if (!ok) {
+        process.exitCode = 2
+    }
     console.log(ok ? `已註記 ${roundName(rd)}` : '未註記(用法: --mode annotate --round N --file <文字檔>;或該輪無做夢文件)')
 }
 else if (mode === 'dirtype') {
     //補記某輪做夢文件之方向之任務類型(/3 以前之做夢文件無此欄): node g_rsi.mjs --mode dirtype --round 6 --file <JSON 檔: [{ index, type, claim }]>
+    //  檔名取命令列之原字串(同 --mode annotate); 未補記 ⇒ 離開碼 2(原: 0)
     let rd = argNumOf('round', 'posInt', 0)
-    let fpJs = argOf('file', '')
-    let items = readJson(String(fpJs))
+    let fpJs = argStrOf('file', '')
+    let items = typeof fpJs === 'string' && fpJs ? readJson(fpJs) : null
     //引數合格才取鎖與寫入(用法之錯照舊印用法、不取鎖); 與輪次共用同一把鎖(R-RUN-15)
     let argsOk = rd > 0 && Array.isArray(items) && items.length
     if (argsOk) {
         lockOrExit('補記')
     }
     let r = argsOk ? P.setDirectionTypes(rd, items) : { ok: false, why: '用法: --mode dirtype --round N --file <JSON 檔: [{ index, type, claim }]>' }
+    if (!r.ok) {
+        process.exitCode = 2
+    }
     console.log(r.ok ? `已補記 ${roundName(rd)} 之 ${items.length} 條方向之任務類型` : `未補記(${r.why})`)
 }
 else if (mode === 'add') {
@@ -981,7 +1015,7 @@ else if (mode === 'add') {
     catch (err) {
         //拒收(2026-12-12 Q3/D5): 只印結果碼與其固定說明(V20; 不印引擎之 why —— 其含臂 id、節點 id 與內部之判斷文字); 其餘錯誤之文字經 errText(排程第 655 項 ②; 先遮再截)
         let f = addFailOf(err)
-        console.log(`未加派: ${f ? f.text : errText(String((err && err.message) || err), { max: 300, firstLine: true })}`)
+        console.log(`未加派: ${f ? f.text : errText(getErrorMessage(err), { max: 300, firstLine: true })}`)
         process.exit(f ? f.exit : 1)
     }
     console.log(`已加派: ${roundName(r.round)} 之請求 ${r.file}(節點 ${r.id.slice(0, 8)});執行中之輪次於節點之間受理,暫停中者於接續時受理;受理結果見 rounds/${roundName(r.round)}/add/ 之 .result.json`)

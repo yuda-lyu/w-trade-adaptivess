@@ -120,7 +120,7 @@ describe('命令列旗標與位置引數之值之檢測(排程第 607 項)', fun
         it('waitEvent --timeout-min、--poll-sec: 計時值(§3.7)為正數且換成毫秒不超過 2147483647; 0、負數、超過上限、非數字 ⇒ 拒收(原: NaN ⇒ 永不結束)', () => {
             let tm = 'a positive number of minutes that is at most 35791'
             let ps = 'a positive number of seconds that is at most 2147483'
-            for (let v of ['0', '-1', '35792', 'abc', 'Infinity', '0x10', SECRET]) {
+            for (let v of ['0', '-1', '35791.39', String(2147483647 / 60000), '35792', 'abc', 'Infinity', '0x10', SECRET]) {
                 let got = M('waitEvent', ['--timeout-min', v])
                 assert.strictEqual(got, `invalid --timeout-min: must be ${tm}`, `--timeout-min ${v}`)
                 assert.ok(!got.includes(SECRET), '不回顯')
@@ -128,7 +128,7 @@ describe('命令列旗標與位置引數之值之檢測(排程第 607 項)', fun
             for (let v of ['110', '0.5', '35791', ' 30 ', '1e1']) {
                 assert.strictEqual(M('waitEvent', ['--timeout-min', v]), null, `--timeout-min ${v}`)
             }
-            for (let v of ['0', '-3', '2147484', 'abc', 'NaN', SECRET]) {
+            for (let v of ['0', '-3', '2147483.647', '2147484', 'abc', 'NaN', SECRET]) {
                 assert.strictEqual(M('waitEvent', ['--poll-sec', v]), `invalid --poll-sec: must be ${ps}`, `--poll-sec ${v}`)
             }
             for (let v of ['20', '0.5', '2147483', ' 3 ']) {
@@ -166,17 +166,6 @@ describe('命令列旗標與位置引數之值之檢測(排程第 607 項)', fun
             }
             for (let v of ['0001-02-29T00:00:00Z', '0100-02-29T00:00:00']) {
                 assert.strictEqual(timeMsOf(v), null, `timeMsOf ${v}`)
-            }
-        })
-
-        it('isLocalTimeStr(設定檔 periods 所用之無時區寫法): 真實存在之 YYYY-MM-DDTHH:mm:ss(可帶 .SSS)有效; 帶 Z 或時差、只有日期、空格分隔、不存在之日期、非字串無效', () => {
-            let { isLocalTimeStr } = CFG
-            assert(typeof isLocalTimeStr === 'function', '有 isLocalTimeStr')
-            for (let v of ['2026-08-01T00:00:00', '2026-08-01T00:00:00.5', '2026-08-01T23:59:59.999', '2024-02-29T00:00:00', '0000-02-29T00:00:00']) {
-                assert.strictEqual(isLocalTimeStr(v), true, v)
-            }
-            for (let v of ['2026-08-01T00:00:00Z', '2026-08-01T00:00:00+08:00', '2026-08-01', '2026-08-01 00:00:00', '2026-02-30T00:00:00', '2026-08-01T24:00:00', '2100-02-29T00:00:00', '2026-08-01T00:00:00.1234', '', 5, null, undefined, {}, ' 2026-08-01T00:00:00', ['2026-08-01T00:00:00'], Object('2026-08-01T00:00:00')]) {
-                assert.strictEqual(isLocalTimeStr(v), false, String(v))
             }
         })
 

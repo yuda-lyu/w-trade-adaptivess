@@ -1,5 +1,6 @@
 import { spawn } from 'child_process'
 import getTrace from 'wsemi/src/getTrace.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { isPlain, numOrDef } from '../arsi/inputs.mjs'
 
 //RUN_NODE_PROC_TIMEOUT_MS, runNodeProc 之逾時之預設(毫秒): 900000 = 15 分鐘 = settings.eval.timeoutSec 之預設 900 秒(領域之呼叫端皆以 evalRunNumOf 取同一預設), 使缺值或無效值時與迴圈之評估逾時一致
@@ -52,9 +53,9 @@ let runNodeProc = (args, opt) => new Promise((resolve) => {
     }
     catch (err) {
         if (trace) {
-            trace('error', { message: String((err && err.message) || err) })
+            trace('error', { message: getErrorMessage(err) })
         }
-        resolve({ code: null, out, timeout: false, error: String((err && err.message) || err) })
+        resolve({ code: null, out, timeout: false, error: getErrorMessage(err) || 'Error' })
         return
     }
     p.on('error', (err) => {
@@ -62,9 +63,9 @@ let runNodeProc = (args, opt) => new Promise((resolve) => {
             done = true
             clearTimeout(timer)
             if (trace) {
-                trace('error', { message: String((err && err.message) || err) })
+                trace('error', { message: getErrorMessage(err) })
             }
-            resolve({ code: null, out, timeout: false, error: String((err && err.message) || err) })
+            resolve({ code: null, out, timeout: false, error: getErrorMessage(err) || 'Error' })
         }
     })
     let timer = setTimeout(() => {

@@ -1,26 +1,11 @@
 import path from 'path'
+import isestr from 'wsemi/src/isestr.mjs'
 import { FD_ROOT } from '../cfg.mjs'
-import { cfgNumOf } from '../eval/cfgNum.mjs'
-import { rsiNumOf, RSI_NUM_KINDS } from '../arsi/rsiNums.mjs'
-import { boolOpt, objReq, isPlain, badInput, strReq } from '../arsi/inputs.mjs'
+import { BACKTEST_KEYS } from '../cfgKeys.mjs'
+import { cfgKeyOf, sectOf, subOf } from '../eval/cfgNum.mjs'
 
-//objSect, 節(rule、grade): 未給(undefined 或 null)= 空物件; 一般物件原樣; 其餘拋 invalid <where>: must be an object
-let objSect = (v, where) => (v === undefined || v === null ? {} : objReq(v, where))
-
-//omit, 去掉指定之鍵(其餘之鍵與次序不變)
-let omit = (o, ks) => Object.fromEntries(Object.entries(o).filter(([k]) => !ks.includes(k)))
-
-//reqNumOf, 影響回測期旗標之數字(rule、grade): 未給(undefined 或 null)取預設; 數字或其數字字串轉為數值後須合種類(RSI_NUM_KINDS); 給了而無效拋 invalid <where>: must be <說明>(同 cfgNumOf 之口徑)
-let reqNumOf = (v, def, where, kind) => {
-    if (v === undefined || v === null) {
-        return def
-    }
-    let x = rsiNumOf(v, kind)
-    if (x === null) {
-        throw new Error(`invalid ${where}: must be ${RSI_NUM_KINDS[kind][0]}`)
-    }
-    return x
-}
+//isBool, 布林(K5: 恰為 true 或 false)
+let isBool = (v) => v === true || v === false
 
 
 //回測期旗標之設定(settings.backtest; 未設之欄用預設)
@@ -39,11 +24,12 @@ let reqNumOf = (v, def, where, kind) => {
 //  數值之欄(minLadder、replicas、nullDraws、timeoutSec)影響回測期旗標之結果(排程第 547 項; 與 settings.eval 之數值鍵同一口徑, R-EV-44 ④之二、R-EV-50): 未給(undefined 或 null)= 預設;
 //    數字原樣、數字字串轉為數值後才使用(K4、K7); 給了而無效(非整數、負數、布林、非數字字串…)⇒ 拋 invalid backtest.<鍵>: must be …(不帶輸入值; 原: 不合者被靜默改用預設 ——
 //    replicas: 2.5 與 '5' 都靜默為 3 份複製版、nullDraws: '32' 與 1.5 都靜默為 64 抽、timeoutSec: 0 與 'abc' 靜默為 1200 秒)
+//  不認得之鍵(backtest 本身、rule、grade 三層)⇒ 拋 invalid backtest…: must only have keys …(規則 R-EV-65; 原: rule、grade 之未知鍵展開併入回傳而不使用, 其餘靜默略過 —— 拼錯之門檻以預設值執行而看不出來)
 /**
- * 由設定取得回測期旗標之設定(settings.backtest;未設之欄用預設);數值之欄(minLadder、replicas、nullDraws、timeoutSec)給了而無效者拋 invalid backtest.<鍵>: must be …
+ * 由設定取得回測期旗標之設定(settings.backtest;未設之欄用預設);數值之欄(minLadder、replicas、nullDraws、timeoutSec)給了而無效者拋 invalid backtest.<鍵>: must be …;有不認得之鍵者拋 invalid backtest…: must only have keys …
  *
  * @param {Object} st 輸入設定物件,讀取 st.backtest(enabled、privateRoot、ledgerDir、resultDir、minLadder、rule、replicas、nullDraws、grade、timeoutSec)
- * @returns {Object} 回傳設定物件 { enabled, privateRoot, ledgerDir, resultDir, minLadder, rule, replicas, nullDraws, grade, timeoutSec };minLadder 預設0(非負整數)、replicas 預設3(正整數)、nullDraws 預設64(非負整數)、timeoutSec 預設1200(正數,秒;換成毫秒不超過 2147483647)
+ * @returns {Object} 回傳設定物件 { enabled, privateRoot, ledgerDir, resultDir, minLadder, rule, replicas, nullDraws, grade, timeoutSec };minLadder 預設0(非負整數)、replicas 預設3(正整數)、nullDraws 預設64(非負整數)、timeoutSec 預設1200(正數,秒;不超過 2147483)
  * @example
  * let cfg = backtestCfg({ backtest: { replicas: 5 } })
  */
@@ -51,50 +37,44 @@ let backtestCfg = (st) => {
     //settings.backtest 本身(給了而不是一般物件 ⇒ 拋 invalid backtest: must be an object; 原: `|| {}` 使 `false`、`'x'`、0 等靜默視為空物件而回測期旗標照常啟用 —— 與「關閉」之意圖相反;
     //  未給〔undefined、null〕= 空物件); 路徑欄(privateRoot = 禁區之錨與回測期數字之所在、ledgerDir、resultDir)給了而非非空字串 ⇒ 拋 invalid backtest.<鍵>: must be a non-empty string(原: 空字串、false、0 靜默取預設,
     //  其餘非字串於 path.resolve 拋原生 TypeError); 未給(undefined、null)= 預設
-    let b = st.backtest === undefined || st.backtest === null ? {} : st.backtest
-    if (!isPlain(b)) {
-        throw badInput('backtest', 'an object')
-    }
-    let pathOf = (v, where) => (v === undefined || v === null ? null : strReq(v, where))
-    let privateRootArg = pathOf(b.privateRoot, 'backtest.privateRoot')
-    let ledgerDirArg = pathOf(b.ledgerDir, 'backtest.ledgerDir')
-    let resultDirArg = pathOf(b.resultDir, 'backtest.resultDir')
+    let b = sectOf(st.backtest, 'backtest', Object.keys(BACKTEST_KEYS))
+    let pathOf = (key) => b.strict(key, null, (v) => isestr(v), 'a non-empty string')
+    let privateRootArg = pathOf('privateRoot')
+    let ledgerDirArg = pathOf('ledgerDir')
+    let resultDirArg = pathOf('resultDir')
     let privateRoot = path.resolve(privateRootArg || `${FD_ROOT}-private`)
     //每個鍵只讀一次(檢查之值即使用之值)
-    let minLadder = cfgNumOf(b.minLadder, 0, 'backtest.minLadder', 'nonNegInt')
-    let replicas = cfgNumOf(b.replicas, 3, 'backtest.replicas', 'posInt')
-    let nullDraws = cfgNumOf(b.nullDraws, 64, 'backtest.nullDraws', 'nonNegInt')
-    let timeoutSec = cfgNumOf(b.timeoutSec, 1200, 'backtest.timeoutSec', 'timerSec')
+    let minLadder = cfgKeyOf(b, 'minLadder', 0, 'nonNegInt')
+    let replicas = cfgKeyOf(b, 'replicas', 3, 'posInt')
+    let nullDraws = cfgKeyOf(b, 'nullDraws', 64, 'nonNegInt')
+    let timeoutSec = cfgKeyOf(b, 'timeoutSec', 1200, 'timerSec')
     //旗標判準與分級之數字(rule.meanMin、rule.worstPhaseMin、grade.pAbove、pBelow、pStrong、splits; 排程第 595 項之接續, R-EV-44 ④之二、R-BT-12): 同上之口徑 ——
     //  未給(undefined 或 null)= 預設; 數字原樣、數字字串轉為數值後才使用(K4、K7); 給了而無效 ⇒ 拋 invalid backtest.<鍵>: must be …(不帶輸入值)
     //  原: 展開合併進來, 字串與非數字成 NaN 或隱式轉型之比較而靜默(`mean > '0.5'` 以數值比、`'abc'` 使旗標恆為 fail、`''` 與 false 被當 0、`splits: '2'` 經 Math.round 而可用但 `'abc'` 為 NaN)
-    //rule、grade 給了而不是一般物件(如字串、陣列、數字、布林)⇒ 拋 invalid backtest.rule / grade: must be an object(原: objOf 靜默視為空物件 ⇒ `grade: "false"` 之分級照常啟用); 未給(undefined 或 null)= 空物件
-    let rl = objSect(b.rule, 'backtest.rule')
-    let gr = objSect(b.grade, 'backtest.grade')
-    let meanMin = reqNumOf(rl.meanMin, 0, 'backtest.rule.meanMin', 'num')
-    let worstPhaseMin = reqNumOf(rl.worstPhaseMin, 0, 'backtest.rule.worstPhaseMin', 'num')
-    let pAbove = reqNumOf(gr.pAbove, 0.05, 'backtest.grade.pAbove', 'unit')
-    let pBelow = reqNumOf(gr.pBelow, 0.95, 'backtest.grade.pBelow', 'unit')
-    let pStrong = reqNumOf(gr.pStrong, 0.01, 'backtest.grade.pStrong', 'unit')
-    let splits = reqNumOf(gr.splits, 2, 'backtest.grade.splits', 'posInt')
+    //rule、grade 給了而不是一般物件(如字串、陣列、數字、布林)⇒ 拋 invalid backtest.rule / grade: must be an object(原: objOf 靜默視為空物件 ⇒ `grade: "false"` 之分級照常啟用); 未給(undefined 或 null)= 空物件; 讀取即拋錯之屬性亦拒(不當成未給; 規則 R-EV-65)
+    let rl = subOf(b, 'backtest', 'rule', Object.keys(BACKTEST_KEYS.rule))
+    let gr = subOf(b, 'backtest', 'grade', Object.keys(BACKTEST_KEYS.grade))
+    let meanMin = cfgKeyOf(rl, 'meanMin', 0, 'num')
+    let worstPhaseMin = cfgKeyOf(rl, 'worstPhaseMin', 0, 'num')
+    let pAbove = cfgKeyOf(gr, 'pAbove', 0.05, 'prob')
+    let pBelow = cfgKeyOf(gr, 'pBelow', 0.95, 'prob')
+    let pStrong = cfgKeyOf(gr, 'pStrong', 0.01, 'prob')
+    let splits = cfgKeyOf(gr, 'splits', 2, 'posInt')
     //決定回測期旗標之布林(enabled、grade.enabled、grade.matchSides; R-EV-54 ②, K5): 給了而不是 true / false(字串 'false'、'true'、數字、空字串皆非布林)⇒ 拋 invalid backtest.<鍵>: must be a boolean(不帶輸入值); 未給(undefined 或 null)= 預設(true、true、true)
     //  原: enabled 以 `!== false` 判 ⇒ `enabled: "false"`、`0` 仍啟用; grade.enabled 以 `=== false` 判 ⇒ `"false"` 仍啟用分級、`null` 之展開覆蓋使分級關閉; matchSides 展開之原值覆蓋預設 ⇒ `"true"` 於 `=== true` 判定下關閉
-    let enabled = boolOpt(b.enabled, true, 'backtest.enabled')
-    let gradeEnabled = boolOpt(gr.enabled, true, 'backtest.grade.enabled')
-    let matchSides = boolOpt(gr.matchSides, true, 'backtest.grade.matchSides')
-    //其餘之鍵(含未知之鍵)照舊展開(次序同改前: 預設之鍵在前, 展開之鍵覆蓋)
-    let ruleRest = omit(rl, ['meanMin', 'worstPhaseMin'])
-    let gradeRest = omit(gr, ['pAbove', 'pBelow', 'pStrong', 'splits', 'enabled', 'matchSides'])
+    let enabled = b.strict('enabled', true, isBool, 'a boolean')
+    let gradeEnabled = gr.strict('enabled', true, isBool, 'a boolean')
+    let matchSides = gr.strict('matchSides', true, isBool, 'a boolean')
     return {
         enabled,
         privateRoot,
         ledgerDir: ledgerDirArg ? path.resolve(ledgerDirArg) : path.join(privateRoot, 'ledger', 'full'),
         resultDir: resultDirArg ? path.resolve(resultDirArg) : path.join(privateRoot, 'backtest'),
         minLadder,
-        rule: { meanMin, worstPhaseMin, ...ruleRest },
+        rule: { meanMin, worstPhaseMin },
         replicas,
         nullDraws,
-        grade: { enabled: gradeEnabled, pAbove, pBelow, pStrong, splits, matchSides, ...gradeRest },
+        grade: { enabled: gradeEnabled, pAbove, pBelow, pStrong, splits, matchSides },
         timeoutSec,
     }
 }

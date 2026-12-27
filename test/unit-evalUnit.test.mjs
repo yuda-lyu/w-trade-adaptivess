@@ -140,10 +140,10 @@ let errOfAsync = async (fn) => {
 
 describe('基礎單位之設定與每根棒之名義(src/eval/unit.mjs)', function () {
 
-    it('normUnit:未給 ⇒ null;給者正規化(緩衝預設 0.1、asOf / source 照存、其他欄不收)且凍結', () => {
+    it('normUnit:未給 ⇒ null;給者正規化(緩衝預設 0.1、asOf / source 照存)且凍結', () => {
         assert.strictEqual(normUnit(undefined), null)
         assert.strictEqual(normUnit(null), null)
-        let nu = normUnit({ rule: { ...RULE_A, asOf: 'x', source: 'y', extra: 1 }, uIni: 10000, other: 2 })
+        let nu = normUnit({ rule: { ...RULE_A, asOf: 'x', source: 'y' }, uIni: 10000 })
         assert.deepStrictEqual(JSON.parse(JSON.stringify(nu)), { rule: { stepSize: 0.001, minQty: 0.001, minNotional: 20, asOf: 'x', source: 'y' }, buffer: 0.1, uIni: 10000 })
         assert(Object.isFrozen(nu) && Object.isFrozen(nu.rule))
         assert.equal(normUnit({ rule: RULE_A, buffer: 0, uIni: 5 }).buffer, 0)
@@ -175,6 +175,9 @@ describe('基礎單位之設定與每根棒之名義(src/eval/unit.mjs)', functi
         }
         cases.push([{ ...base(), rule: null }, 'invalid unit.rule: must be an object { stepSize, minQty, minNotional }'])
         cases.push([{ ...base(), rule: [1, 2, 3] }, 'invalid unit.rule: must be an object { stepSize, minQty, minNotional }'])
+        //不認得之鍵(規則 R-EV-65; 原: 靜默不收): 拒收, 訊息只列認得之鍵名
+        cases.push([{ ...base(), other: 2 }, 'invalid unit: must only have keys rule, buffer, uIni'])
+        cases.push([{ ...base(), rule: { ...RULE_A, extra: 1 } }, 'invalid unit.rule: must only have keys stepSize, minQty, minNotional, asOf, source'])
         cases.push([5, 'invalid unit: must be an object { rule, buffer, uIni } or null'])
         cases.push([[], 'invalid unit: must be an object { rule, buffer, uIni } or null'])
         cases.push([{ ...base(), rule: { ...RULE_A, asOf: 3 } }, 'invalid unit.rule.asOf: must be a string'])

@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { settingsOrExit, argOf, argStrOf, cliMsgOf } from '../cfg.mjs'
 import { loadLedger, memberLedger, subsetLedger } from '../eval/ledger.mjs'
 import { parseSubsetRule, subsetMaskOf, SUBSET_MSG, SUBSET_MEMBER_MSG } from '../eval/subsetRule.mjs'
@@ -312,7 +313,7 @@ catch (err) {
 //  門檻: CPU ≤ evalCpuStart(預設 cpuMax − 5)、已用記憶體 ≤ ramStartGB; 最長等 evalMaxWaitSec(預設 90)秒, 逾時照常開始; 不影響任何數字
 //  迴圈之重跑(ARSI_HARNESS=1)已於迴圈內經資源閘, 此處不再等
 //  settings.resources 之取值(排程第 606 項; R-EV-55; 資源上限屬執行面之設定〔K3〕, 不決定評估之數字): 經 resourceCfgOf —— 與迴圈之資源閘(domain.mjs)與合約之參考版(initProject.mjs)同一函數, 同一鍵單一解讀:
-//    數字字串轉為數值後才使用; 無效 ⇒ 視為未給(用預設); 計時值(evalMaxWaitSec)為非負數且換成毫秒不超過 2147483647(原: 只收 number; 迴圈與評估層各自判定)
+//    數字字串轉為數值後才使用; 無效 ⇒ 視為未給(用預設); 計時值(evalMaxWaitSec)為非負數且不超過 2147483(原: 只收 number; 迴圈與評估層各自判定)
 if (st.resources && process.env.ARSI_HARNESS !== '1') {
     try {
         let gateCfg = resourceCfgOf(st.resources).evalGate
@@ -474,7 +475,8 @@ L.ntStatic = trainFrom === null ? ntStaticOf(L, trainEndBar) : ntStaticOf(L, tra
 if (profile !== null) {
     L.profile = profile
 }
-let win = periodArg === 'train' ? { toBar: trainEndBar } : { fromBar: btStartBar }
+//  回測期起點早於帳本起點者(帳本以 settings.source.startTime 晚起): 自帳本之第一根起評估(評估器之 fromBar 須為非負整數; 規則 R-EV-65)
+let win = periodArg === 'train' ? { toBar: trainEndBar } : { fromBar: Math.max(0, btStartBar) }
 if (periodArg === 'train' && trainFrom !== null) {
     win = { fromBar: trainFrom, toBar: trainEndBar }
 }
@@ -581,7 +583,7 @@ if (typeof extTest === 'string' && extTest) {
         if (isIntegrityError(err)) {
             failIntegrity(err, path.basename(extTest))
         }
-        console.log(`EXT_FAIL ${path.basename(extTest)}: ${String((err && err.message) || err).split('\n')[0]}`)
+        console.log(`EXT_FAIL ${path.basename(extTest)}: ${getErrorMessage(err).split('\n')[0]}`)
         process.exit(4)
     }
 }
@@ -609,7 +611,7 @@ else if (mode === 'full' && opt.nullDraws > 0 && periodArg === 'backtest') {
             if (isIntegrityError(err)) {
                 failIntegrity(err)
             }
-            extLoadErrors.push({ name: f.replace(/\.mjs$/i, ''), error: String((err && err.message) || err).split('\n')[0].slice(0, 300) })
+            extLoadErrors.push({ name: f.replace(/\.mjs$/i, ''), error: (getErrorMessage(err) || 'Error').split('\n')[0].slice(0, 300) })
         }
     }
 }
@@ -631,6 +633,10 @@ try {
             }
             : {})
     })
+    //評估起點之記錄仍為設定之回測期起點(早於帳本起點者亦然)
+    if (periodArg === 'backtest' && btStartBar < 0) {
+        m.period.evalFrom = new Date(time0Ms + btStartBar * L.meta.barHours * 3600000).toISOString().slice(0, 19)
+    }
     if (extLoadErrors.length) {
         m.ext = { ...(m.ext || {}), ...Object.fromEntries(extLoadErrors.map((x) => [x.name, { error: `載入失敗: ${x.error}` }])) }
     }
@@ -661,7 +667,7 @@ catch (err) {
     }
     console.log(`ERROR PICK_RUN ${String((err && err.stack) || err).split('\n').slice(0, 6).join('\n')}`)
     if (fpOut && fpOut !== true) {
-        writeJson(path.resolve(fpOut), { ok: false, ...memberInfo(), error: String((err && err.message) || err), code: 'PICK_RUN' })
+        writeJson(path.resolve(fpOut), { ok: false, ...memberInfo(), error: getErrorMessage(err) || 'Error', code: 'PICK_RUN' })
     }
     logEval({ ok: false, code: 'PICK_RUN' })
     process.exit(3)
@@ -736,7 +742,7 @@ let overlapOf = async (refPath) => {
         if (isIntegrityError(err)) {
             failIntegrity(err)
         }
-        return { ref: path.resolve(refPath), error: String((err && err.message) || err).split('\n')[0].slice(0, 300) }
+        return { ref: path.resolve(refPath), error: (getErrorMessage(err) || 'Error').split('\n')[0].slice(0, 300) }
     }
 }
 let refOverlaps = []

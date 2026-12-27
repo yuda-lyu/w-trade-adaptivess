@@ -3,10 +3,12 @@ import path from 'path'
 import crypto from 'crypto'
 import { spawnSync } from 'child_process'
 import delay from 'wsemi/src/delay.mjs'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
+import fsReadText from 'wsemi/src/fsReadText.mjs'
 import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
 import isPidAlive from 'wsemi/src/isPidAlive.mjs'
 import { rsiNumOf } from './rsiNums.mjs'
-import { isPlain, optOf, fnReq, fnOpt, strReq, numReq, numOrDef } from './inputs.mjs'
+import { isPlain, optOf, fnReq, fnOpt, strReq, rdOf, numReq, numOrDef } from './inputs.mjs'
 
 
 //多輪執行之通用驅動(不含領域用語): 一次執行(run)連跑數輪, 每輪後回報並依條件決定是否續跑
@@ -118,7 +120,7 @@ let runRounds = async (opt) => {
     //  onRoundDone、log 為觀察用 ⇒ 非函數視為未給(K3)
     let o = optOf(opt)
     let runRound = fnReq(o.runRound, 'opt.runRound')
-    let rounds = numReq(o.rounds, 1, 'opt.rounds', 'nonNegInt')
+    let rounds = numReq(rdOf(o), 'rounds', 1, 'nonNegInt')
     let shouldStop = fnOpt(o.shouldStop, 'opt.shouldStop') || (() => null)
     let onRoundDone = typeof o.onRoundDone === 'function' ? o.onRoundDone : () => {}
     let log = typeof o.log === 'function' ? o.log : () => {}
@@ -536,9 +538,11 @@ let peekRunLock = (fpLock, opt = {}) => {
     return { running: true, stale: Number.isFinite(beat) && Date.now() - beat > staleMs, ...info }
 }
 
-//readEvents, 讀事件檔(無檔或壞列略過)
+//readEvents, 讀事件檔(檔案不存在為空陣列; 壞列略過; 存在而讀不到者拋錯)
 /**
- * 讀事件檔(無檔、壞列與非一般物件之列〔null、數字、字串、陣列〕略過;fpEvents 非非空字串者同步拋 invalid fpEvents: must be a non-empty string)
+ * 讀事件檔(壞列與非一般物件之列〔null、數字、字串、陣列〕略過;fpEvents 非非空字串者同步拋 invalid fpEvents: must be a non-empty string)
+ *
+ * 檔案不存在者回傳空陣列;存在而讀不到者(無權限、被占用、為資料夾等)拋 can not read the events file(固定訊息、不帶路徑;系統錯誤碼在 code)
  *
  * @param {String} fpEvents 輸入事件檔路徑
  * @returns {Array} 回傳事件物件陣列
@@ -548,23 +552,25 @@ let peekRunLock = (fpLock, opt = {}) => {
 let readEvents = (fpEvents) => {
     //輸入之檢測(§5.1): fpEvents 須為非空字串(原: 非字串者於讀檔時拋錯而被吞 ⇒ 回 [] ⇒ trailingFailures 為 0 ⇒ 「連續失敗達上限不再自動起跑」之守門靜默放行)
     strReq(fpEvents, 'fpEvents')
-    let out = []
-    try {
-        for (let l of fs.readFileSync(fpEvents, 'utf8').split('\n')) {
-            if (!l.trim()) {
-                continue
-            }
-            try {
-                let e = JSON.parse(l)
-                //非一般物件之列(`null`、數字、字串、陣列)視為壞列略過(原: 照收 ⇒ trailingFailures 讀 `e.event` 時 null 拋原生 TypeError)
-                if (isPlain(e)) {
-                    out.push(e)
-                }
-            }
-            catch (err) {}
-        }
+    //只有檔案不存在才是「沒有事件」; 其餘之讀取失敗拋錯(規則 R-EV-65; 原: 一律回 [] ⇒ 連續失敗數為 0 ⇒ 同一守門於事件檔讀不到時靜默放行)
+    let r = fsReadText(fpEvents)
+    if (r.error && r.error.code === 'ENOENT') {
+        return []
     }
-    catch (err) {}
+    let out = []
+    for (let l of chkFsResult(r, 'can not read the events file').split('\n')) {
+        if (!l.trim()) {
+            continue
+        }
+        try {
+            let e = JSON.parse(l)
+            //非一般物件之列(`null`、數字、字串、陣列)視為壞列略過(原: 照收 ⇒ trailingFailures 讀 `e.event` 時 null 拋原生 TypeError)
+            if (isPlain(e)) {
+                out.push(e)
+            }
+        }
+        catch (err) {}
+    }
     return out
 }
 

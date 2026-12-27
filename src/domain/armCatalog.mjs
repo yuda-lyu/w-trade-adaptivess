@@ -1,5 +1,5 @@
 import { nextArmId, nextLayerId } from '../engineApi.mjs'
-import { objReq, isPlain, badInput, boolOpt } from '../arsi/inputs.mjs'
+import { objReq, isPlain, badInput, rdOf, boolOpt } from '../arsi/inputs.mjs'
 
 //臂目錄之條目與審定參數(規則 R-ARM-1 ~ R-ARM-3)
 //  三層分工: 節點與做夢「提」(節點文件 conclusion.armProposals、做夢文件 guidance.armProposals), 主控「審」(tools/armDecide.mjs), 通過者下一輪加入目錄
@@ -38,7 +38,7 @@ let mkArm = (opt) => {
         throw badInput('opt.id', 'an arm id such as A12_Name')
     }
     let { id, n, title, desc, grid } = o
-    let selectable = boolOpt(o.selectable, false, 'opt.selectable')
+    let selectable = boolOpt(rdOf(o), 'selectable', false)
     let a = { id, n, layer: id[0], title }
     if (desc) {
         a.desc = desc

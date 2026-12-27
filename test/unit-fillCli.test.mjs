@@ -496,7 +496,9 @@ describe('附算與補算之命令列:g_rsi.mjs --mode fill(規則 R-REC-34)', f
             assert(code === 1 ? at[2] > at[1] : at[2] < 0, `${name}: 失敗之訊息列於結果之後 ${r.out.slice(0, 3000)}`)
             chk()
             assert.equal(r.out.includes(';**臂看板未能重產**(原因見上;排除後執行 node g_rsi.mjs --mode board);共同儲存區 1 個'), name === 'fill', r.out.slice(0, 3000))
-            assert(!r.out.includes('已重產'), `${name}: ${r.out.slice(0, 3000)}`)
+            //重跑之末步另重產共同儲存區(規則 R-REC-25), 看板寫不成不影響之 ⇒ 該列照印; 看板則一律不稱已重產
+            assert.equal(r.out.split('共同儲存區 已重產').length - 1, name === 'reverify' ? 1 : 0, `${name}: ${r.out.slice(0, 3000)}`)
+            assert(!r.out.replace('共同儲存區 已重產', '').includes('已重產'), `${name}: ${r.out.slice(0, 3000)}`)
             assert.equal(fs.existsSync(path.join(rsiRoot, 'logs', 'round.lock')), false, `${name}: 鎖已釋放`)
             fs.rmdirSync(fpBoard)
             let r2 = rsiCli(root, args[1] === 'fill' ? [...args, '--force'] : args)

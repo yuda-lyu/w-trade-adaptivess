@@ -281,6 +281,13 @@ describe('子行程逾時之觀察回調 opt.onTrace(runNodeProc)', function () 
         assert.deepEqual(tr2.types(), ['error'])
         assert.equal(tr2.events[0].message, r2.error)
         assert.deepStrictEqual([r2.code, r2.timeout], [null, false])
+        //引數含 NUL 字元 ⇒ 通過輸入之檢測而由 spawn 同步拋出: 同上, 且帶其訊息
+        let tr3 = tracer()
+        let r3 = await runNodeProc(['-e', '0\0'], { cwd: t.dir, timeoutMs: 60000, onTrace: tr3.onTrace })
+        assert.deepEqual(tr3.types(), ['error'])
+        assert.equal(tr3.events[0].message, r3.error)
+        assert(/null bytes/.test(r3.error), r3.error)
+        assert.deepStrictEqual([r3.code, r3.timeout], [null, false])
     })
 
     it('回調拋錯 / 回傳被拒之 Promise ⇒ 忽略、結果不變; 未傳回調(未給、null、非函數)⇒ 結果與未支援前相同', async () => {

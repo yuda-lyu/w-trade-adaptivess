@@ -489,7 +489,7 @@ describe('守門:節點 agent 之操作紀錄掃描', function () {
         //(排程第 606 項: 值之檢查〔須為整數〕已移至檔首、不合者拒收; 此處 seedOverride 只在迴圈之重放時取旗標之值)
         assert(/if \(process\.env\.ARSI_HARNESS === '1'\) \{\s*seedOverride = seedArg/.test(src))
         assert(/typeof seedArg === 'number' && Number\.isSafeInteger\(seedArg\)/.test(src), '值須為(安全)整數')
-        assert(/periodArg === 'train' \? \{ toBar: trainEndBar \} : \{ fromBar: btStartBar \}/.test(src), '預設之評估期間 = 回測期')
+        assert(/periodArg === 'train' \? \{ toBar: trainEndBar \} : \{ fromBar: Math\.max\(0, btStartBar\) \}/.test(src), '預設之評估期間 = 回測期(帳本晚於回測期起點起算者自第一根起)')
         //合約 §2「不得把回測期之答案寫進模組」之粗篩
         let bt = { start: '2025-10-06T00:00:00', end: '2026-07-31T00:00:00' }
         assert.equal(datedIn('if (ctx.time >= \'2026-03-01\') { side = \'short\' }', bt), '2026-03-01')

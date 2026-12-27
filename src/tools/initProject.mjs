@@ -1,15 +1,20 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
+import istime from 'wsemi/src/istime.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+import fsReadJson from 'wsemi/src/fsReadJson.mjs'
 import { normBarHours } from '../eval/barGrid.mjs'
-import { evalCfgNumsOf, evalLimitsOf, evalScoreOf } from '../eval/cfgNum.mjs'
+import { evalCfgNumsOf, evalLimitsOf, evalScoreOf, sectOf, subOf } from '../eval/cfgNum.mjs'
 import { resourceCfgOf } from '../arsi/rsiNums.mjs'
 import { phaseCountOf, phaseText, horizonsOf, periodLenText, dateOf } from '../domain/factsText.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 import { pkgRootOf } from '../domain/pkgRoot.mjs'
-import { cliGuard, readJson } from '../cfg.mjs'
+import { settingsKeysCheck } from '../cfgKeys.mjs'
+import { cliGuard } from '../cfg.mjs'
 import { isMainModule } from '../engineProtocol.mjs'
-import { optOf, strOpt, boolOpt } from '../arsi/inputs.mjs'
+import { optOf, rdOf, strOpt, boolOpt } from '../arsi/inputs.mjs'
 
 
 //把本套件接到一個專案根: 建立或更新進入檔與參考檔(安裝或升版後執行一次)
@@ -26,7 +31,7 @@ import { optOf, strOpt, boolOpt } from '../arsi/inputs.mjs'
 //  每根之時長(規則 R-REC-36)= --bar-hours 或專案既有之 settings.json 之 source.barHours(兩者皆給而不同即拒絕;皆無為 4;不合者拒絕, 未寫任何檔)
 //    全新專案根之參考設定: 每根 4 小時者原樣複製, 其他者 source.barHours 為該值(其餘逐字不變)⇒ 重複執行同一指令為冪等
 //  合約之參考版依每根之時長與專案之設定產出(renderContract): 週期之字句、期間、保留期起點、回測期長度、求解窗、決策間隔、暖機、地平線、虛無抽數、判讀之門檻、硬上限等皆取自設定
-//    (專案既有之 settings.json; 全新專案根為本次所寫之參考設定; 既有而不是合法之 JSON 者只依每根之時長);每根 4 小時且設定之值與參考版相同 ⇒ 與套件之 contract/pick-contract.md 逐字相同
+//    (專案既有之 settings.json; 全新專案根為本次所寫之參考設定; 既有而讀不到、不是合法之 JSON 物件、或有不認得之鍵者拒絕, 不寫任何檔);每根 4 小時且設定之值與參考版相同 ⇒ 與套件之 contract/pick-contract.md 逐字相同
 //  --bar-hours <h>: 每根 K 棒之小時數(須整除 24;例 24 = 日線)
 //  --dry: 只列出將寫入之檔, 不寫
 //  回傳(initProject 函數): { root, written[], kept[], skipped[], differs[] }
@@ -120,35 +125,38 @@ let CONTRACT_FACTS = [
 //factsOf, 合約所寫之使用端之事實(取自設定): 決策間隔、暖機、地平線、虛無抽數、活躍度分層、名次寬度、資源閘之等待未給者 = 評估器之預設(即參考版所寫之值);
 //  期間、判讀之門檻、硬上限為必要之設定(建帳本、評估與判讀皆讀), 缺者照參考版所寫; 求解窗與保留期之起點為選配, 未給者不寫日期
 //  數值之取值與其使用處同一規則: eval、score 之各值依評估器之 cfgNumOf / evalScoreOf(數字字串轉為數值; 判讀與硬上限以數值比較); resources 之等待依資源閘之 resourceCfgOf(數字字串轉為數值、無效 = 90; 排程第 606 項)
+//  期間、求解窗、保留期之起點給了而不是時間字串 ⇒ 拋 invalid periods.… / invalid eval.fitEnd.…(不寫出任何檔; 規則 R-EV-65; 原: 靜默改寫參考版之日期或略去日期, 合約與設定不符)
+let TIME_DESC = 'a time string YYYY-MM-DDTHH:mm:ss (no milliseconds and no time zone)'
 let factsOf = (st) => {
     let s = st && typeof st === 'object' ? st : {}
-    let pe = s.periods && typeof s.periods === 'object' ? s.periods : {}
-    let tr = pe.train && typeof pe.train === 'object' ? pe.train : {}
-    let bt = pe.backtest && typeof pe.backtest === 'object' ? pe.backtest : {}
+    let timeOf = (rd, k, def = null) => rd.strict(k, def, istime, TIME_DESC)
+    let pe = sectOf(s.periods, 'periods')
+    let tr = subOf(pe, 'periods', 'train')
+    let bt = subOf(pe, 'periods', 'backtest')
     let ev = s.eval && typeof s.eval === 'object' ? s.eval : {}
     //影響評估之數字(暖機日數、決策間隔、虛無抽數、活躍度分層數、名次寬度): 與評估器同一函數(evalCfgNumsOf); 未給 = 預設; 給了而無效 ⇒ 拋 invalid eval.<鍵>(不寫出任何檔)
     let en = evalCfgNumsOf(ev, 'eval')
     //判讀之門檻(階梯 1 ~ 3): 與評估器(scoreOf)、設定之預檢、任務書同一函數(evalScoreOf; 排程第 606 項; R-EV-44 ④之二、R-EV-55): 未給 = 參考版所寫之值、數字字串轉為數值、給了而無效 ⇒ 拋 invalid score.<鍵>(不寫出任何檔; 原: 無效者靜默改用參考版所寫之值)
     let sc = evalScoreOf(s.score, 'score')
-    let fe = ev.fitEnd && typeof ev.fitEnd === 'object' ? ev.fitEnd : {}
+    let fe = sectOf(ev.fitEnd, 'eval.fitEnd', ['long', 'short'])
     //硬上限(月均單、最大同時持倉): 與評估器(scoreOf)、任務書(texts.mjs)同一個取值函數與同一預設 400 / 50(evalLimitsOf; 規則 R-EV-44 ④之二); 給了而無效 ⇒ 拋 invalid eval.limits.<鍵>(不寫出任何檔)
     let lim = evalLimitsOf(ev, 'eval')
     let rs = s.resources && typeof s.resources === 'object' ? s.resources : {}
-    let btS = typeof bt.start === 'string' ? bt.start : '2025-10-06T00:00:00'
-    let btE = typeof bt.end === 'string' ? bt.end : '2026-07-31T00:00:00'
+    let btS = timeOf(bt, 'start', '2025-10-06T00:00:00')
+    let btE = timeOf(bt, 'end', '2026-07-31T00:00:00')
     return {
         cad: en.cadenceDays,
         ph: (tail) => phaseText(phaseCountOf(ev), tail),
         warm: en.warmupDays,
-        trS: dateOf(tr.start) || '2022-07-01',
-        trE: dateOf(tr.end) || '2025-10-06',
+        trS: dateOf(timeOf(tr, 'start')) || '2022-07-01',
+        trE: dateOf(timeOf(tr, 'end')) || '2025-10-06',
         btS: dateOf(btS),
         btE: dateOf(btE),
         btLen: periodLenText(btS, btE),
         //保留期之起點為選配之設定(同共同儲存區之說明): 未給者不寫日期
-        ho: dateOf(pe.holdoutFrom),
+        ho: dateOf(timeOf(pe, 'holdoutFrom')),
         //求解窗為選配之設定: 未給者不寫日期(合約改為「設定 eval.fitEnd 所對應…」之通稱)
-        fit: { l: dateOf(fe.long), s: dateOf(fe.short) },
+        fit: { l: dateOf(timeOf(fe, 'long')), s: dateOf(timeOf(fe, 'short')) },
         lim,
         hz: horizonsOf(ev),
         draws: en.nullDraws,
@@ -221,6 +229,25 @@ let refSettingsOf = (text, h) => {
     return out
 }
 
+//projStOf, 專案根既有之 settings.json 之內容: 無檔者 null; 檔在而讀不到、不是合法之 JSON 或不是物件 ⇒ 拋錯(規則 R-EV-65; 訊息固定、只指名檔名、不帶路徑與內容)
+//  原: 讀不到即當成沒有設定 ⇒ 以每根 4 小時產出合約與進入檔, 與設定檔原意不符而無任何提示
+let SETTINGS_MSG = 'invalid settings.json: must be a readable JSON file with an object (fix or remove settings.json in the project root)'
+let projStOf = (fp) => {
+    let r = fsReadJson(fp)
+    if (r.error && r.error.code === 'ENOENT') {
+        return null
+    }
+    if (r.error || !isPlainObj(r.success)) {
+        throw new Error(SETTINGS_MSG)
+    }
+    //鍵名之檢查與讀設定同一函數(getSettings 於其後之每一道指令皆拒絕者, 於此先拒)
+    settingsKeysCheck(r.success, 'settings.')
+    return r.success
+}
+
+//lfOf, 換行統一為 LF(比較既有之檔與將寫入之內容前; 只有換行格式不同者, 如版控檢出為 CRLF, 視為相同而不改寫)
+let lfOf = (s) => s.replace(/\r\n/g, '\n')
+
 /**
  * 把本套件接到一個專案根: 建立或更新進入檔與參考檔(安裝或升版後執行一次)
  * 各檔之覆寫規則見檔頭說明; 專案根不可為套件夾本身, 否則拋錯
@@ -228,6 +255,8 @@ let refSettingsOf = (text, h) => {
  * 全新專案根(無 settings.json)之參考設定之 source.barHours = 每根之時長(4 小時者原樣複製);合約之參考版依每根之時長與專案之設定(既有者,否則為所寫之參考設定)產出(renderContract)
  *
  * 輸入之檢測:opt 非一般物件、root 給了而非非空字串、dry 或 force 給了而非 true / false(字串 'false'、數字皆非布林)皆同步拋 invalid opt.<鍵>: must be …(固定訊息、不帶輸入值;未寫任何檔)
+ * 既有之設定檔:settings.json 在而讀不到、不是合法之 JSON 或不是物件者拋 invalid settings.json: must be …,有不認得之鍵者拋 invalid settings.<節>: must only have keys …(皆未寫任何檔)
+ * 既有之檔與將寫入之內容只有換行格式不同者視為相同(列入 kept、不改寫)
  *
  * @param {Object} [opt={}] 輸入設定物件,預設{}
  * @param {String} [opt.root] 輸入專案根路徑(非空字串),未給時取環境變數 ARSI_ROOT,再無則取行程工作目錄
@@ -243,19 +272,19 @@ let initProject = (opt = {}) => {
     //  root(寫入之專案根)給了而不是非空字串、dry(只列出不寫入)與 force(覆寫非本工具所產生之檔)給了而不是 true / false ⇒ 拋 invalid opt.<鍵>: must be …(安全相關: 不改用預設)
     //  原: `dry: 'false'` ⇒ 為真 ⇒ 不寫(與意圖相反)、`force: 'false'` ⇒ 為真 ⇒ 覆寫非本工具之檔、`root: ''` 或 0 ⇒ 靜默取環境變數或工作目錄; opt 為 null ⇒ 原生 TypeError; 未給(undefined 或 null)取預設
     let o = optOf(opt)
-    let root = strOpt(o.root, null, 'opt.root')
-    let dry = boolOpt(o.dry, false, 'opt.dry')
-    let force = boolOpt(o.force, false, 'opt.force')
-    let barHours = o.barHours
+    let rd = rdOf(o)
+    let root = strOpt(rd, 'root', null)
+    let dry = boolOpt(rd, 'dry', false)
+    let force = boolOpt(rd, 'force', false)
+    let barHours = rd.read('barHours')
     let fdRoot = path.resolve(root || process.env.ARSI_ROOT || process.cwd())
     if (path.resolve(fdRoot) === FD_PKG) {
         throw new Error('專案根不可為套件夾本身(套件夾已自帶進入檔與參考檔)')
     }
     //合約之參考版與參考設定(規則 R-REC-36): 先於寫任何檔決定每根之時長(不合者拋錯, 未寫任何檔)
     let fpSt = path.join(fdRoot, 'settings.json')
-    let hasSt = fs.existsSync(fpSt)
-    let projSt = hasSt ? readJson(fpSt) : null
-    let stSrc = projSt && typeof projSt === 'object' && projSt.source && typeof projSt.source === 'object' ? projSt.source : {}
+    let projSt = projStOf(fpSt)
+    let stSrc = projSt && isPlainObj(projSt.source) ? projSt.source : {}
     let hOpt = barHours === undefined || barHours === null ? null : normBarHours(barHours, 'barHours')
     let hSt = stSrc.barHours === undefined || stSrc.barHours === null ? null : normBarHours(stSrc.barHours, 'source.barHours')
     if (hOpt !== null && hSt !== null && hOpt !== hSt) {
@@ -263,8 +292,8 @@ let initProject = (opt = {}) => {
     }
     let h = hOpt !== null ? hOpt : (hSt !== null ? hSt : 4)
     let refSettingsText = refSettingsOf(fs.readFileSync(path.join(FD_PKG, 'settings.json'), 'utf8'), h)
-    //合約所依之設定: 專案既有者; 全新專案根為本次所寫之參考設定; 既有而讀不到(非合法 JSON)者只依每根之時長
-    let stForContract = hasSt ? projSt : JSON.parse(refSettingsText)
+    //合約所依之設定: 專案既有者; 全新專案根為本次所寫之參考設定
+    let stForContract = projSt || JSON.parse(refSettingsText)
     let refContract = renderContract(fs.readFileSync(path.join(FD_PKG, 'contract', 'pick-contract.md'), 'utf8'), { barHours: h, settings: stForContract })
     let written = []
     let kept = []
@@ -281,7 +310,7 @@ let initProject = (opt = {}) => {
                 skipped.push(rel)
                 return
             }
-            if (cur === text) {
+            if (lfOf(cur) === lfOf(text)) {
                 kept.push(rel)
                 return
             }
@@ -304,13 +333,12 @@ let initProject = (opt = {}) => {
     let differs = []
     {
         let ref = refContract
-        let lf = (s) => s.replace(/\r\n/g, '\n')
         let fpC = path.join(fdRoot, 'docs', 'pick-contract.md')
         let fpSide = path.join(fdRoot, 'docs', 'pick-contract.pkg.md')
         if (!fs.existsSync(fpC)) {
             put('docs/pick-contract.md', ref)
         }
-        else if (lf(fs.readFileSync(fpC, 'utf8')) === lf(ref)) {
+        else if (lfOf(fs.readFileSync(fpC, 'utf8')) === lfOf(ref)) {
             kept.push('docs/pick-contract.md')
             if (fs.existsSync(fpSide) && !dry) {
                 fs.rmSync(fpSide, { force: true })
@@ -344,7 +372,7 @@ if (isMainModule(import.meta.url)) {
         r = initProject({ root: i > 0 ? process.argv[i + 1] : null, dry: process.argv.includes('--dry'), force: process.argv.includes('--force'), ...(ib > 0 ? { barHours: bv === undefined || bv.startsWith('--') ? '' : bv } : {}) })
     }
     catch (err) {
-        console.log(`未執行: ${String((err && err.message) || err)}`)
+        console.log(`未執行: ${getErrorMessage(err)}`)
         process.exit(2)
     }
     console.log(`專案根 ${r.root}:${process.argv.includes('--dry') ? '將寫入' : '已寫入'} ${r.written.length} 檔${r.written.length ? `(${r.written.join('、')})` : ''};未變 ${r.kept.length} 檔${r.skipped.length ? `;**未覆寫 ${r.skipped.length} 檔**(同名而非本工具所產生;確認可捨棄後加 --force: ${r.skipped.join('、')})` : ''}${r.differs.length ? `;**合約與套件之參考版不同**(未覆寫;參考版已寫為 docs/pick-contract.pkg.md,請比對後併入)` : ''}`)

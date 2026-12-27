@@ -569,6 +569,46 @@ describe('arsi:做夢(審計 → 處置)', function () {
         assert(at.every((i) => i > 0) && at.every((i, k) => k === 0 || i > at[k - 1]), `做夢文件之擴建一節依序含處置、檔、還原紀錄, 且在專案文件之更新之前: ${at}`)
     })
 
+    it('注入之函數拋錯(派工前之閘、工作夾準備、共用工具區之快照與檢查)⇒ 只記錄, 節點與做夢照常完成; 記錄帶錯誤訊息', async () => {
+        let long = Array.from({ length: 250 }, (v, i) => String.fromCharCode(0x4e00 + i)).join('')
+        let boom = (msg) => () => {
+            throw new Error(msg)
+        }
+        let mk = (name, toolbox) => {
+            let logs = []
+            let d = path.join(t.dir, name)
+            let arsi = createArsi({
+                records: createFileRecords({ nodeDir: path.join(d, 'nodes'), dreamDir: path.join(d, 'dreams'), trashDir: path.join(d, 'trash') }),
+                log: (s) => logs.push(s),
+                workDir: path.join(d, 'work'),
+                artifactFiles: ['x.mjs'],
+                gate: async () => boom('閘之錯')(),
+                toolbox,
+                dispatch: async (role, a) => {
+                    let wd = path.dirname(a.logFile)
+                    fs.writeFileSync(path.join(wd, role === 'node' ? 'node.json' : 'dream.json'), JSON.stringify(role === 'node' ? part({ S: 10 }) : dream([{ nodeId: 'n1', trust: 'trusted', action: 'accept', evidence: [], issues: [] }])))
+                    return { ok: true, agent: { kind: 'fake', model: `fake-${role}` } }
+                },
+                verify: async () => ({ ok: true, raw: {}, score: { S: 10, ladder: 1, flags: { vetoed: false, why: [] } }, summary: [], checks: { issues: [] } }),
+                texts: { nodeBrief: () => 'b', nodePrompt: () => 'p', nodeTemplate: () => ({}), dreamBrief: () => 'd', dreamPrompt: () => 'p', dreamTemplate: () => ({}) },
+            })
+            return { arsi, logs }
+        }
+        let tb = { indexFile: 'README.md', list: () => [], snapshot: boom('快照之錯'), check: boom(long) }
+        let a = mk('a', tb)
+        let n = await a.arsi.runNode({ nodeId: 'n1', spec: {}, round: 1, task: Object.defineProperty({}, 'prepare', { enumerable: false, value: boom(long) }) })
+        assert.equal(n.doc.status, 'verified')
+        assert(a.logs.includes('派工前之閘失敗(照常派工): 閘之錯'), a.logs.join('\n'))
+        assert(a.logs.includes(`節點 n1 之工作夾準備失敗: ${long.slice(0, 200)}`), a.logs.join('\n'))
+        let r = await a.arsi.runDream({ round: 1, nodeIds: ['n1'] })
+        assert(a.logs.includes('共用工具區之快照失敗(本輪不檢查): 快照之錯'), a.logs.join('\n'))
+        assert.strictEqual(r.toolbox, null)
+        //快照成功而檢查拋錯
+        let b = mk('b', { ...tb, snapshot: () => ({ files: {} }) })
+        let r2 = await b.arsi.runDream({ round: 1, nodeIds: ['n1'] })
+        assert.deepEqual([r2.doc.harness.toolbox.ok, r2.doc.harness.toolbox.issues], [false, [`共用工具區之檢查失敗: ${long.slice(0, 200)}`]])
+    })
+
     it('未注入共用工具區之專案:做夢文件不出現擴建一節,節號不變', async () => {
         let a = setup(t, { dreamJson: dream([{ nodeId: 'n1', trust: 'trusted', action: 'accept', evidence: [], issues: [] }]) })
         let r = await a.arsi.runDream({ round: 3, nodeIds: ['n1'] })

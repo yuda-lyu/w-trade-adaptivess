@@ -1,6 +1,9 @@
 import fs from 'fs'
 import path from 'path'
-import { settingsOrExit, argOf, P, cliMsgOf, isLocalTimeStr, readJson } from '../cfg.mjs'
+import istime from 'wsemi/src/istime.mjs'
+import isestr from 'wsemi/src/isestr.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
+import { settingsOrExit, argOf, P, cliMsgOf, readJson } from '../cfg.mjs'
 import buildLedger from '../eval/ledgerBuild.mjs'
 import { buildProfile } from '../profile/profileBuild.mjs'
 import { PROFILE_FILE } from '../eval/profile.mjs'
@@ -82,10 +85,11 @@ let outDir = train ? path.join(path.dirname(path.resolve(st.eval.ledgerDir)), 't
 let endTime = train ? st.periods.train.end : st.periods.backtest.end
 //保留期之門(R-EV-54 ①; 安全閘): 帳本終點與保留期起點給了而不是時間字串(非字串或不可解析)⇒ 不建(離開碼 2; 於任何寫入之前; 訊息固定、不帶輸入值)
 //  原: 無效 ⇒ Date.parse 為 NaN ⇒ `NaN >= x` 恆假 ⇒ 保留期之門失效而照建(把保留期數據建入評估帳本); 未給保留期起點(undefined 或 null)⇒ 無保留期之門(同改前)
-//  時間字串 = 設定檔 periods.* 所用之無時區寫法(YYYY-MM-DDTHH:mm:ss, 可帶 .SSS; 真實存在之時刻; isLocalTimeStr): 2026-02-30 之類不存在之日期與 T24:00:00 亦拒(Date.parse 會滾動而通過)
+//  時間字串 = YYYY-MM-DDTHH:mm:ss(無時區、無毫秒; 真實存在之時刻; wsemi istime, 與 buildLedger 之 endTime、startTime 同一判準; 規則 R-EV-65): 2026-02-30 之類不存在之日期與 T24:00:00 亦拒(Date.parse 會滾動而通過);
+//    帶毫秒者(00:00:00.000)以字串比較晚於同一時刻之 K 線 ⇒ 會多收終點那一根, 故不收
 {
     let ho = st.periods.holdoutFrom
-    let bad = !isLocalTimeStr(endTime) ? (train ? 'periods.train.end' : 'periods.backtest.end') : (ho !== undefined && ho !== null && !isLocalTimeStr(ho) ? 'periods.holdoutFrom' : null)
+    let bad = !istime(endTime) ? (train ? 'periods.train.end' : 'periods.backtest.end') : (ho !== undefined && ho !== null && !istime(ho) ? 'periods.holdoutFrom' : null)
     if (bad !== null) {
         console.log(`ERROR invalid ${bad}: must be a time string such as 2024-01-01T00:00:00`)
         process.exit(2)
@@ -98,6 +102,12 @@ if (st.periods.holdoutFrom !== undefined && st.periods.holdoutFrom !== null && D
 }
 console.log(`建帳本: ${train ? '訓練期' : '評估(訓練期 + 回測期)'} 終點 ${endTime} → ${path.resolve(outDir)}`)
 let unit = st.source.unit === undefined ? null : st.source.unit
+//外部序列夾(規則 R-EV-65): 未給(undefined 或 null)⇒ 不建入; 給了而非非空字串 ⇒ 不建帳本(原: 當成未給而建出沒有外部序列之帳本)
+let seriesDir = st.source.seriesDir === undefined ? null : st.source.seriesDir
+if (seriesDir !== null && !isestr(seriesDir)) {
+    console.log('ERROR invalid source.seriesDir: must be a non-empty string')
+    process.exit(2)
+}
 let startTime = st.source.startTime //(起首列之後才讀: 設定缺 source 等壞設定下之失敗時序同 1.0.30; 規則 R-EV-45)
 let meta
 try {
@@ -109,16 +119,17 @@ try {
         ...(startTime !== undefined && startTime !== null ? { startTime } : {}),
         outDir,
         limit: train ? 0 : limit,
-        seriesDir: typeof st.source.seriesDir === 'string' && st.source.seriesDir ? P(st.source.seriesDir) : null,
+        seriesDir: seriesDir === null ? null : P(seriesDir),
         ...(unit !== null ? { unit } : {}),
         ...(st.source.seriesOffGridMax !== undefined && st.source.seriesOffGridMax !== null ? { seriesOffGridMax: st.source.seriesOffGridMax } : {}),
     })
 }
 catch (err) {
     //每根之時長、策略檔之每根秒數之宣告、外部序列對不到棒之比例(規則 R-EV-44)、帳本之起點(規則 R-EV-45)、策略檔之方向、條件、因子、止盈、止損、費率與門檻(規則 R-EV-63): 不寫出, 離開碼 2(設定之鍵名改為 source.*)
-    let m = String(err && err.message)
-    if (/^invalid (barHours|seriesOffGridMax|startTime|series |settings\.(intervalSec|rTakeProfit|rStopLoss|rFee) |mode of |conds( of |\[))/.test(m)) {
-        console.log(`ERROR ${m.replace(/^invalid (barHours|seriesOffGridMax|startTime)/, 'invalid source.$1')}`)
+    //  並含策略庫之夾名與 K 線檔名、因子檔、策略檔之內容與外部序列夾(規則 R-EV-65)
+    let m = getErrorMessage(err)
+    if (/^invalid (barHours|seriesOffGridMax|seriesDir|startTime|keyOhlc|libraryRoot|factor file |series |settings( of |\.(intervalSec|rTakeProfit|rStopLoss|rFee) )|content of |mode of |conds( of |\[))/.test(m)) {
+        console.log(`ERROR ${m.replace(/^invalid (barHours|seriesOffGridMax|seriesDir|startTime|keyOhlc|libraryRoot)/, 'invalid source.$1').replace(/ of libraryRoot$/, ' of source.libraryRoot')}`)
         process.exit(2)
     }
     //基礎單位之設定不合(含收盤價不合; 規則 R-EV-43): 不寫出, 離開碼 2; 其他錯誤照舊拋出
@@ -144,10 +155,9 @@ if (meta.unit && meta.unitStat.nStrategyOverUIni > 0) {
     console.log(`WARN 單一策略之全期最大同時持倉名義超過研究用本金 ${meta.unit.uIni}u 者 ${meta.unitStat.nStrategyOverUIni} 隻(最大者 ${meta.unitStat.strategyPeakFile} ${meta.unitStat.strategyPeakNotional}u);只記錄、帳本已寫出 —— 研究用本金之檢查只施於挑選後之持倉組合(評估器)`)
 }
 //帳本之起點晚於訓練期起點(規則 R-EV-45; 以時刻比較〔Date.parse(`${x}Z`)〕, 寫法不同而同一時刻者不印): 帳本未涵蓋訓練期起點 ⇒ 暖機與 ctx.meta.ntAll 自帳本起點起算(評估帳本與 --train 帳本皆然); 只提示, 離開碼仍 0
-//  訓練期起點須為字串且可解析; 非字串(缺、陣列、物件等)或無法解析者不印(設定之檢查另由 g_eval.mjs 等負責)
-if (meta.startTime !== undefined && st.periods && st.periods.train && typeof st.periods.train.start === 'string') {
-    let tTrain = Date.parse(`${st.periods.train.start}Z`)
-    if (Number.isFinite(tTrain) && Date.parse(`${meta.startTime}Z`) > tTrain) {
+//  訓練期起點不是 YYYY-MM-DDTHH:mm:ss 者(istime; 缺、非字串、帶毫秒、不存在之日期等)不印(設定之檢查另由 g_eval.mjs 等負責)
+if (meta.startTime !== undefined && st.periods && st.periods.train && istime(st.periods.train.start)) {
+    if (Date.parse(`${meta.startTime}Z`) > Date.parse(`${st.periods.train.start}Z`)) {
         console.log(`WARN 帳本起點 ${meta.startTime} 晚於訓練期起點 ${st.periods.train.start}:帳本未涵蓋訓練期起點,暖機與 ctx.meta.ntAll 自帳本起點起算`)
     }
 }

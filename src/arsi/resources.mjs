@@ -71,7 +71,7 @@ let osRead = () => {
 let createResourceMonitor = (opt0 = {}) => {
     //opt 本身(跨套件規格 V4、§5.1; R-EV-54; 工廠 ⇒ 同步拋固定訊息): null、undefined 視為 {}; 非一般物件拋 invalid opt: must be an object(原: null 於讀鍵時拋原生 TypeError)
     //  各鍵之值(排程第 606 項; R-EV-55; K3、K4、K7): 與 settings.resources.* 同一口徑(rsiNumOf 與 RESOURCE_NUMS 之種類): 數字與數字字串轉為數值後才使用; 無效(非數字、NaN、無限、超出值域)與未給 ⇒ 用預設
-    //  cpuMax、ramUsedMaxGB、cpuStart、ramStartGB 為有限數(同改前); sampleSec、pollSec 為正數(秒; 換成毫秒不超過 2147483647); maxWaitSec 為非負數(0 = 不等待、逾時立即放行)
+    //  cpuMax、ramUsedMaxGB、cpuStart、ramStartGB 為有限數(同改前); sampleSec、pollSec 為正數(秒; 不超過 2147483); maxWaitSec 為非負數(0 = 不等待、逾時立即放行)
     let opt = optOf(opt0)
     let cpuMax = rsiNumOf(opt.cpuMax, 'num')
     let ramMax = rsiNumOf(opt.ramUsedMaxGB, 'num')

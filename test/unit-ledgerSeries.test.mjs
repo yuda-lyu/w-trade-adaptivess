@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import { spawnSync } from 'child_process'
 import { buildLedger, alignSeries } from '../src/eval/ledgerBuild.mjs'
-import { loadLedger } from '../src/eval/ledger.mjs'
+import { loadLedger, memberLedger, clipLedger } from '../src/eval/ledger.mjs'
 import { FD_ROOT, makeTmp, makeTrainEvaluator as makeEvaluator } from './tools/synthLedger.mjs'
 //makeEvaluator: 建出之帳本即訓練期帳本 ⇒ makeTrainEvaluator 補上 L.ntStatic 再建評估器(見 test/tools/synthLedger.mjs)
 
@@ -340,6 +340,155 @@ describe('建帳本之外部序列(buildLedger 之 seriesDir)', function () {
         assert.deepEqual(loadLedger(out).seriesNames, meta.seriesNames)
     })
 
+    describe('延後讀取之欄(L.fac、L.ser)與載入時之帳本為同一份(R-EV-44、R-EV-65)', () => {
+        //重建 = 於同一資料夾以另一起點再建一次(各欄之棒序因此平移, 長度與檔名不變者無從由長度察覺); 原: 載入後才重建者, 已載入之帳本讀到新帳本之因子與序列而沒有訊息
+        let MSG = 'invalid ledger: must not be rebuilt or replaced after it is loaded (請重新載入帳本)'
+        let build = (out, opt = {}) => buildLedger({ libraryRoot: lib, keyOhlc: 'SYM_4hr', endTime: END, outDir: out, seriesDir: sdir, log, ...opt })
+        let throwsMsg = (fn, name) => assert.throws(fn, (err) => {
+            assert.equal(err.message, MSG, name)
+            return true
+        }, name)
+
+        it('[紅] 載入後、讀取前重建 ⇒ 讀取即拋固定訊息(每次讀取皆拋, 含切半與截止之視圖及挑選函數之 ctx.factor、ctx.series); 重新載入後為新帳本之值', async () => {
+            let out = path.join(t.dir, 'lazyRebuilt')
+            await build(out)
+            let old = loadLedger(out)
+            let half = memberLedger(old, 7, 0)
+            let cut = clipLedger(old, 200)
+            await build(out, { startTime: timeOf(1), endTime: timeOf(END_BAR + 1) })
+            assert.equal(fs.statSync(path.join(out, 'fac.f64')).size, END_BAR * 8, '前提: 新舊之因子欄長度相同')
+            for (let [name, L] of [['原帳本', old], ['切半', half], ['截止', cut]]) {
+                for (let k of ['fac', 'ser', 'fac', 'ser']) {
+                    throwsMsg(() => L[k], `${name} ${k}`)
+                }
+            }
+            let got = []
+            assert.throws(() => makeEvaluator(old, { warmupDays: 5, cadenceDays: 1, phases: [0], horizons: [1], nullDraws: 0 }).runPick((ctx) => {
+                for (let fn of [() => ctx.factor(0, 3), () => ctx.series('ser_a', 3)]) {
+                    try {
+                        fn()
+                    }
+                    catch (err) {
+                        got.push(err.message)
+                    }
+                }
+                ctx.factor(0, 3)
+                return []
+            }, 0), (err) => err.message === MSG)
+            assert.deepEqual(got, [MSG, MSG])
+            let now = loadLedger(out)
+            assert.equal(now.meta.time0, timeOf(1))
+            assert.equal(now.fac[0], Math.sin(1 / 5))
+            assert.equal(now.ser[1 * END_BAR], 0.5)
+        })
+
+        it('[紅] 重建中途失敗(meta.json 已移除)、meta.json 換成另一個檔、只改其時刻 ⇒ 皆拋同一訊息(識別讀不到者不當成相同)', async () => {
+            let out = path.join(t.dir, 'lazyBroken')
+            await build(out)
+            let fpMeta = path.join(out, 'meta.json')
+            let text = fs.readFileSync(fpMeta, 'utf8')
+            let L = loadLedger(out)
+            fs.rmSync(fpMeta)
+            throwsMsg(() => L.fac, '無 meta.json')
+            throwsMsg(() => L.ser, '無 meta.json')
+            //內容相同而換成另一個檔(寫暫存檔後改名, 時刻設回原值)
+            fs.writeFileSync(fpMeta, text)
+            let at = new Date('2026-01-02T03:04:05.000Z')
+            fs.utimesSync(fpMeta, at, at)
+            let L2 = loadLedger(out)
+            fs.writeFileSync(`${fpMeta}.new`, text)
+            fs.utimesSync(`${fpMeta}.new`, at, at)
+            fs.renameSync(`${fpMeta}.new`, fpMeta)
+            throwsMsg(() => L2.fac, '另一個檔')
+            //同一個檔而時刻不同
+            let L3 = loadLedger(out)
+            fs.utimesSync(fpMeta, at, new Date(at.getTime() + 1000))
+            throwsMsg(() => L3.ser, '時刻不同')
+            //載入時與取用時皆讀不到識別(兩者同為「無」)⇒ 不當成相同
+            let stat0 = fs.statSync
+            fs.statSync = (fp, ...rest) => {
+                if (String(fp).endsWith('meta.json')) {
+                    throw new Error('EPERM: simulated')
+                }
+                return stat0(fp, ...rest)
+            }
+            try {
+                let Ln = loadLedger(out)
+                throwsMsg(() => Ln.fac, '識別讀不到')
+                throwsMsg(() => Ln.ser, '識別讀不到')
+            }
+            finally {
+                fs.statSync = stat0
+            }
+            //重建後不再有序列欄: 不得當成「沒有序列」; 新欄之位元組數不合者亦先報帳本已更換
+            let L4 = loadLedger(out)
+            let L5 = loadLedger(out)
+            await build(out, { seriesDir: null })
+            assert.equal(fs.existsSync(path.join(out, 'ser.f64')), false)
+            throwsMsg(() => L4.ser, '序列欄已移除')
+            fs.writeFileSync(path.join(out, 'ser.f64'), Buffer.alloc(9))
+            throwsMsg(() => L5.ser, '序列欄位元組數不合')
+        })
+
+        it('[紅] 讀取該欄之當下才重建(讀到新內容)⇒ 亦拋(識別於讀取之後核對)', async () => {
+            let out = path.join(t.dir, 'lazyRace')
+            await build(out)
+            let L = loadLedger(out)
+            let readFile0 = fs.readFileSync
+            let fpMeta = path.join(out, 'meta.json')
+            fs.readFileSync = (fp, ...rest) => {
+                if (String(fp).endsWith('fac.f64')) {
+                    fs.rmSync(fpMeta, { force: true })
+                }
+                return readFile0(fp, ...rest)
+            }
+            try {
+                throwsMsg(() => L.fac, '讀取時重建')
+            }
+            finally {
+                fs.readFileSync = readFile0
+            }
+        })
+
+        it('[對照] 帳本未變 ⇒ 值照常; 已讀入之欄不再核對(其後之重建不影響), 讀檔各一次', async () => {
+            let out = path.join(t.dir, 'lazySame')
+            await build(out)
+            let L = loadLedger(out)
+            let n = { read: 0, stat: 0 }
+            let [readFile0, stat0] = [fs.readFileSync, fs.statSync]
+            fs.readFileSync = (...a) => {
+                n.read++
+                return readFile0(...a)
+            }
+            fs.statSync = (...a) => {
+                n.stat++
+                return stat0(...a)
+            }
+            let fac
+            let ser
+            try {
+                fac = L.fac
+                ser = L.ser
+                for (let i = 0; i < 100; i++) {
+                    assert.strictEqual(L.fac, fac)
+                    assert.strictEqual(L.ser, ser)
+                }
+            }
+            finally {
+                fs.readFileSync = readFile0
+                fs.statSync = stat0
+            }
+            assert.equal(n.read, 2, '兩欄各讀一次')
+            assert(n.stat <= 3, `讀檔之外之 stat 不隨取用次數增加: ${n.stat}`)
+            assert.equal(fac[10], Math.sin(10 / 5))
+            assert(sameArr(ser.subarray(END_BAR, 2 * END_BAR), expectedSer(END_BAR)[1]))
+            await build(out, { startTime: timeOf(1), endTime: timeOf(END_BAR + 1) })
+            assert.strictEqual(L.fac, fac)
+            assert.strictEqual(L.ser, ser)
+            assert.equal(fac[10], Math.sin(10 / 5), '仍為載入時之帳本之值')
+        })
+    })
+
     it('端到端:建入之序列經 ctx.series 取得 —— 值 = 對位之棒,決策棒 b 只見棒序 < b(含缺值照給 NaN)', async () => {
         let out = path.join(t.dir, 'e2eEval')
         await buildLedger({ libraryRoot: lib, keyOhlc: 'SYM_4hr', endTime: END, outDir: out, seriesDir: sdir, log })
@@ -433,14 +582,14 @@ describe('命令列 build:settings.source.seriesDir(相對專案根)', function 
         assert.equal(r.last.key.length, 16)
     })
 
-    it('seriesDir 為空字串或非字串 ⇒ 不建入;--limit 之試算帳本(落 <ledgerDir>_limitN)亦建入序列', () => {
+    it('[紅] seriesDir 為空字串或非字串 ⇒ 離開碼 2、不建帳本(規則 R-EV-65; 原: 靜默建出沒有外部序列之帳本);--limit 之試算帳本(落 <ledgerDir>_limitN)亦建入序列', () => {
         for (let [name, v] of [['projEmpty', ''], ['projNum', 123]]) {
             let root = path.join(t.dir, name)
             writeSettings(root, v)
             let r = runBuild(root)
-            assert.equal(r.status, 0, r.out.slice(0, 600))
-            assert.deepEqual(r.last.seriesNames, [], `seriesDir = ${JSON.stringify(v)}`)
-            assert(!fs.existsSync(path.join(root, 'ledger', 'eval', 'ser.f64')))
+            assert.equal(r.status, 2, r.out.slice(0, 600))
+            assert(r.out.includes('ERROR invalid source.seriesDir: must be a non-empty string'), `seriesDir = ${JSON.stringify(v)}: ${r.out.slice(0, 600)}`)
+            assert(!fs.existsSync(path.join(root, 'ledger')), '未建輸出夾')
         }
         let root = path.join(t.dir, 'proj')
         writeSettings(root, './series')

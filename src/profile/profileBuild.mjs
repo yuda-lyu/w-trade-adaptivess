@@ -1,6 +1,9 @@
 import fs from 'fs'
 import path from 'path'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import iseint from 'wsemi/src/iseint.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+import istime from 'wsemi/src/istime.mjs'
 import arrMovingAverage from 'w-statistic/src/arrMovingAverage.mjs'
 import rollingRank from 'w-statistic/src/rollingRank.mjs'
 import rollingCorr from 'w-statistic/src/rollingCorr.mjs'
@@ -62,31 +65,17 @@ let profileSettingsOf = (v) => {
     if (v === undefined || v === null) {
         return { K: PROFILE_DEFAULTS.K.slice(), seed: PROFILE_DEFAULTS.seed, nSamples: PROFILE_DEFAULTS.nSamples, sampleSize: PROFILE_DEFAULTS.sampleSize, minN: PROFILE_DEFAULTS.minN }
     }
-    if (typeof v !== 'object' || Array.isArray(v)) {
+    if (!isPlainObj(v)) {
         throw new Error('invalid profile: must be an object')
     }
     if (Object.keys(v).some((k) => !PROFILE_KEYS.includes(k))) {
         throw new Error(`invalid profile: must only contain ${PROFILE_KEYS.join(', ')}`)
     }
-    let intIn = (x, lo, hi) => (iseint(x) && Number(x) >= lo && Number(x) <= hi ? Number(x) : null)
-    let pick = (k, lo, hi, msg) => {
-        if (v[k] === undefined || v[k] === null) {
-            return PROFILE_DEFAULTS[k]
-        }
-        let x = intIn(v[k], lo, hi)
-        if (x === null) {
-            throw new Error(`invalid profile.${k}: must be ${msg}`)
-        }
-        return x
-    }
-    let K = PROFILE_DEFAULTS.K.slice()
-    if (v.K !== undefined && v.K !== null) {
-        let bad = !Array.isArray(v.K) || v.K.length === 0
-        K = bad ? [] : v.K.map((x) => intIn(x, 2, 1000))
-        if (bad || K.some((x) => x === null) || new Set(K).size !== K.length) {
-            throw new Error('invalid profile.K: must be a non-empty array of distinct integers from 2 to 1000')
-        }
-    }
+    //取值以 wsemi getOptReader 之嚴格讀取(規則 R-EV-65; 每個鍵只讀一次)
+    let rd = getOptReader('w-trade-adaptivess', v, { name: 'profile' })
+    let pick = (k, lo, hi, msg) => rd.strictInt(k, PROFILE_DEFAULTS[k], { min: lo, max: hi }, msg)
+    let isK = (a) => Array.isArray(a) && a.length > 0 && a.every((x) => iseint(x, { min: 2, max: 1000 })) && new Set(a.map(Number)).size === a.length
+    let K = rd.strict('K', PROFILE_DEFAULTS.K, isK, 'a non-empty array of distinct integers from 2 to 1000').map(Number)
     let seed = pick('seed', 0, 1000000000, 'an integer from 0 to 1000000000')
     let nSamples = pick('nSamples', 1, 100, 'an integer from 1 to 100')
     let sampleSize = pick('sampleSize', 2, 5000, 'an integer from 2 to 5000')
@@ -217,7 +206,7 @@ let designOf = (st, meta) => {
 
 /**
  * 暖機之收盤:帳本之 K 線檔(<meta.libraryRoot>/ohlc/<meta.keyOhlc>.json)內早於帳本起點、且連續至帳本起點前一根之各列;並核對檔內與帳本重疊、棒序 < limitBar 之列與帳本之 px.f64 逐值相同
- * 無 libraryRoot / keyOhlc 或無此檔者無暖機(bars 0);帳本無 px.f64 者拋 invalid ledger: must have px.f64 …;檔讀不到或非 JSON 者拋 invalid K-line file: must be readable JSON、非陣列者拋 invalid K-line file: must be an array of rows;重疊之值不同者拋 invalid K-line file: must match …;暖機之收盤非正之有限數者拋 invalid K-line file: must have …
+ * 無 libraryRoot / keyOhlc 或無此檔者無暖機(bars 0);帳本無 px.f64 者拋 invalid ledger: must have px.f64 …;檔讀不到或非 JSON 者拋 invalid K-line file: must be readable JSON、非陣列者拋 invalid K-line file: must be an array of rows、任一列之 time 不是 YYYY-MM-DDTHH:mm:ss 者(與建帳本時同一判準)拋 invalid K-line file: must have bar times in the format YYYY-MM-DDTHH:mm:ss;重疊之值不同者拋 invalid K-line file: must match …;暖機之收盤非正之有限數者拋 invalid K-line file: must have …
  *
  * @param {Object} L 輸入帳本(讀 meta.time0、meta.barHours、meta.libraryRoot、meta.keyOhlc、px)
  * @param {Integer} limitBar 輸入核對之上界(不含;設計段之最大終點 —— 其後之列不比對、不使用)
@@ -255,8 +244,8 @@ let warmupOf = (L, limitBar) => {
     let pre = [] //[棒序, 收盤, 時間](棒序 < 0)
     let compared = 0
     for (let r of rows) {
-        if (!r || typeof r.time !== 'string') {
-            continue
+        if (!r || !istime(r.time)) {
+            throw new Error('invalid K-line file: must have bar times in the format YYYY-MM-DDTHH:mm:ss')
         }
         let b = (Date.parse(`${r.time}Z`) - time0Ms) / barMs
         if (!Number.isInteger(b)) {

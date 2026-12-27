@@ -559,6 +559,89 @@ describe('成員穩健性之附算與「成員依賴」之提示(規則 R-REC-51
         assert.deepEqual(rtOf().map((x) => [x.id, 'force' in x]), [[idf[0], false]])
     })
 
+    it('[紅] 未計畫成員穩健性之補算(--mode fill --no-member、輪末之附算以外之直接呼叫)不移出「只有成員穩健性強制重算失敗」之待重試;其後計畫者續為強制重算,成功才移出', async () => {
+        //R-REC-34「強制重算而失敗者: 下一次續為強制, 直到成功」+ R-REC-51: 舊值之鍵仍現行 ⇒ 一旦移出, 其後不再重算而沿用強制重算前之舊值
+        let failOn = { v: false }
+        //  diags: []: 無擴充診斷 ⇒ 以完整選項重算之計畫不因診斷待補而留(否則改前亦照留, 本案無鑑別力)
+        let { P, st, ids, calls, runEval } = mk({ diags: [], failM: (k, j) => (failOn.v && k === 0 && j === 5 ? { code: 1, timeout: false } : null) })
+        let rtOf = () => JSON.parse(fs.readFileSync(path.join(st.rsi.root, 'fill_state.json'), 'utf8')).retry
+        let nOf = () => calls.filter((c) => c.kind === 'member' && c.nodeId === ids[0]).length
+        await P.fill({ ext: false, member: true, runEval })
+        assert.deepEqual(rtOf(), [], '前提: 全部現行')
+        failOn.v = true
+        await P.fill({ targets: [ids[0]], ext: false, member: true, force: true, runEval })
+        assert.deepEqual(rtOf().map((x) => [x.id, x.force]), [[ids[0], { member: true }]], '前提: 只有成員穩健性之強制重算失敗(求解窗後段已成功)')
+        //未計畫成員穩健性者(member: false 與未給)⇒ 照留, 不評估
+        for (let member of [false, undefined]) {
+            let n0 = calls.length
+            await P.fill({ ext: false, member, runEval })
+            assert.equal(calls.length, n0, `member ${member}: 不評估`)
+            assert.deepEqual(rtOf().map((x) => [x.id, x.force]), [[ids[0], { member: true }]], `member ${member}: 照留於待重試`)
+        }
+        //其後計畫者: 續為強制(舊值雖現行), 成功 ⇒ 移出
+        failOn.v = false
+        let n1 = nOf()
+        await P.fill({ ext: false, member: true, runEval })
+        assert.equal(nOf() - n1, 6, '續為強制重算(3 個鹽 × 2 半庫)')
+        assert.deepEqual(rtOf(), [], '成功 ⇒ 移出')
+    })
+
+    it('[紅] 設定關閉成員穩健性(rsi.memberCheck 為 false 或 salts 為 [])時之補算不移出「只有成員穩健性強制重算失敗」之待重試;重新開啟後續為強制重算,成功才移出', async () => {
+        //R-REC-34「直到成功」+ R-REC-51: 與 --no-member 同一處置(原: 關閉者無從計畫此項 ⇒ 移出, 重新開啟後舊值之鍵仍現行而不再重算)
+        let failOn = { v: false }
+        let { P, st, ids, calls, runEval } = mk({ diags: [], failM: (k, j) => (failOn.v && k === 0 && j === 5 ? { code: 1, timeout: false } : null) })
+        let rtOf = () => JSON.parse(fs.readFileSync(path.join(st.rsi.root, 'fill_state.json'), 'utf8')).retry.map((x) => [x.id, x.force])
+        await P.fill({ ext: false, member: true, runEval })
+        failOn.v = true
+        await P.fill({ targets: [ids[0]], ext: false, member: true, force: true, runEval })
+        let kept = [[ids[0], { member: true }]]
+        assert.deepEqual(rtOf(), kept, '前提: 只有成員穩健性之強制重算失敗')
+        for (let memberCheck of [false, { salts: [] }]) {
+            let Poff = makeProject({ ...st, rsi: { ...st.rsi, memberCheck } }, { dispatch: async () => ({ ok: false }), gate: null, catalogFile: path.join(path.dirname(st.rsi.root), 'catOff.json'), runEval })
+            for (let member of [true, false, undefined]) {
+                let n0 = calls.length
+                await Poff.fill({ ext: false, member, runEval })
+                assert.equal(calls.length, n0, `memberCheck ${JSON.stringify(memberCheck)} member ${member}: 不評估`)
+                assert.deepEqual(rtOf(), kept, `memberCheck ${JSON.stringify(memberCheck)} member ${member}: 照留於待重試`)
+            }
+        }
+        failOn.v = false
+        let n1 = calls.length
+        await P.fill({ ext: false, member: true, runEval })
+        assert.equal(calls.slice(n1).filter((c) => c.kind === 'member' && c.nodeId === ids[0]).length, 6, '續為強制重算(3 個鹽 × 2 半庫)')
+        assert.deepEqual(rtOf(), [], '成功 ⇒ 移出')
+        //已無從重算者照舊移出: 開啟而該節點不再合格(階梯下限調高); 關閉而該節點已無成品檔
+        let again = async () => {
+            failOn.v = true
+            await P.fill({ targets: [ids[0]], ext: false, member: true, force: true, runEval })
+            assert.deepEqual(rtOf(), kept)
+        }
+        let offOf = (memberCheck) => makeProject({ ...st, rsi: { ...st.rsi, memberCheck } }, { dispatch: async () => ({ ok: false }), gate: null, catalogFile: path.join(path.dirname(st.rsi.root), 'catOff.json'), runEval })
+        await again()
+        await offOf({ minLadder: 9 }).fill({ ext: false, member: true, runEval })
+        assert.deepEqual(rtOf(), [], '不再合格')
+        await again()
+        fs.rmSync(path.join(st.records.workDir, ids[0], 'pick.mjs'))
+        await offOf(false).fill({ ext: false, member: true, runEval })
+        assert.deepEqual(rtOf(), [], '無成品檔')
+    })
+
+    it('[對照] 成員穩健性第一次計算即暫時性失敗(非強制、其餘皆現行)⇒ 留於待重試(不帶 force); 關閉成員穩健性後之補算 ⇒ 移出(無強制重算之項, 重新開啟時依鍵重算)', async () => {
+        let failOn = { v: true }
+        let { P, st, ids, runEval } = mk({ diags: [], failM: (k, j) => (failOn.v && k === 0 && j === 0 ? { code: 1, timeout: false } : null) })
+        let rtOf = () => JSON.parse(fs.readFileSync(path.join(st.rsi.root, 'fill_state.json'), 'utf8')).retry.map((x) => [x.id, x.force])
+        for (let i = 0; i < 2; i++) {
+            await P.fill({ ext: false, member: true, runEval })
+            assert.deepEqual(rtOf(), [[ids[0], undefined]], `第 ${i + 1} 次: 只有成員穩健性待算者照留`)
+        }
+        let Poff = makeProject({ ...st, rsi: { ...st.rsi, memberCheck: false } }, { dispatch: async () => ({ ok: false }), gate: null, catalogFile: path.join(path.dirname(st.rsi.root), 'catOff.json'), runEval })
+        await Poff.fill({ ext: false, member: true, runEval })
+        assert.deepEqual(rtOf(), [])
+        failOn.v = false
+        let r = await P.fill({ ext: false, member: true, runEval })
+        assert.deepEqual(r.results.map((x) => [x.nodeId, x.member]), [[ids[0], 'ok']], '重新開啟: 尚無值者照算')
+    })
+
     it('提示之取代與移除;重驗後之補回(不評估);--mode validate 之重掃不誤刪、不重複;tools/scanCheck.mjs 之預覽不列入對照(該份照判相同);關閉者之重掃移除', async () => {
         let { P, st, ids, runEval, calls } = mk()
         await P.fill({ ext: false, member: true, runEval })

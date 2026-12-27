@@ -5,7 +5,7 @@ import mdCodeBlock from 'wsemi/src/mdCodeBlock.mjs'
 import mdQuote from 'wsemi/src/mdQuote.mjs'
 import mdTable from 'wsemi/src/mdTable.mjs'
 import strOneline from 'wsemi/src/strOneline.mjs'
-import { objReq, strReq, strOpt } from './inputs.mjs'
+import { objReq, strReq, rdOf, strOpt } from './inputs.mjs'
 import { writeTextReq, tryWriteText, readJsonState, readDocOrNull } from './files.mjs'
 import { dayTWOfStored } from './dayTW.mjs'
 
@@ -943,7 +943,7 @@ let createFileRecords = (opt) => {
     let o = objReq(opt, 'opt')
     let nodeDir = strReq(o.nodeDir, 'opt.nodeDir')
     let dreamDir = strReq(o.dreamDir, 'opt.dreamDir')
-    let trashDir = strOpt(o.trashDir, undefined, 'opt.trashDir')
+    let trashDir = strOpt(rdOf(o), 'trashDir', undefined)
     let log = typeof o.log === 'function' ? o.log : () => {}
     let ensure = () => {
         for (let d of [nodeDir, dreamDir, trashDir].filter(Boolean)) {

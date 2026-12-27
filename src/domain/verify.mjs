@@ -1123,7 +1123,7 @@ let shortShareOf = (m) => {
 let SIDE_FLOW_OK = { hi: (x) => x > 0, lo: (x) => x >= 0, share: (x) => x > 0 && x <= 1 }
 let sideNumOf = (v, def, ok) => {
     try {
-        let x = cfgNumOf(v, def, 'sideFlow', 'num')
+        let x = cfgNumOf(v, def, 'score.sideFlow', 'num')
         return ok(x) ? x : def
     }
     catch (err) {

@@ -180,14 +180,15 @@ describe('載入器之匯入快取鍵 = 本次所讀原始碼之內容雜湊(不
     })
 
     it('來源檔含 CRLF 與 BOM 且載入期間未被改動:不誤判為被改動(重讀之內容雜湊與匯入前相同),src 為原字串', async () => {
-        let code = `﻿${pickCode(4).replace(/\n/g, '\r\n')}`
+        let BOM = String.fromCharCode(0xfeff)
+        let code = `${BOM}${pickCode(4).replace(/\n/g, '\r\n')}`
         let fp = path.join(t.dir, 'crlf.mjs')
         put(fp, code)
         let r = await loadPick(fp)
         assert.equal(r.src, code)
         assert.deepEqual(r.pick({}), [4])
         let fe = path.join(t.dir, 'crlfExt.mjs')
-        put(fe, `﻿${extCode(4).replace(/\n/g, '\r\n')}`)
+        put(fe, `${BOM}${extCode(4).replace(/\n/g, '\r\n')}`)
         assert.deepEqual((await loadExt(fe)).fn({}), { text: 'v4' })
     })
 

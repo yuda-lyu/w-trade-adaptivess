@@ -50,7 +50,7 @@ describe('擴充診斷之資料存取(api.market / api.factor / api.series)', fu
     })
 
     //NB, nBack 之各種寫法(含預設、非有限數、字串、null、小數、包裝物件): 兩邊於同一棒之取值皆須逐位相同(含「慣例」之怪異處, 如 market 對 '5' 取 5 根而 factor / series 取 0 根)
-    let NB = [[], [undefined], [7], [1e9], [0], [-3], [NaN], [Infinity], [-Infinity], ['5'], [null], [1.5], [2.4], [new Number(4)]]
+    let NB = [[], [undefined], [7], [1e9], [0], [-3], [NaN], [Infinity], [-Infinity], ['5'], [null], [1.5], [2.4], [Object(4)]]
 
     it('於成品之每個決策棒:三者之取值與該次決策時 ctx.market / ctx.factor / ctx.series 所得逐位相同(含預設之 nBack、超過已有棒數、非有限數、字串、小數等各種寫法;全期與僅評估期間之重放)', () => {
         //合約 §7: 取值與 ctx 之同名介面於決策棒 bar 之呼叫逐位相同
@@ -165,12 +165,12 @@ describe('擴充診斷之資料存取(api.market / api.factor / api.series)', fu
             //market 之 nBack 轉換沿用 ctx.market(Math.round): 與 factor / series 不同之處(合約 §7 明寫)—— 正無限為封頂值(全部)、數字字串依 Math.round 轉為數字、NaN / 負無限 / null 為 0
             assert.equal(api.market(bar, Infinity).close.length, bar, 'market: +Infinity ⇒ 封頂於 bar')
             assert.equal(api.market(bar, '5').close.length, 5, 'market: 數字字串 ⇒ 轉為數字')
-            assert.equal(api.market(bar, new Number(4)).close.length, 4, 'market: 包裝物件 ⇒ 轉為數字')
+            assert.equal(api.market(bar, Object(4)).close.length, 4, 'market: 包裝物件 ⇒ 轉為數字')
             for (let x of [NaN, -Infinity, null]) {
                 assert.equal(api.market(bar, x).close.length, 0, `market nBack ${String(x)}`)
             }
             assert.equal(api.series('ser_a', bar, Infinity).length, 0, 'series: +Infinity ⇒ 非有限數為 0')
-            assert.equal(api.factor(0, bar, new Number(4)).length, 0, 'factor: 包裝物件非數字型 ⇒ 0')
+            assert.equal(api.factor(0, bar, Object(4)).length, 0, 'factor: 包裝物件非數字型 ⇒ 0')
             return { text: 'ok' }
         })
     })
@@ -186,22 +186,25 @@ describe('擴充診斷之資料存取(api.market / api.factor / api.series)', fu
             accept,
             ext: [
                 { name: 'before', fn: rec },
-                { name: 'mut', fn: (api) => {
-                    let errs = []
-                    for (let k of ['market', 'factor', 'series']) {
-                        for (let prop of ['call', 'apply', 'extra']) {
-                            try {
-                                api[k][prop] = function () {
-                                    return null
+                {
+                    name: 'mut',
+                    fn: (api) => {
+                        let errs = []
+                        for (let k of ['market', 'factor', 'series']) {
+                            for (let prop of ['call', 'apply', 'extra']) {
+                                try {
+                                    api[k][prop] = function () {
+                                        return null
+                                    }
+                                }
+                                catch (e) {
+                                    errs.push(e instanceof TypeError)
                                 }
                             }
-                            catch (e) {
-                                errs.push(e instanceof TypeError)
-                            }
                         }
-                    }
-                    return { text: 'mut', frozen: [api.market, api.factor, api.series].every((f) => Object.isFrozen(f)), errs: errs.length, allType: errs.every((x) => x) }
-                } },
+                        return { text: 'mut', frozen: [api.market, api.factor, api.series].every((f) => Object.isFrozen(f)), errs: errs.length, allType: errs.every((x) => x) }
+                    },
+                },
                 { name: 'after', fn: rec },
             ],
         })
@@ -243,24 +246,27 @@ describe('擴充診斷之資料存取(api.market / api.factor / api.series)', fu
             accept,
             ext: [
                 { name: 'before', fn: rec },
-                { name: 'mut', fn: (api) => {
-                    let errs = []
-                    let tried = 0
-                    for (let k of NAMES) {
-                        for (let prop of ['call', 'apply', 'mark']) {
-                            tried++
-                            try {
-                                api[k][prop] = function () {
-                                    return null
+                {
+                    name: 'mut',
+                    fn: (api) => {
+                        let errs = []
+                        let tried = 0
+                        for (let k of NAMES) {
+                            for (let prop of ['call', 'apply', 'mark']) {
+                                tried++
+                                try {
+                                    api[k][prop] = function () {
+                                        return null
+                                    }
+                                }
+                                catch (e) {
+                                    errs.push(e instanceof TypeError)
                                 }
                             }
-                            catch (e) {
-                                errs.push(e instanceof TypeError)
-                            }
                         }
-                    }
-                    return { text: 'mut', frozen: NAMES.every((k) => Object.isFrozen(api[k])), tried, errs: errs.length, allType: errs.every((x) => x) }
-                } },
+                        return { text: 'mut', frozen: NAMES.every((k) => Object.isFrozen(api[k])), tried, errs: errs.length, allType: errs.every((x) => x) }
+                    },
+                },
                 { name: 'after', fn: rec },
             ],
         })
@@ -290,15 +296,18 @@ describe('擴充診斷之資料存取(api.market / api.factor / api.series)', fu
         //合約 §7: bar 不合者拋錯, 訊息指明介面、參數名與範圍, 不帶輸入值(跨套件規格〈輸入參數之檢測機制〉§6 V20)
         let nB = L.nBars
         let touched = 0
-        let sneaky = { valueOf() {
-            touched++
-            return 3
-        }, toString() {
-            touched++
-            return '3'
-        } }
+        let sneaky = {
+            valueOf() {
+                touched++
+                return 3
+            },
+            toString() {
+                touched++
+                return '3'
+            },
+        }
         runExt(ev, (api) => {
-            let bads = [-1, 1.5, nB + 1, 1e9, NaN, Infinity, -Infinity, undefined, null, 'abc', '', ' ', '1.5', '-1', String(nB + 1), [5], {}, 5n, true, Symbol('x'), new Number(3), sneaky]
+            let bads = [-1, 1.5, nB + 1, 1e9, NaN, Infinity, -Infinity, undefined, null, 'abc', '', ' ', '1.5', '-1', String(nB + 1), [5], {}, 5n, true, Symbol('x'), Object(3), sneaky]
             for (let bad of bads) {
                 let w = typeof bad === 'symbol' ? 'symbol' : typeof bad === 'bigint' ? `${bad}n` : Array.isArray(bad) ? '[5]' : bad === sneaky ? 'sneaky' : JSON.stringify(bad) === undefined ? String(bad) : JSON.stringify(bad)
                 //(V19、V20: 英文固定詞彙、不帶輸入值; 排程第 510 項④: 原中文訊息)
@@ -391,10 +400,11 @@ describe('擴充診斷之資料存取(api.market / api.factor / api.series)', fu
             }, 0)
             assert.equal(ctxMsg, `ctx.${kind}: ${tail}`, `ctx ${nm}`)
             let apiMsg = null
-            ev2.evalPolicy(pick, { ext: [{ name: 'd', fn: (api) => {
+            let fnD = (api) => {
                 apiMsg = msgOf(() => callApi(api))
                 return { text: 'ok' }
-            } }] })
+            }
+            ev2.evalPolicy(pick, { ext: [{ name: 'd', fn: fnD }] })
             assert.equal(apiMsg, `api.${kind}: ${tail}`, `api ${nm}`)
         }
     })
@@ -448,12 +458,15 @@ describe('擴充診斷之資料存取(api.market / api.factor / api.series)', fu
             accept,
             ext: [
                 { name: 'before', fn: rec },
-                { name: 'mut', fn: (api) => {
-                    api.series('ser_a', 700, 4).fill(-1)
-                    api.factor(1, 700, 4).fill(-1)
-                    api.market(700, 4).close.fill(-1)
-                    return { text: 'mut' }
-                } },
+                {
+                    name: 'mut',
+                    fn: (api) => {
+                        api.series('ser_a', 700, 4).fill(-1)
+                        api.factor(1, 700, 4).fill(-1)
+                        api.market(700, 4).close.fill(-1)
+                        return { text: 'mut' }
+                    },
+                },
                 { name: 'after', fn: rec },
             ],
         })

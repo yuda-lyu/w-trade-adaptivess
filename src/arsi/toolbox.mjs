@@ -2,7 +2,8 @@ import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
 import fsReadJson from 'wsemi/src/fsReadJson.mjs'
-import { objReq, strReq, strOpt, numReq, fnOpt, badInput } from './inputs.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
+import { objReq, strReq, rdOf, strOpt, numReq, fnOpt, badInput } from './inputs.mjs'
 
 
 //共用工具區(toolbox): 節點與做夢共用之工具集 = 一個資料夾 + 一份索引; **由做夢 agent 統籌擴建**(收集節點自報之可共用輔助、整併、驗證、寫入、維護索引)
@@ -55,7 +56,8 @@ let createToolbox = (opt) => {
     //  未給(undefined 或 null)取預設; 數字字串轉為數值後使用(K4、K7)
     let o = objReq(opt, 'opt')
     let dir = strReq(o.dir, 'opt.dir')
-    let indexFile = strOpt(o.indexFile, 'README.md', 'opt.indexFile')
+    let rd = rdOf(o)
+    let indexFile = strOpt(rd, 'indexFile', 'README.md')
     if (/[\\/]/.test(indexFile) || indexFile === '.' || indexFile === '..') {
         throw badInput('opt.indexFile', 'a file name without path separators')
     }
@@ -67,12 +69,12 @@ let createToolbox = (opt) => {
     if (!Array.isArray(exts) || !exts.every((x) => typeof x === 'string')) {
         throw badInput('opt.exts', 'an array of strings')
     }
-    let maxFileBytes = numReq(o.maxFileBytes, 200 * 1024, 'opt.maxFileBytes', 'posInt')
-    let maxFiles = numReq(o.maxFiles, 200, 'opt.maxFiles', 'posInt')
+    let maxFileBytes = numReq(rd, 'maxFileBytes', 200 * 1024, 'posInt')
+    let maxFiles = numReq(rd, 'maxFiles', 200, 'posInt')
     let checkFile = fnOpt(o.checkFile, 'opt.checkFile')
     let checkIndex = fnOpt(o.checkIndex, 'opt.checkIndex')
     let codeOf = fnOpt(o.codeOf, 'opt.codeOf')
-    let baselineFile = strOpt(o.baselineFile, null, 'opt.baselineFile')
+    let baselineFile = strOpt(rd, 'baselineFile', null)
     let hashOf = (buf) => crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12)
     let REWRITE_WHY = '已發布之檔於檔頭註解以外之內容不得改寫(要改行為請另存新檔名,如 _v2;檔頭註解可改);索引內對該檔之說明請一併復原'
 
@@ -191,7 +193,7 @@ let createToolbox = (opt) => {
                 }
             }
             catch (err) {
-                probs.push(`檢查失敗: ${String((err && err.message) || err).slice(0, 200)}`)
+                probs.push(`檢查失敗: ${getErrorMessage(err).slice(0, 200)}`)
             }
         }
         return probs
@@ -220,7 +222,7 @@ let createToolbox = (opt) => {
                     }
                 }
                 catch (err) {
-                    issues.push(`索引檢查失敗: ${String((err && err.message) || err).slice(0, 200)}`)
+                    issues.push(`索引檢查失敗: ${getErrorMessage(err).slice(0, 200)}`)
                 }
             }
         }

@@ -281,12 +281,12 @@ describe('每根 K 棒之時長之一般化(規則 R-EV-44)', function () {
             let iL = Array.from(L1.mode).findIndex((m) => m > 0)
             let iS = Array.from(L1.mode).findIndex((m) => m < 0)
             //日線: 2020-06-30 = 第 181 根; 4 小時: 2020-06-30T20:00 = 第 181 × 6 + 5 根
-            let e1 = makeEvaluator(L1, { warmupDays: 60, fitEnd: { long: '2020-06-30T00:00:00', short: '' } })
+            let e1 = makeEvaluator(L1, { warmupDays: 60, fitEnd: { long: '2020-06-30T00:00:00', short: null } })
             assert.deepEqual([e1.meta.fitEndBar[iL], e1.meta.fitEndBar[iS]], [181, -1])
             let e4 = makeEvaluator(L4, { warmupDays: 60, fitEnd: { long: '2020-06-30T20:00:00' } })
             assert.equal(e4.meta.fitEndBar[iL], 181 * 6 + 5)
-            for (let [L, side, v] of [[L1, 'long', '2020-06-30T20:00:00'], [L4, 'short', '2020-06-30T03:00:00'], [L1, 'long', 'abc'], [L1, 'short', 12345]]) {
-                assert.throws(() => makeEvaluator(L, { warmupDays: 60, fitEnd: { [side]: v } }), (err) => err.message.startsWith(`invalid cfg.fitEnd.${side}: must be a time on the bar grid of the ledger`) && !err.message.includes(String(v)), `${side} ${v}`)
+            for (let [L, side, v] of [[L1, 'long', '2020-06-30T20:00:00'], [L4, 'short', '2020-06-30T03:00:00'], [L1, 'long', 'abc'], [L1, 'short', 12345], [L1, 'short', '']]) {
+                assert.throws(() => makeEvaluator(L, { warmupDays: 60, fitEnd: { [side]: v } }), (err) => err.message.startsWith(`invalid cfg.fitEnd.${side}: must be a time on the bar grid of the ledger`) && !(v !== '' && err.message.includes(String(v))), `${side} ${v}`)
             }
         })
     })

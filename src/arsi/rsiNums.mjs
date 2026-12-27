@@ -1,4 +1,4 @@
-import isenum from 'wsemi/src/isenum.mjs'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 
 
@@ -9,26 +9,27 @@ import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 //  同一物件內一致: settings.rsi.memberCheck、exposure(R-REC-48、R-REC-51)早已用同一口徑(無效即用預設、數字字串轉數值)
 //  只匯入 wsemi 之判斷函數
 
-//RSI_NUM_KINDS, 數值之種類: [說明, 值域之判定]
+//RSI_NUM_KINDS, 數值之種類: [說明, 值域(wsemi iseint / isenum 之範圍), 是否為整數]
 let RSI_NUM_KINDS = {
-    posInt: ['a positive integer', (x) => Number.isSafeInteger(x) && x >= 1],
-    nonNegInt: ['a non-negative integer', (x) => Number.isSafeInteger(x) && x >= 0],
+    posInt: ['a positive integer', { min: 1 }, true],
+    nonNegInt: ['a non-negative integer', { min: 0 }, true],
     //任意正負之整數(maxConsecutiveFailures 之 ≤ 0 = 關閉; reverifyParallel 取值後夾於 1 ~ 8)
-    int: ['an integer', (x) => Number.isSafeInteger(x)],
-    int2: ['an integer of at least 2', (x) => Number.isSafeInteger(x) && x >= 2],
-    posNum: ['a positive number', (x) => x > 0],
-    nonNegNum: ['a non-negative number', (x) => x >= 0],
-    num: ['a finite number', () => true],
-    unit: ['a number from 0 to 1', (x) => x >= 0 && x <= 1],
-    //逾時之分鐘數: 正數, 且換成毫秒不超過 2147483647(Node 計時器之上限; 超過者計時器溢位而立即觸發)
-    timerMin: ['a positive number of minutes that is at most 35791', (x) => x > 0 && x * 60000 <= 2147483647],
+    int: ['an integer', {}, true],
+    int2: ['an integer of at least 2', { min: 2 }, true],
+    posNum: ['a positive number', { gt: 0 }, false],
+    nonNegNum: ['a non-negative number', { min: 0 }, false],
+    num: ['a finite number', {}, false],
+    unit: ['a number from 0 to 1', { min: 0, max: 1 }, false],
+    //逾時之分鐘數: 正數, 且不超過 35791(換成毫秒不超過 Node 計時器之上限 2147483647; 超過者計時器溢位而立即觸發)
+    //  分與秒之上限取訊息所寫之整數(規則 R-EV-65): 2147483647 / 60000 換回毫秒因浮點誤差為 2147483647.0000002, 仍超過上限
+    timerMin: ['a positive number of minutes that is at most 35791', { gt: 0, max: 35791 }, false],
     //逾時之毫秒數(src/domain/proc.mjs 之 runNodeProc): 正數, 且不超過 2147483647(Node 計時器之上限)
-    timerMs: ['a positive number of milliseconds that is at most 2147483647', (x) => x > 0 && x <= 2147483647],
-    //等待之間隔之秒數(tools/waitEvent.mjs 之 --poll-sec): 正數, 且換成毫秒不超過 2147483647(同上之理由)
-    timerSec: ['a positive number of seconds that is at most 2147483', (x) => x > 0 && x * 1000 <= 2147483647],
-    //最長等待之秒數 / 分鐘數(settings.resources.evalMaxWaitSec、maxWaitMin; 資源閘之等待上限): 非負數(0 = 不等待、逾時立即放行; 同改前之行為), 且換成毫秒不超過 2147483647(同上之理由; 跨套件規格 §3.7)
-    waitSec: ['a non-negative number of seconds that is at most 2147483', (x) => x >= 0 && x * 1000 <= 2147483647],
-    waitMin: ['a non-negative number of minutes that is at most 35791', (x) => x >= 0 && x * 60000 <= 2147483647],
+    timerMs: ['a positive number of milliseconds that is at most 2147483647', { gt: 0, max: 2147483647 }, false],
+    //等待之間隔之秒數(tools/waitEvent.mjs 之 --poll-sec): 正數, 且不超過 2147483(同上之理由)
+    timerSec: ['a positive number of seconds that is at most 2147483', { gt: 0, max: 2147483 }, false],
+    //最長等待之秒數 / 分鐘數(settings.resources.evalMaxWaitSec、maxWaitMin; 資源閘之等待上限): 非負數(0 = 不等待、逾時立即放行; 同改前之行為), 且不超過 2147483 秒 / 35791 分(同上之理由; 跨套件規格 §3.7)
+    waitSec: ['a non-negative number of seconds that is at most 2147483', { min: 0, max: 2147483 }, false],
+    waitMin: ['a non-negative number of minutes that is at most 35791', { min: 0, max: 35791 }, false],
 }
 
 //RSI_NUMS, 各鍵之種類(單一定義): 設定之路徑 → 種類; 無效或未給 ⇒ 預設(呼叫端所給); unit-rsiNums 以原始碼之盤點核對「各鍵之讀取皆經 rsiNumOf」
@@ -57,7 +58,7 @@ let RSI_NUMS = {
 
 /**
  * 設定之數值之取值(K3): 數字與數字字串(wsemi isenum; 去頭尾空白之十進位寫法之有限數)轉為數值後須合種類(RSI_NUM_KINDS); 其餘(未給、null、布林、陣列、物件、非數字字串、NaN、±Infinity、BigInt)與超出值域者回 null(呼叫端用預設)
- * 數字原樣回傳(逐位不變); 數字字串轉為數值(例: '4' → 4)
+ * 數字原樣回傳(-0 為 0); 數字字串轉為數值(例: '4' → 4); 以 wsemi getOptReader 之 rd.int / rd.num 讀取(規則 R-EV-65)
  *
  * @param {*} v 輸入設定之值
  * @param {String} kind 輸入種類(RSI_NUM_KINDS 之鍵)
@@ -73,8 +74,8 @@ let rsiNumOf = (v, kind) => {
     if (!k) {
         throw new Error(`invalid kind: must be one of ${Object.keys(RSI_NUM_KINDS).join(', ')}`)
     }
-    let x = typeof v === 'number' ? v : (typeof v === 'string' && isenum(v) ? Number(v) : NaN)
-    return Number.isFinite(x) && k[1](x) ? x : null
+    let rd = getOptReader('w-trade-adaptivess', { v })
+    return k[2] ? rd.int('v', null, k[1]) : rd.num('v', null, k[1])
 }
 
 //orOf, 取值或預設(有效取轉換值, 無效或未給取 def)
@@ -152,7 +153,7 @@ let preflightOf = (rsiCfg) => {
 }
 
 //RESOURCE_NUMS, settings.resources 之各鍵之種類(單一定義; 排程第 606 項; R-EV-55): 資源上限屬執行面之設定(不決定評估或回測之數字)⇒ K3(給了而無效 ⇒ 視為未給、改用預設; 數字字串轉為數值: K7、K4);
-//  計時值(sampleSec、pollSec、evalMaxWaitSec、maxWaitMin)依 §3.7(正數 / 非負數且換成毫秒不超過 2147483647); 門檻與上限(cpuMax、ramUsedMaxGB、cpuStart、ramStartGB、evalCpuStart)為有限數(同改前: 數字原樣、不另設值域)
+//  計時值(sampleSec、pollSec、evalMaxWaitSec、maxWaitMin)依 §3.7(正數 / 非負數, 且不超過 2147483 秒 / 35791 分); 門檻與上限(cpuMax、ramUsedMaxGB、cpuStart、ramStartGB、evalCpuStart)為有限數(同改前: 數字原樣、不另設值域)
 //  讀取者三處皆經 resourceCfgOf(同一鍵單一解讀): 迴圈(domain.mjs; loopGate)、評估器之資源閘(src/cli/eval.mjs; evalGate)、合約之參考版(tools/initProject.mjs; evalMaxWaitSec)
 let RESOURCE_NUMS = { cpuMax: 'num', ramUsedMaxGB: 'num', cpuStart: 'num', ramStartGB: 'num', sampleSec: 'timerSec', pollSec: 'timerSec', maxWaitMin: 'waitMin', evalCpuStart: 'num', evalMaxWaitSec: 'waitSec' }
 

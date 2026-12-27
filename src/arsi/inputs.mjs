@@ -1,4 +1,6 @@
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+import isestr from 'wsemi/src/isestr.mjs'
 import { rsiNumOf, RSI_NUM_KINDS } from './rsiNums.mjs'
 
 
@@ -10,7 +12,8 @@ import { rsiNumOf, RSI_NUM_KINDS } from './rsiNums.mjs'
 //    ④ 其餘選填 opt ⇒ K3(無效視為未給、用預設)
 //    ⑤ 必給件(opt 本身、必給之鍵、函數)⇒ §5.1 固定訊息(不拋原生 TypeError)
 //  失敗通道依入口類別(§5.1): 同步且有副作用者與工廠 ⇒ 同步拋 Error(先於任何副作用); 回傳 Promise 者 ⇒ reject; 回傳結果物件者 ⇒ 回失敗之結果物件
-//  只匯入同層之 rsiNums.mjs 與 wsemi 之判斷函數
+//  選配之布林、字串與數值(boolOpt、strOpt、numReq)以 wsemi getOptReader 之嚴格讀取取值(rdOf 建立讀取器; 規則 R-EV-65), 不自寫取值之判斷
+//  只匯入同層之 rsiNums.mjs 與 wsemi
 
 /**
  * 一般物件(跨套件規格 O1; 即 wsemi isPlainObj): 原型為 Object.prototype(含其他 realm 者, 如 vm 內之物件)或 null; 陣列、Date、Map、類別實例、函數、null 皆非; 讀取拋錯之值(已撤銷之 Proxy)視為否
@@ -80,24 +83,27 @@ let objReq = (v, where) => {
 }
 
 /**
- * 布林(B1; K5: 字串 'true' / 'false'、數字皆非布林): undefined、null 取 def; true / false 原樣; 其餘拋 invalid <where>: must be a boolean
+ * opt 之讀取器(wsemi getOptReader): 每個鍵只讀一次; 訊息之名稱為 where(如 opt.dry 之 opt)
  *
- * @param {*} v 輸入值
+ * @param {Object} o 輸入 opt(已經 optOf 或 objReq 檢查)
+ * @param {String} [where='opt'] 輸入名稱,預設'opt'
+ * @returns {Function} 回傳讀取器,供 boolOpt、strOpt、numReq 使用
+ * @example
+ * boolOpt(rdOf({ dry: true }), 'dry', false) // => true
+ */
+let rdOf = (o, where = 'opt') => getOptReader('w-trade-adaptivess', o, { name: where })
+
+/**
+ * 選配之布林(B1; K5: 字串 'true' / 'false'、數字皆非布林): undefined、null 取 def; true / false 原樣; 其餘拋 invalid <名稱>.<鍵>: must be a boolean
+ *
+ * @param {Function} rd 輸入讀取器(rdOf)
+ * @param {String} key 輸入鍵名
  * @param {Boolean} def 輸入未給時之預設
- * @param {String} where 輸入名稱
  * @returns {Boolean} 回傳布林
  * @example
- * boolOpt('false', false, 'opt.dry') // 拋 invalid opt.dry: must be a boolean
+ * boolOpt(rdOf({ dry: 'false' }), 'dry', false) // 拋 invalid opt.dry: must be a boolean
  */
-let boolOpt = (v, def, where) => {
-    if (v === undefined || v === null) {
-        return def
-    }
-    if (v === true || v === false) {
-        return v
-    }
-    throw badInput(where, 'a boolean')
-}
+let boolOpt = (rd, key, def) => rd.strict(key, def, (v) => v === true || v === false, 'a boolean')
 
 /**
  * 函數(F1)之選配項(安全閘之回調): undefined、null 回 null; 函數原樣; 其餘拋 invalid <where>: must be a function
@@ -245,50 +251,39 @@ let fnReq = (v, where) => {
  * strReq('a', 'opt.dir')
  */
 let strReq = (v, where) => {
-    if (typeof v !== 'string' || v === '') {
+    if (!isestr(v)) {
         throw badInput(where, 'a non-empty string')
     }
     return v
 }
 
 /**
- * 選配之非空字串(S1): undefined、null 回 def; 非空字串原樣; 其餘拋 invalid <where>: must be a non-empty string
+ * 選配之非空字串(S1): undefined、null 回 def; 非空字串原樣; 其餘拋 invalid <名稱>.<鍵>: must be a non-empty string
  *
- * @param {*} v 輸入值
- * @param {String|null} def 輸入未給時之預設
- * @param {String} where 輸入名稱
- * @returns {String|null} 回傳字串或 def
+ * @param {Function} rd 輸入讀取器(rdOf)
+ * @param {String} key 輸入鍵名
+ * @param {String|null|undefined} def 輸入未給時之預設
+ * @returns {String|null|undefined} 回傳字串或 def
  * @example
- * strOpt(undefined, 'README.md', 'opt.indexFile') // => 'README.md'
+ * strOpt(rdOf({}), 'indexFile', 'README.md') // => 'README.md'
  */
-let strOpt = (v, def, where) => {
-    if (v === undefined || v === null) {
-        return def
-    }
-    return strReq(v, where)
-}
+let strOpt = (rd, key, def) => rd.strict(key, def, (v) => isestr(v), 'a non-empty string')
 
 /**
- * 數值(安全閘、決定結果之數字或規模; 給了而無效即拒絕): undefined、null 取 def; 數字或數字字串(去頭尾空白之十進位寫法)轉為數值後須合種類(rsiNumOf); 其餘拋 invalid <where>: must be <種類描述>
+ * 數值(安全閘、決定結果之數字或規模; 給了而無效即拒絕): undefined、null 取 def; 數字或數字字串(去頭尾空白之十進位寫法)轉為數值後須合種類; 其餘拋 invalid <名稱>.<鍵>: must be <種類描述>
  * 回傳轉換值(檢測之值即使用之值; K4)
  *
- * @param {*} v 輸入值
+ * @param {Function} rd 輸入讀取器(rdOf)
+ * @param {String} key 輸入鍵名
  * @param {*} def 輸入未給時之預設
- * @param {String} where 輸入名稱
  * @param {String} kind 輸入種類(RSI_NUM_KINDS 之鍵)
  * @returns {Number|*} 回傳轉換值或 def
  * @example
- * numReq('3', 1, 'opt.rounds', 'posInt') // => 3
+ * numReq(rdOf({ rounds: '3' }), 'rounds', 1, 'posInt') // => 3
  */
-let numReq = (v, def, where, kind) => {
-    if (v === undefined || v === null) {
-        return def
-    }
-    let x = rsiNumOf(v, kind)
-    if (x === null) {
-        throw badInput(where, RSI_NUM_KINDS[kind][0])
-    }
-    return x
+let numReq = (rd, key, def, kind) => {
+    let [desc, spec, isInt] = RSI_NUM_KINDS[kind]
+    return isInt ? rd.strictInt(key, def, spec, desc) : rd.strictNum(key, def, spec, desc)
 }
 
 /**
@@ -307,4 +302,4 @@ let numOrDef = (v, kind, def) => {
 }
 
 
-export { isPlain, isObj, badInput, optOf, objReq, objAnyReq, agentsCheck, AGENT_KINDS, CODEX_EFFORTS, boolOpt, fnOpt, fnReq, strReq, strOpt, numReq, numOrDef }
+export { isPlain, isObj, badInput, optOf, objReq, objAnyReq, agentsCheck, AGENT_KINDS, CODEX_EFFORTS, rdOf, boolOpt, fnOpt, fnReq, strReq, strOpt, numReq, numOrDef }

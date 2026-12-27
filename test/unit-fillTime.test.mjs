@@ -451,11 +451,11 @@ describe('時間誤差之補入:--mode fill(規則 R-EV-64)', function () {
         //只重產看板: 階梯存於樹, 不重算
         runOk(root, ['--mode', 'board'])
         assert.deepEqual(ladders(), before, '只重產看板者')
-        //③④: 重驗重算階梯並寫樹、節點文件、看板; 共同儲存區不由重驗重產, 由 --mode board 重產
+        //③: 重驗重算階梯並寫樹、節點文件、看板, 末步重產共同儲存區(1.0.113 以前須另跑 --mode board)
         runOk(root, ['--mode', 'reverify', '--why', '設 timeP'])
-        assert.deepEqual(ladders(), [0, 0, 0, before[3]], 'reverify')
+        assert.deepEqual(ladders(), [0, 0, 0, 0], 'reverify')
         runOk(root, ['--mode', 'board'])
-        assert.deepEqual(ladders(), [0, 0, 0, 0], 'board')
+        assert.deepEqual(ladders(), [0, 0, 0, 0], 'board: 再重產不變')
         let n = P.rsi.store.getNode(id)
         assert.equal(n.score.S, S0, 'S 不變')
         assert(n.score.flags.why.some((s) => s.includes('時間誤差')), JSON.stringify(n.score.flags.why))

@@ -5,9 +5,11 @@ import isPidAlive from 'wsemi/src/isPidAlive.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import mdTable from 'wsemi/src/mdTable.mjs'
 import strOneline from 'wsemi/src/strOneline.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { createRsi, nodeIdOf, specHash, makeNode, peekRound, makePaths, effectiveCatalogOf } from '../engineApi.mjs'
 import { writeFileAtomic, sha } from '../engineProtocol.mjs'
 import { getSettings, readJson, writeJson, FD_ROOT, inputMsgOf } from '../cfg.mjs'
+import { settingsKeysCheck } from '../cfgKeys.mjs'
 import { scoreOf, timePOf, timePassOf, timeMaxOf, timeMarkOf } from '../eval/score.mjs'
 import { pTextOf, TIME_STAT_VERSION } from '../eval/timeStat.mjs'
 import { normUnit } from '../eval/unit.mjs'
@@ -321,12 +323,15 @@ let formOf = (n) => (n && n.evidence && FORMS.includes(n.evidence.form) ? n.evid
  * @param {Function} [inject.clock] 輸入輪末附算一併處理待補算之總時長之計時函數(回傳毫秒;規則 R-REC-41),測試可換為假時鐘;未給則用 Date.now
  * @param {Boolean} [inject.backfill] 輸入是否排補位,只認 false(不排補位之載體;只做夢輪次由 g_rsi.mjs 注入,規則 R-RUN-9 ④);未給則依 settings.rsi.backfill
  * @param {Function} [inject.evalHints] 輸入迴圈檢查之兩條機械提示之判定函數 (docs, workRoot) → Map(節點 id → 提示字串陣列)(規則 R-REC-43、R-REC-44),測試可換為替身(例:拋錯之情形);未給則用 verifyEvalHints.mjs 之 evalHintsOfDocs
- * @returns {Object} 回傳專案物件,主要鍵:st、rsi、arsi、records、toolbox、run、monitor、catalog、selectable、idOf、taskFor(節點任務內容)、typeOf、setDirectionTypes、writeBoard(臂看板)、isBoardFailed(最近一次之看板寫入是否失敗)、writeCatalogFile、writeSearchMap、validatePending(補算回測期旗標)、reverifyAll、extFill、fill(附算與補算;R-REC-34)、fillPlanOf(只求計畫)、fillParOf(併行數)、rescanTraces、refreshEvalHints(重產所指節點之兩條提示;R-REC-43、R-REC-44)、rescanSideFlow、pendingDream、redream、requestDreamOnly(登記主控要求之只做夢輪次)、pendingReauditIds(待重審之節點 id)、claimedNodeIds(認領中之節點 id)、inactiveArmsOf、offDefArmsOf、migrateDocs、annotateDream、closeFrontier、rearmFrontier、proposeDirection、exposureOf(側別曝險之判定;R-REC-48)、exposureOn(其是否開啟)、memberCheck(成員穩健性之設定之解讀;關閉者 null;R-REC-51)、hasContent(「有內容」之單一定義;R-REC-49)、rankBy(選配之主鍵;R-REC-49)、gaugeDualOf(量尺之並列;rsi.formGate 開啟者只計〔機制〕)、gaugeClueOf(〔線索〕與未歸類者之並列;R-REC-54)、formOf(成品之形式;R-REC-53)、formGate(只計〔機制〕是否開啟;R-REC-54)、backfill(是否排補位;R-RUN-13)、sideReadOfTree(側別讀數;R-REC-50)、pickStore()、setStatus、getState、setState、log、envKey、layerOfSpec、domain
+ * @returns {Object} 回傳專案物件,主要鍵:st、rsi、arsi、records、toolbox、run、monitor、catalog、selectable、idOf、taskFor(節點任務內容)、typeOf、setDirectionTypes、writeBoard(臂看板)、isBoardFailed(最近一次之看板寫入是否失敗)、isStoreFailed(最近一次之全樹重跑之末步是否未能重產共同儲存區)、writeCatalogFile、writeSearchMap、validatePending(補算回測期旗標)、reverifyAll、extFill、fill(附算與補算;R-REC-34)、fillPlanOf(只求計畫)、fillParOf(併行數)、rescanTraces、refreshEvalHints(重產所指節點之兩條提示;R-REC-43、R-REC-44)、rescanSideFlow、pendingDream、redream、requestDreamOnly(登記主控要求之只做夢輪次)、pendingReauditIds(待重審之節點 id)、claimedNodeIds(認領中之節點 id)、inactiveArmsOf、offDefArmsOf、migrateDocs、annotateDream、closeFrontier、rearmFrontier、proposeDirection、exposureOf(側別曝險之判定;R-REC-48)、exposureOn(其是否開啟)、memberCheck(成員穩健性之設定之解讀;關閉者 null;R-REC-51)、hasContent(「有內容」之單一定義;R-REC-49)、rankBy(選配之主鍵;R-REC-49)、gaugeDualOf(量尺之並列;rsi.formGate 開啟者只計〔機制〕)、gaugeClueOf(〔線索〕與未歸類者之並列;R-REC-54)、formOf(成品之形式;R-REC-53)、formGate(只計〔機制〕是否開啟;R-REC-54)、backfill(是否排補位;R-RUN-13)、sideReadOfTree(側別讀數;R-REC-50)、pickStore()、setStatus、getState、setState、log、envKey、layerOfSpec、domain
  * @example
  * let project = makeProject(st)
  * let project2 = makeProject(st, { dispatch: myDispatch })
  */
 let makeProject = (st = getSettings(), inject = {}) => {
+
+    //設定各節之鍵名(規則 R-EV-65): 不認得之鍵即拒絕(與 getSettings 同一函數與訊息; 直接給設定物件者亦受同一檢查); 先於其他工作
+    settingsKeysCheck(st, 'settings.')
 
     //專案另加之禁區字樣(策略庫所在之專案夾名、settings.guard.forbidden): 操作掃描、共用工具區之逐檔檢查皆用同一組(見 verify.mjs 之 forbiddenPats)
     setGuardExtra(guardExtraOf(st))
@@ -1126,6 +1131,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
     //  回 { nNodes, untried }; 看板寫不成者只記錄、不拋, 回傳另帶 boardFailed: true(以重產看板為工作之入口據此以離開碼 1 結束)
     //  boardFailed, 最近一次之看板寫入是否失敗(isBoardFailed; 供於工作之內重產看板而不回傳其結果之入口 —— 補算旗標、重跑 —— 於結果寫入並印出後設離開碼)
     let boardFailed = false
+    //storeFailed, 最近一次之全樹重跑(reverifyAll)末步之共同儲存區是否重產失敗(isStoreFailed; 其回傳為各節點之結果, 不帶此事)
+    let storeFailed = false
     let writeBoard = () => {
         let nodes = rsi.store.listIndex().filter((r) => r.status === 'executed').map((r) => rsi.store.getNode(r.id)).filter(Boolean)
         let L = []
@@ -1371,13 +1378,13 @@ let makeProject = (st = getSettings(), inject = {}) => {
             writeCatalogFile()
         }
         catch (err) {
-            log(`${rel(fpCatalogOut)} 產生失敗: ${String((err && err.message) || err).slice(0, 200)}`)
+            log(`${rel(fpCatalogOut)} 產生失敗: ${getErrorMessage(err).slice(0, 200)}`)
         }
         try {
             writeSearchMap()
         }
         catch (err) {
-            log(`搜尋地圖產生失敗: ${String((err && err.message) || err).slice(0, 200)}`)
+            log(`搜尋地圖產生失敗: ${getErrorMessage(err).slice(0, 200)}`)
         }
         boardFailed = !isBoardOk
         return { nNodes: nodes.length, untried: untried.length, ...(isBoardOk ? {} : { boardFailed: true }) }
@@ -1751,9 +1758,9 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 }
             }
             catch (err) {
-                log(`附算(派做夢之前)未能執行(不影響輪次;做夢之後之附算照常): ${String((err && err.message) || err).slice(0, 200)}`)
-                lines.push(`附算(派做夢之前;求解窗後段與成員穩健性):**未能執行**(${String((err && err.message) || err).split('\n')[0].slice(0, 200)});做夢之後之附算照常`)
-                preFill = { error: String((err && err.message) || err).split('\n')[0].slice(0, 200) }
+                log(`附算(派做夢之前)未能執行(不影響輪次;做夢之後之附算照常): ${getErrorMessage(err).slice(0, 200)}`)
+                lines.push(`附算(派做夢之前;求解窗後段與成員穩健性):**未能執行**(${getErrorMessage(err).split('\n')[0].slice(0, 200)});做夢之後之附算照常`)
+                preFill = { error: (getErrorMessage(err) || 'Error').split('\n')[0].slice(0, 200) }
             }
         }
         //memberSumOf, 成員穩健性之作為之摘要(鉤子之回傳與 round-done 事件之 fill.member; 派做夢之前與之後兩次合計; 有作為或有待補算者才帶): { n, failed, hint, backlog }
@@ -1769,7 +1776,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             refreshEvalHints(nodeIds)
         }
         catch (err) {
-            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(派做夢之前;不影響輪次): ${String((err && err.message) || err).slice(0, 200)}`)
+            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(派做夢之前;不影響輪次): ${getErrorMessage(err).slice(0, 200)}`)
         }
         setStatus({ round, stage: 'dream', dreamNodes: nodeIds })
         let before = mtimes()
@@ -1901,7 +1908,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                     return { ok: true, S: node.score.S, ladder: node.score.ladder }
                 }
                 catch (err) {
-                    return { ok: false, note: String((err && err.message) || err).slice(0, 300) }
+                    return { ok: false, note: (getErrorMessage(err) || 'Error').slice(0, 300) }
                 }
                 finally {
                     setStatus({ reworking: null })
@@ -1917,7 +1924,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             refreshEvalHints([...nodeIds, ...pending])
         }
         catch (err) {
-            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(做夢之處置之後;不影響輪次): ${String((err && err.message) || err).slice(0, 200)}`)
+            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(做夢之處置之後;不影響輪次): ${getErrorMessage(err).slice(0, 200)}`)
         }
         //做夢 agent 之操作稽核(與節點同一套禁區掃描): 結果記入做夢文件之 harness.trace; 觸及禁區者另列於輪次摘要供主代理處置
         //  做夢 agent 所寫之程式檔內含禁區字樣者只列為待核對(fileNotes): 其自寫之稽核腳本以禁區字樣為搜尋目標(此類為常見之誤報), 工具呼叫之輸入仍照常列為問題
@@ -1955,9 +1962,9 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 fillSum = active || preSum ? { n: fr.results.length, failed: nBad, retry: fr.retry.length, backlog: { postfit: fr.backlog.postfit.length, ext: Object.values(fr.backlog.ext).reduce((s, v) => s + v.length, 0) }, sec: Math.round(fr.sec), ...(fr.stateError ? { stateError: fr.stateError } : {}), ...(preSum ? { preDream: preSum } : {}), ...(ms ? { member: ms } : {}) } : null
             }
             catch (err) {
-                log(`附算未能執行(不影響輪次): ${String((err && err.message) || err).slice(0, 200)}`)
-                lines.push(`附算(求解窗後段與擴充診斷):**未能執行**(${String((err && err.message) || err).split('\n')[0].slice(0, 200)});下一次輪末重試`)
-                fillSum = { error: String((err && err.message) || err).split('\n')[0].slice(0, 200), ...(preSum ? { preDream: preSum } : {}) }
+                log(`附算未能執行(不影響輪次): ${getErrorMessage(err).slice(0, 200)}`)
+                lines.push(`附算(求解窗後段與擴充診斷):**未能執行**(${getErrorMessage(err).split('\n')[0].slice(0, 200)});下一次輪末重試`)
+                fillSum = { error: (getErrorMessage(err) || 'Error').split('\n')[0].slice(0, 200), ...(preSum ? { preDream: preSum } : {}) }
             }
         }
         let board = writeBoard()
@@ -1979,7 +1986,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             }
         }
         catch (err) {
-            log(`量尺之並列 / 側別讀數未能產生(不影響輪次): ${String((err && err.message) || err).slice(0, 200)}`)
+            log(`量尺之並列 / 側別讀數未能產生(不影響輪次): ${getErrorMessage(err).slice(0, 200)}`)
         }
         //共同儲存「自適應挑選策略」區(規則 R-REC-25): 輪末重產 —— 本輪節點之成品(逐位複本)與迴圈重跑之回測期數字、審計結果入區, 供下一輪之節點與做夢查閱;
         //  同輪之節點看不到彼此(輪末才產生); 保留期之正負號由主控之檢定另行補入(_holdout.json; 本模組只讀); 產生失敗不中斷輪次
@@ -1988,7 +1995,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             lines.push(`共同儲存區:${ps.n} 個策略(本輪新增或更新 ${ps.copied} 個;尚無保留期正負號者 ${ps.n - ps.holdoutSigned} 個)→ ${rel(ps.dir)}/INDEX.md`)
         }
         catch (err) {
-            log(`共同儲存區產生失敗: ${String((err && err.message) || err).slice(0, 200)}`)
+            log(`共同儲存區產生失敗: ${getErrorMessage(err).slice(0, 200)}`)
         }
         let after = mtimes()
         let sgud = Object.fromEntries(sgudFiles.map((f) => [f, after[f] > before[f]]))
@@ -2010,7 +2017,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 }
             }
             catch (err) {
-                log(`專案文件整理失敗(不影響輪次): ${String((err && err.message) || err).slice(0, 200)}`)
+                log(`專案文件整理失敗(不影響輪次): ${getErrorMessage(err).slice(0, 200)}`)
             }
         }
         //寫法守則(做夢自己維護; 規則 R-MON-3): 列兩檔之條目位元組數; 逾上限者標示(任務書只附上限以內之部分)
@@ -2103,8 +2110,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
             }
         }
         catch (err) {
-            log(`臂目錄之提案未能入帳: ${String((err && err.message) || err).slice(0, 300)}`)
-            lines.push(`臂目錄之提案:**未能入帳**(${String((err && err.message) || err).split('\n')[0].slice(0, 200)});提案仍在本輪之做夢文件與節點文件`)
+            log(`臂目錄之提案未能入帳: ${getErrorMessage(err).slice(0, 300)}`)
+            lines.push(`臂目錄之提案:**未能入帳**(${getErrorMessage(err).split('\n')[0].slice(0, 200)});提案仍在本輪之做夢文件與節點文件`)
         }
         await arsi.roundEnd({ round, applied: a, sgud, board })
         setStatus({ stage: 'round-end', sgud, applied: { accepted: a.accepted.length, rework: a.rework.length, deleted: a.deleted.length, proposals: a.proposals.filter((x) => x.ok).length } })
@@ -2210,10 +2217,23 @@ let makeProject = (st = getSettings(), inject = {}) => {
     //  keepFlags: true 時不重放回測期, 沿用各節點既有之旗標(評估器只改訓練期之輸出、回測期重放之結果不變時用; 無旗標之節點照常重放)
     //  併行(settings.rsi.reverifyParallel; 預設 4、上限 8): 各節點之重跑互不相干(各自之工作夾; 評估為各自之子行程), 樹與紀錄之更新在單一行程內依序寫入;
     //    全樹重放若逐一進行, 節點多時耗時甚久, 其間佔住單一執行之鎖 ⇒ 下一輪起不來
-    //  only(選配): 節點 id 或其前綴之陣列 —— 只重跑指名者(只增輸出之改動後, 補算少數節點之新欄用; 數字會變之改版仍須全樹重算, 不混用新舊數字)
+    //  only(選配): 節點 id 或其前綴之陣列 —— 只重跑指名者(只增輸出之改動後, 補算少數節點之新欄用; 數字會變之改版仍須全樹重算, 不混用新舊數字); 給了而不合者拒絕(onlyArrOf)
+    //  末步重產看板與共同儲存區(同 fill; 失敗只記錄, 由 isBoardFailed、isStoreFailed 得知): 共同儲存區帶各節點之數字, 不重產則至下一輪末仍為舊數字
+    //onlyArrOf, 範圍之清單(only)之取值(規則 R-EV-65; reverifyAll 與 extFill 共用): 未給(undefined 或 null)⇒ null(全部); 陣列而各元素為 6 字以上之字串 ⇒ 去頭尾空白之各元素(空陣列 = 無節點);
+    //  其餘拋錯(原: 不是陣列者靜默擴為全樹; 不足 6 字者靜默略去)
+    let onlyArrOf = (only) => {
+        if (only === undefined || only === null) {
+            return null
+        }
+        let xs = Array.isArray(only) ? [...only].map((s) => (typeof s === 'string' ? s.trim() : '')) : ['']
+        if (xs.some((s) => s.length < 6)) {
+            throw new Error('invalid opt.only: must be an array of node ids or id prefixes (at least 6 characters each)')
+        }
+        return xs
+    }
     let reverifyAll = async ({ why, keepFlags = false, only = null }) => {
         let out = []
-        let pre = Array.isArray(only) ? only.map((s) => String(s).trim()).filter((s) => s.length >= 6) : null
+        let pre = onlyArrOf(only)
         let rows = rsi.store.listIndex().filter((x) => x.status === 'executed' && (!pre || pre.some((p) => x.id.startsWith(p))))
         let one = async (r, order) => {
             let n = rsi.store.getNode(r.id)
@@ -2284,9 +2304,17 @@ let makeProject = (st = getSettings(), inject = {}) => {
             refreshEvalHints(rows.map((r) => r.id))
         }
         catch (err) {
-            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(reverify 之後;重跑之結果已寫入,看板照常重產): ${String((err && err.message) || err).slice(0, 200)}`)
+            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(reverify 之後;重跑之結果已寫入,看板照常重產): ${getErrorMessage(err).slice(0, 200)}`)
         }
         writeBoard()
+        storeFailed = false
+        try {
+            await buildPickStore(st)
+        }
+        catch (err) {
+            storeFailed = true
+            log(`重跑後之共同儲存區產生失敗: ${getErrorMessage(err).slice(0, 200)}`)
+        }
         return out.map(({ order, ...x }) => x)
     }
 
@@ -2658,7 +2686,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                     rr = await runEval({ nodeId: id, kind: 'postfit', args: ['--pick', fpPick, '--mode', 'full', '--period', 'postfit', '--out', fpOut, '--no-log'] })
                 }
                 catch (err) {
-                    rr = { code: null, timeout: false, error: String((err && err.message) || err) }
+                    rr = { code: null, timeout: false, error: getErrorMessage(err) || 'Error' }
                 }
                 let o = readJson(fpOut, null)
                 //採信之條件: 未逾時、離開碼 0、結果檔為本次之輸出(修改時刻不早於本次之起算)、形狀相符(postfitRowOf)
@@ -2701,7 +2729,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                     rr = await runEval({ nodeId: id, kind: task.ext.length ? 'ext' : 'time', args: ['--pick', fpPick, '--mode', 'full', ...(nullDraws !== null ? ['--null', String(nullDraws)] : []), '--ext-only', task.ext.length ? task.ext.join(',') : 'none', '--out', fpOut, '--no-log'] })
                 }
                 catch (err) {
-                    rr = { code: null, timeout: false, error: String((err && err.message) || err) }
+                    rr = { code: null, timeout: false, error: getErrorMessage(err) || 'Error' }
                 }
                 let o = readJson(fpOut, null)
                 //採信之條件: 未逾時、離開碼 0、結果檔為本次之輸出
@@ -2780,7 +2808,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                         rr = await runEval({ nodeId: id, kind: 'member', args: ['--pick', fpPick, '--mode', 'full', '--null', String(mcfg.nullDraws), '--ext-only', RECENT_DIAG, '--member', tag, '--out', fpOut, '--no-log'] })
                     }
                     catch (err) {
-                        rr = { code: null, timeout: false, error: String((err && err.message) || err) }
+                        rr = { code: null, timeout: false, error: getErrorMessage(err) || 'Error' }
                     }
                     let o = readJson(fpOut, null)
                     let fresh = freshSince(fpOut, tRun)
@@ -2852,7 +2880,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 await oneBody(task, res, errs, kinds)
             }
             catch (err) {
-                errs.push(`執行中斷:${String((err && err.message) || err).split('\n')[0].slice(0, 200)}`)
+                errs.push(`執行中斷:${getErrorMessage(err).split('\n')[0].slice(0, 200)}`)
                 kinds.push('transient')
                 //中斷之處可能在寫入補算檔之前 ⇒ 該成品之各項一律記為失敗(保守; 已寫入而仍現行者, 待重試之重算計畫會將之移除)
                 if (task.postfit) {
@@ -2947,7 +2975,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             }
         }
         catch (err) {
-            log(`附算之節點文件之補回失敗(不影響附算): ${String((err && err.message) || err).slice(0, 200)}`)
+            log(`附算之節點文件之補回失敗(不影響附算): ${getErrorMessage(err).slice(0, 200)}`)
         }
         //成員穩健性之值之補回(規則 R-REC-51; 同上): 補算檔有現行之值(鍵與現況相同、所記之正本之選集指紋相容)而節點文件之 harness.member 不同或迴圈判讀無其列、或樹之 raw.member 不同者 ⇒ 只重寫(不評估、不動補算檔);
         //  重驗(reverify)以新之迴圈判讀重寫節點文件而未帶此列、重做之成品與前次逐位相同而樹為新節點者皆由此補回; 成員穩健性關閉者不核; 失敗不影響附算
@@ -2973,7 +3001,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 }
             }
             catch (err) {
-                log(`附算之成員穩健性之補回失敗(不影響附算): ${String((err && err.message) || err).slice(0, 200)}`)
+                log(`附算之成員穩健性之補回失敗(不影響附算): ${getErrorMessage(err).slice(0, 200)}`)
             }
         }
         //同一輪之兩次(規則 R-REC-51): 派做夢之前之一次(stage 'preDream')不更新待重試與不重試之失敗之紀錄(其結果不計入 ⇒ 紀錄只依前次);
@@ -3069,15 +3097,20 @@ let makeProject = (st = getSettings(), inject = {}) => {
         let pendingIds = null
         try {
             let forced2 = Object.fromEntries(cand.map((id) => [id, forceOfId(id)]).filter((x) => x[1]))
-            //完整選項: 本次計畫成員穩健性者(member: true 且開啟)另含之(規則 R-REC-51); 未計畫者與未加入本項時相同(--mode fill --no-member、extFill 與直接呼叫 fill 而未給 member 者)
+            //完整選項: 本次計畫成員穩健性者(member: true 且開啟)另含之(規則 R-REC-51); 未計畫者(--mode fill --no-member、extFill 與直接呼叫 fill 而未給 member 者)只看強制重算而失敗者(force.member; memberDue)
+            //  (原: 未計畫者一律不含 ⇒ 待重試中只有 force.member 者被移出, 其後不再強制重算, 沿用強制重算前之舊值; 規則 R-REC-34 之「直到成功」)
+            let isMemberForced = (id) => !!(forced2[id] && forced2[id].member)
             let ns2 = fillNodesOf().nodes
-            let p2 = planFill({ nodes: ns2, diags: diagsOf(toolboxDir), registry: plan.registry, evaluator, now, targets: cand, postfit: true, ext: true, force: false, forced: forced2, member: member === true ? memberPlanOf(ns2) : null, time: true })
+            let p2 = planFill({ nodes: ns2, diags: diagsOf(toolboxDir), registry: plan.registry, evaluator, now, targets: cand, postfit: true, ext: true, force: false, forced: forced2, member: member === true || cand.some(isMemberForced) ? memberPlanOf(ns2) : null, time: true })
+            let memberDue = (x) => x.member === true && (member === true || isMemberForced(x.nodeId))
             //時間誤差(規則 R-EV-64): 本次計畫此項者、或強制重算而失敗者(force.time)才以之留在待重試; 其餘(輪末之附算: 樹上無現行之值者)不因此項而留
             let timeDue = (x) => x.time === true && (time === true || !!(forced2[x.nodeId] && forced2[x.nodeId].time))
-            pendingIds = new Set(p2.tasks.filter((x) => x.postfit || x.ext.length > 0 || x.member === true || timeDue(x)).map((x) => x.nodeId))
+            //設定關閉成員穩健性者(mcfg 為 null)無從計畫此項: 強制重算而失敗者(force.member)照留, 與 --no-member 同一處置(原: 移出, 重新開啟後不再強制重算)
+            let memberOff = mcfg ? [] : cand.filter(isMemberForced)
+            pendingIds = new Set([...p2.tasks.filter((x) => x.postfit || x.ext.length > 0 || memberDue(x) || timeDue(x)).map((x) => x.nodeId), ...memberOff])
         }
         catch (err) {
-            log(`附算之待重試之重算失敗(照留候選): ${String((err && err.message) || err).slice(0, 200)}`)
+            log(`附算之待重試之重算失敗(照留候選): ${getErrorMessage(err).slice(0, 200)}`)
         }
         let retryInfo = cand.filter((id) => pendingIds === null || pendingIds.has(id)).sort().map((id) => {
             let f = failT.get(id)
@@ -3112,7 +3145,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 }
             }
             catch (err) {
-                log(`附算之不重試之失敗之紀錄之重算失敗(照留): ${String((err && err.message) || err).slice(0, 200)}`)
+                log(`附算之不重試之失敗之紀錄之重算失敗(照留): ${getErrorMessage(err).slice(0, 200)}`)
             }
         }
         let blockedInfo = [...blMap.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
@@ -3128,7 +3161,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 writeJsonAtomic(fpFillState, { schema: 'arsi.fillState/1', updatedAt: new Date().toISOString(), evaluator, registry: plan.registry, retry: retryInfo, ...(blockedInfo.length ? { blocked: blockedInfo } : {}) })
             }
             catch (err) {
-                stateError = String((err && err.message) || err).split('\n')[0].slice(0, 200)
+                stateError = (getErrorMessage(err) || 'Error').split('\n')[0].slice(0, 200)
                 log(`附算之狀態檔未寫成: ${stateError}`)
             }
         }
@@ -3178,7 +3211,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 out.store = { ok: true, n: ps.n, ...(b.boardFailed ? { boardFailed: true } : {}) }
             }
             catch (err) {
-                out.store = { ok: false, error: String((err && err.message) || err).split('\n')[0].slice(0, 200) }
+                out.store = { ok: false, error: (getErrorMessage(err) || 'Error').split('\n')[0].slice(0, 200) }
                 log(`附算後之共同儲存區產生失敗: ${out.store.error}`)
             }
         }
@@ -3190,18 +3223,24 @@ let makeProject = (st = getSettings(), inject = {}) => {
     //  **只把該診斷之輸出併入** raw.metrics.ext 與節點文件(看板值、提示、子集隨之生效); 不動數字、分數、階梯、旗標與其餘迴圈檢查
     //  指紋不同者(評估器或成品已變)不併入並列出 —— 那是 reverify 之事
     //  補算之值另存於狀態根之 fill/<節點 id>.json(規則 R-REC-34); 補算後重產看板與共同儲存區(兩處即同步)
-    //  names(選配)= 要補之診斷名之陣列(預設 = 共用工具區 metrics/ 之全部檔); only(選配)= 節點 id 或其前綴之陣列; force = 已有者亦重算(診斷改寫後用)
+    //  names(選配)= 要補之診斷名之非空陣列(未給 = 共用工具區 metrics/ 之全部檔; 給了而不合者拒絕, 不擴為全部; 規則 R-EV-65); only(選配)= 節點 id 或其前綴之陣列(onlyArrOf); force = 已有者亦重算(診斷改寫後用)
     //  nullDraws(選配; 正整數)= 重放時之虛無抽數(預設 = 設定值): 所補之診斷不使用虛無(只用 simulate)時, 主控可給 1 以省時間 —— 用到虛無之診斷不得縮減(其值會不同)
     //  回 { names, nNodes, results: [{ nodeId, ok, filled, board } | { nodeId, ok: false, error }], store, [stateError] }(results 只列有待補者; 同 fill 之執行)
     let extFill = async ({ names = null, only = null, force = false, nullDraws = null, runEval = runEvalDefault } = {}) => {
         nullDraws = fillDrawsOf(nullDraws)
         let all = diagsOf(toolboxDir).map((x) => x.name)
-        let want = Array.isArray(names) && names.length ? names.map((s) => String(s).trim()).filter((s) => s.length > 0) : all
+        let want = all
+        if (names !== undefined && names !== null) {
+            want = Array.isArray(names) ? [...names].map((s) => (typeof s === 'string' ? s.trim() : '')) : []
+            if (!want.length || want.includes('')) {
+                throw new Error('invalid opt.names: must be a non-empty array of non-empty strings')
+            }
+        }
         let unknown = want.filter((s) => !all.includes(s))
         if (unknown.length) {
             throw new Error(`共用工具區之 metrics/ 無此擴充診斷: ${unknown.join('、')}(現有: ${all.join('、') || '無'})`)
         }
-        let pre = Array.isArray(only) ? only.map((s) => String(s).trim()).filter((s) => s.length >= 6) : null
+        let pre = onlyArrOf(only)
         let rows = rsi.store.listIndex().filter((x) => x.status === 'executed' && (!pre || pre.some((p) => x.id.startsWith(p))))
         if (!want.length) {
             return { names: want, nNodes: rows.length, results: [] }
@@ -3298,7 +3337,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             hm = evalHintsAll(records.listNodeDocs(), st.records.workDir)
         }
         catch (err) {
-            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(重掃;既有之兩條提示照留,操作掃描照常): ${String((err && err.message) || err).slice(0, 200)}`)
+            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(重掃;既有之兩條提示照留,操作掃描照常): ${getErrorMessage(err).slice(0, 200)}`)
         }
         for (let d of records.listNodeDocs()) {
             let wd = path.join(st.records.workDir, d.nodeId)
@@ -3564,7 +3603,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             return { ok: added > 0, note: added > 0 ? `已入前緣${viaKey}` : dup, nodeId: id, ...keyed }
         }
         catch (err) {
-            return { ok: false, note: String((err && err.message) || err).slice(0, 200), ...keyed }
+            return { ok: false, note: (getErrorMessage(err) || 'Error').slice(0, 200), ...keyed }
         }
     }
     let proposeDirection = (d, round) => {
@@ -3658,7 +3697,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             validateSpec(spec)
         }
         catch (err) {
-            return { ok: false, why: String((err && err.message) || err) }
+            return { ok: false, why: getErrorMessage(err) || 'Error' }
         }
         if (spec.arms.join('+') === key) {
             return { ok: false, why: '新舊之臂相同' }
@@ -3731,15 +3770,24 @@ let makeProject = (st = getSettings(), inject = {}) => {
     }
 
     //setDirectionTypes, 主代理補記某輪做夢文件之方向之任務類型(/3 以前之做夢文件無此欄; 補記者標 typeBy: 'loop', 並加一則迴圈註記)
-    //  items: [{ index(自 1 起), type('explore' | 'verify'), claim(verify 時必填) }]; 任一筆不合即全部不寫, 回 { ok, why }
+    //  items: [{ index(自 1 起), type('explore' | 'verify'), claim(verify 時必填) }]; 不是非空陣列、或任一筆不合即全部不寫, 回 { ok: false, why }(why 指明第幾筆; 規則 R-EV-65)
     let setDirectionTypes = (round, items) => {
         let d = records.getDreamDoc(round)
         let ds = d && d.guidance && Array.isArray(d.guidance.directions) ? d.guidance.directions : null
         if (!ds) {
             return { ok: false, why: `${roundName(round)} 無做夢文件或無方向` }
         }
-        for (let it of items) {
-            if (!Number.isInteger(it.index) || !ds[it.index - 1]) {
+        if (!(Array.isArray(items) && items.length > 0)) {
+            return { ok: false, why: '須為非空陣列 [{ index, type, claim }]' }
+        }
+        for (let [i, it] of items.entries()) {
+            if (!isPlainObj(it)) {
+                return { ok: false, why: `第 ${i + 1} 筆須為物件 { index, type, claim }` }
+            }
+            if (!Number.isInteger(it.index)) {
+                return { ok: false, why: `第 ${i + 1} 筆之 index 須為整數(自 1 起)` }
+            }
+            if (!ds[it.index - 1]) {
                 return { ok: false, why: `無第 ${it.index} 條方向` }
             }
             if (!TASK_TYPES.includes(it.type)) {
@@ -3764,7 +3812,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         return { ok: true }
     }
 
-    return { st, rsi, arsi, records, toolbox, typeOf, setDirectionTypes, domain, catalog, selectable, run, monitor, idOf, taskFor, writeBoard, isBoardFailed: () => boardFailed, writeCatalogFile, writeSearchMap, validatePending, reverifyAll, extFill, fill, fillPlanOf, fillParOf, rescanTraces, refreshEvalHints, rescanSideFlow, pendingDream, redream, addNode, openRoundOf, requestDreamOnly, pendingReauditIds, claimedNodeIds, inactiveArmsOf, offDefArmsOf, migrateDocs, annotateDream, closeFrontier, rearmFrontier, proposeDirection, exposureOf: exposureOfNode, exposureOn: expCfg !== null, memberCheck: mcfg, hasContent: hasContentNode, rankBy, gaugeDualOf: formGate ? gaugeMainOf : gaugeDualOf, gaugeClueOf, formOf, formGate, backfill, sideReadOfTree, pickStore: () => buildPickStore(st), setStatus, getState, setState, log, envKey, layerOfSpec }
+    return { st, rsi, arsi, records, toolbox, typeOf, setDirectionTypes, domain, catalog, selectable, run, monitor, idOf, taskFor, writeBoard, isBoardFailed: () => boardFailed, isStoreFailed: () => storeFailed, writeCatalogFile, writeSearchMap, validatePending, reverifyAll, extFill, fill, fillPlanOf, fillParOf, rescanTraces, refreshEvalHints, rescanSideFlow, pendingDream, redream, addNode, openRoundOf, requestDreamOnly, pendingReauditIds, claimedNodeIds, inactiveArmsOf, offDefArmsOf, migrateDocs, annotateDream, closeFrontier, rearmFrontier, proposeDirection, exposureOf: exposureOfNode, exposureOn: expCfg !== null, memberCheck: mcfg, hasContent: hasContentNode, rankBy, gaugeDualOf: formGate ? gaugeMainOf : gaugeDualOf, gaugeClueOf, formOf, formGate, backfill, sideReadOfTree, pickStore: () => buildPickStore(st), setStatus, getState, setState, log, envKey, layerOfSpec }
 }
 
 

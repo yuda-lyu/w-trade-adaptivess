@@ -3,10 +3,11 @@ import iseint from 'wsemi/src/iseint.mjs'
 import { P, copyRange, copyAll, pushOwn, assertIntrinsics, violationMark, violationSince, isIntegrityError, integrityError, adoptError, snapData, handOut, isMutableSnap, isBrand } from './intrinsics.mjs'
 import { tieBaseOf, isSrcIdx } from './ledger.mjs'
 import { normUnit, isNotionalAt } from './unit.mjs'
-import { onBarGrid, evalNumsOf, evalListsOf, wholeBarsOf } from './barGrid.mjs'
-import { cfgNumOf, cfgListOf, evalRunNumsOf } from './cfgNum.mjs'
+import { fitEndOf, evalNumsOf, evalListsOf, wholeBarsOf } from './barGrid.mjs'
+import { cfgNumOf, cfgKeyOf, cfgListOf, evalRunNumsOf, sectOf } from './cfgNum.mjs'
 import { isProfile } from './profile.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { timeStatOf, sideTimeOf, DAY_COLS } from './timeStat.mjs'
 
 const { ObjectFreeze, ObjectSeal, ObjectHasOwn, ReflectApply, ArrayIsArray, ArrayPrototypeJoin, ArrayBufferIsView, NumberCtor, NumberIsInteger, NumberIsFinite, MathFloor, MathRound, MathMax, MathMin, MathImul, StringCtor, JSONStringify, StructuredClone, ErrorCtor, MapPrototypeGet, MapPrototypeSet, MapPrototypeHas, MapPrototypeDelete, MapPrototypeKeys, MapIteratorNext, SetPrototypeGetSize, SetPrototypeValues, SetIteratorNext, TypedArrayPrototypeGetLength, TypedArrayPrototypeGetToStringTag, Int8ArrayCtor, Uint8ArrayCtor, Uint16ArrayCtor, Int32ArrayCtor, Uint32ArrayCtor, Float32ArrayCtor, Float64ArrayCtor } = P
@@ -300,7 +301,8 @@ let makeEvaluator = (L, cfg = {}) => {
     let nBars = L.nBars
     //nEnd, 決策視窗與新鮮度視窗之終點棒(規則 R-EV-52; 排程第 510 項②): 帳本物件帶 endBar(clipLedger 所設; 全期帳本截至回測期終點之視圖)且小於 nBars 者, 決策之視窗須落在 endBar 之內
     //  (同帳本止於 endBar 時 decisionBars 之 `b + W <= nBars`; 挑選函數所見之 ctx.nDecisions、其後之決策皆與止於 endBar 之帳本相同); 未帶者 = nBars(逐位不變); 逐棒之欄與持倉簿之陣列仍依 nBars(帳本之長度)
-    let nEnd = NumberIsInteger(L.endBar) && L.endBar >= 0 && L.endBar < nBars ? L.endBar : nBars
+    //  給了而不是非負整數 ⇒ 拒絕(規則 R-EV-65; 原: 當成未帶而評估至全期帳本之終點)
+    let nEnd = Math.min(cfgNumOf(L.endBar, nBars, 'L.endBar', 'nonNegInt'), nBars)
     let nFac = L.keyNames.length
     //外部序列(規則 R-EV-34; 選配): 名稱 → 序號; 帳本未建入者(含舊帳本)為空
     //  名稱為評估器自己之凍結複本(不與帳本物件共用; ctx.series 之錯誤訊息只讀它)
@@ -492,14 +494,10 @@ let makeEvaluator = (L, cfg = {}) => {
     //  終點落在帳本之後者(例如訓練期帳本內之做空策略)其值 ≥ 帳本之 K 棒數, 表示帳本內尚無求解窗後之訂單
     //  各側之時刻(有給者)須落在帳本之棒格線上(規則 R-EV-44; 無法解析或不在格線上者拒絕建評估器 —— 原寫法以 Math.round 進位到最近之棒、無法解析者存為 0, 皆不拋錯)
     let fitEndBar = new Int32Array(n).fill(-1)
-    if (cfg.fitEnd && typeof cfg.fitEnd === 'object') {
-        let fe = { long: cfg.fitEnd.long, short: cfg.fitEnd.short } //各讀一次(檢查之值即使用之值)
-        for (let side of ['long', 'short']) {
-            if (fe[side] && !onBarGrid(fe[side], time0Ms, barMs)) {
-                throw new ErrorCtor(`invalid cfg.fitEnd.${side}: must be a time on the bar grid of the ledger (the open time of a bar, in the same string format as the K lines)`)
-            }
-        }
-        let barOfTime = (t) => (t ? Math.round((Date.parse(`${t}Z`) - time0Ms) / barMs) : -1)
+    //  給了而無效(不是物件、有認不得之鍵、空字串等)⇒ 拒絕, 不當成未設定(未設定 = 每筆訂單皆不算求解窗之後; 規則 R-EV-65); 與設定之預檢同一函數 fitEndOf(各側只讀一次)
+    let fe = fitEndOf(cfg.fitEnd, time0Ms, barMs, 'cfg')
+    if (fe.long !== null || fe.short !== null) {
+        let barOfTime = (t) => (t !== null ? Math.round((Date.parse(`${t}Z`) - time0Ms) / barMs) : -1)
         let bl = barOfTime(fe.long)
         let bs = barOfTime(fe.short)
         for (let s = 0; s < n; s++) {
@@ -2204,7 +2202,9 @@ let makeEvaluator = (L, cfg = {}) => {
         //入口比對(規則 R-EV-35 ②): 其下之一般寫法(phases.map 等)須在比對之後才執行 —— 呼叫前之 await 期間模組之延後程式可能已改內建物件
         assertIntrinsics('pick')
         let t0 = Date.now()
-        let accept = typeof opt.accept === 'function' ? opt.accept : null
+        //opt 之單值鍵以同一讀取器取值(規則 R-EV-65; 每個鍵只讀一次): 給了而無效 ⇒ 拒絕, 不當成未給 —— accept 當成未給即改為全收, fromBar / toBar 當成未給即改為評估全部期間
+        let rdOpt = sectOf(opt, 'opt')
+        let accept = rdOpt.strict('accept', null, (f) => typeof f === 'function', 'a function (sig, book) => boolean')
         //opt.phases / opt.horizons / opt.seed: 與設定同一口徑(給了而無效 ⇒ 拒絕; 數字字串轉為數值後才使用; 未給 ⇒ 設定值〔makeEvaluator 已檢測〕, 再無則預設; 規則 R-EV-44 ④之二)
         let phases = cfgListOf(opt.phases, null, 'opt.phases', 'nonNegNum')
         if (phases === null) {
@@ -2221,10 +2221,11 @@ let makeEvaluator = (L, cfg = {}) => {
             wholeBarsOf(horizons, bpd, 'opt.horizons', 'a positive')
         }
         //opt.nullDraws: 給了(非 undefined / null)而無效 ⇒ 拒絕(決定資料口徑之 opt 不退回預設); 未給 ⇒ 設定值(makeEvaluator 已檢測)
-        let nullDraws = cfgNumOf(opt.nullDraws, cfgNums.nullDraws, 'opt.nullDraws', 'nonNegInt')
-        let seed = cfgNumOf(opt.seed, cfgRun.seed, 'opt.seed', 'int')
-        let fromBar = Number.isInteger(opt.fromBar) ? opt.fromBar : null
-        let toBar = Number.isInteger(opt.toBar) ? opt.toBar : null
+        let nullDraws = cfgKeyOf(rdOpt, 'nullDraws', cfgNums.nullDraws, 'nonNegInt')
+        let seed = cfgKeyOf(rdOpt, 'seed', cfgRun.seed, 'int')
+        //評估期間之兩端(棒序): 非負整數(數字字串轉為數值); 未給(undefined 或 null)⇒ 該端不設界
+        let fromBar = cfgKeyOf(rdOpt, 'fromBar', null, 'nonNegInt')
+        let toBar = cfgKeyOf(rdOpt, 'toBar', null, 'nonNegInt')
         //afterFitOnly(規則 R-EV-41): 只讀一次(檢查之值即使用之值); 於執行挑選函數之前檢查(不先耗時); 訊息依 V19、V20(不帶輸入值)
         //  opt.ext 亦只讀一次(extOpt): 與 afterFitOnly 之併用檢查所見者即其後執行之擴充診斷(外審所見: 原多次讀取, 存取子可使檢查所見與所用不同)
         let extOpt = opt.ext
@@ -3185,7 +3186,7 @@ let makeEvaluator = (L, cfg = {}) => {
                     ext[x.name] = o2 && typeof o2 === 'object' && !Array.isArray(o2) ? { ...o2, ms: Date.now() - te } : { value: o2, ms: Date.now() - te }
                 }
                 catch (err) {
-                    ext[x.name] = { error: String((err && err.message) || err).split('\n')[0].slice(0, 300), ms: Date.now() - te }
+                    ext[x.name] = { error: (getErrorMessage(err) || 'Error').split('\n')[0].slice(0, 300), ms: Date.now() - te }
                 }
             }
         }

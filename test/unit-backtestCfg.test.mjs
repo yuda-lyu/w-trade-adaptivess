@@ -71,7 +71,7 @@ describe('settings.backtest 之數值鍵(排程第 547 項①)', function () {
                     throw new Error('boom')
                 },
             })
-            assert.throws(() => backtestCfg({ backtest: thrower }), (e) => e.message === 'boom', '存取子之錯誤照拋(不被吞成預設)')
+            assert.throws(() => backtestCfg({ backtest: thrower }), (e) => e.message === 'invalid backtest.replicas: must be a positive integer', '讀取拋錯 = 無效(不被吞成預設; V11; 訊息不含存取子之錯誤文字)')
         })
 
         it('其餘之欄不變: 路徑(privateRoot 之預設、ledgerDir、resultDir)、enabled、rule、grade(合併)', () => {

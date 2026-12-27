@@ -13,7 +13,7 @@ import { makeSynthProject, runEntry, holdEntry } from './tools/synthProject.mjs'
 //    ① 「取得後持有至結束;取鎖在首次寫入狀態根之前」= 十一個入口(g_rsi.mjs 之 init / board / validate / annotate / dirtype,tools 之 armDecide〔通過與不採〕/ armInactive / exposure / formSet / pickStore / searchMap)
 //        各一案: 入口於結束時、釋放鎖之前暫停(預載 test/tools/holdAtExit.mjs; 以事件同步)⇒ 其時鎖檔記入口自己之 pid;首次寫狀態根之檔之那一刻鎖檔已記其 pid
 //    ② 「另一個寫入型入口於其持有時不得執行」= 持有期間再起同一入口 ⇒ 離開碼 3、印既有慣例之訊息(g_rsi.mjs 之模式印「未執行: 有輪次或另一次重算執行中(pid …」於標準輸出、工具印「輪次進行中(pid …」於標準錯誤)、不寫任何檔; 持有者結束後鎖檔不殘留
-//    ③ 「引數之錯不因鎖而改變」= 他人持有鎖時 annotate / dirtype 之用法錯誤照印用法(離開碼 0)、工具之用法錯誤照離開碼 2; 唯讀者(status、dry、工具之列出)照常
+//    ③ 「引數之錯不因鎖而改變」= 他人持有鎖時 annotate / dirtype 之用法錯誤照印用法(離開碼 2; 1.0.113 以前為 0)、工具之用法錯誤照離開碼 2; 唯讀者(status、dry、工具之列出)照常
 //    ④ 「殘留之鎖(行程已不在)⇒ 接手」= 與輪次相同之接手; 結束後鎖檔不殘留
 //    ⑤ 「單一實作」= 十一個入口皆經 takeRoundLockOrExit(原始碼逐檔核對; 不再有 peekRunLock 之工具)
 //    ⑥ 「永久例外不得取鎖」= tools/roundDigest.mjs(--out; 輪次行程持鎖時以 spawnSync 呼叫)與 g_toolbox.mjs 所載之 src/cli/toolbox.mjs(做夢 agent 於輪中執行)不取鎖; 且 pickStore / searchMap 不被輪次行程或 agent 以子行程呼叫
@@ -24,8 +24,8 @@ let ENTRIES = [
     { name: '--mode init(全新狀態根;rsi.init() 本身即寫)', rel: ['src', 'cli', 'rsi.mjs'], args: () => ['--mode', 'init'], fresh: true, code: 0, writes: true, msg: 'rsi' },
     { name: '--mode board', rel: ['src', 'cli', 'rsi.mjs'], args: () => ['--mode', 'board'], code: 0, writes: true, msg: 'rsi' },
     { name: '--mode validate', rel: ['src', 'cli', 'rsi.mjs'], args: () => ['--mode', 'validate'], code: 0, writes: false, msg: 'rsi' },
-    { name: '--mode annotate', rel: ['src', 'cli', 'rsi.mjs'], args: (d) => ['--mode', 'annotate', '--round', '1', '--file', path.join(d, 'note.txt')], code: 0, writes: false, msg: 'rsi' },
-    { name: '--mode dirtype', rel: ['src', 'cli', 'rsi.mjs'], args: (d) => ['--mode', 'dirtype', '--round', '1', '--file', path.join(d, 'types.json')], code: 0, writes: false, msg: 'rsi' },
+    { name: '--mode annotate', rel: ['src', 'cli', 'rsi.mjs'], args: (d) => ['--mode', 'annotate', '--round', '1', '--file', path.join(d, 'note.txt')], dream: true, code: 0, writes: true, msg: 'rsi' },
+    { name: '--mode dirtype', rel: ['src', 'cli', 'rsi.mjs'], args: (d) => ['--mode', 'dirtype', '--round', '1', '--file', path.join(d, 'types.json')], dream: true, code: 0, writes: true, msg: 'rsi' },
     { name: 'tools/armInactive.mjs', rel: ['src', 'tools', 'armInactive.mjs'], args: () => ['--node', 'zzzzzz', '--arms', 'none', '--why', '測試'], code: 2, writes: false, msg: 'tool' },
     { name: 'tools/exposure.mjs', rel: ['src', 'tools', 'exposure.mjs'], args: () => ['--node', 'zzzzzz', '--why', '測試'], code: 2, writes: false, msg: 'tool' },
     { name: 'tools/formSet.mjs', rel: ['src', 'tools', 'formSet.mjs'], args: () => ['--node', 'zzzzzz', '--form', 'none', '--why', '測試'], code: 2, writes: false, msg: 'tool' },
@@ -49,11 +49,14 @@ describe('寫入型入口取輪次鎖(R-RUN-15;排程第 622 項 ②)', function
     after(() => {
         t.cleanup()
     })
-    //建專案並備好各入口所需之檔(note.txt、types.json; armDecide 之待審提案)
+    //建專案並備好各入口所需之檔(note.txt、types.json; annotate、dirtype 之第 1 輪之做夢文件〔無則兩者未寫入而離開碼 2〕; armDecide 之待審提案)
     let mk = (e) => {
         let p = makeSynthProject(t.dir, `p${n++}`, { init: e.fresh !== true })
         fs.writeFileSync(path.join(p.root, 'note.txt'), '註記', 'utf8')
-        fs.writeFileSync(path.join(p.root, 'types.json'), JSON.stringify([{ index: 0, type: 'explore', claim: null }]), 'utf8')
+        fs.writeFileSync(path.join(p.root, 'types.json'), JSON.stringify([{ index: 1, type: 'explore', claim: null }]), 'utf8')
+        if (e.dream) {
+            p.P.records.putDreamDoc({ round: 1, createdAt: '2026-01-01T00:00:00.000Z', agent: null, scope: { nodes: [], reworked: [] }, audits: [], guidance: { directions: [{ arms: ['A01_nt'], base: null, reason: 'x' }], avoid: [], openQuestions: [], improvements: [] }, harness: {} })
+        }
         if (e.seed) {
             let r = p.P.rsi.governance.propose({ round: 1, from: '測試', items: [{ kind: 'layer', title: '測試層一', mechanism: '驗一' }, { kind: 'layer', title: '測試層二', mechanism: '驗二' }] })
             assert.deepEqual(r.added.map((x) => x.id), ['P001', 'P002'], '前提: 待審提案 P001、P002')
@@ -110,15 +113,15 @@ describe('寫入型入口取輪次鎖(R-RUN-15;排程第 622 項 ②)', function
         })
     }
 
-    it('引數之錯不因鎖而改變、唯讀者不取鎖: 他人持有鎖時 annotate / dirtype 之用法錯誤照印用法(離開碼 0)、五個工具之用法錯誤照離開碼 2、status / dry / 工具之列出照常(離開碼 0)', () => {
+    it('引數之錯不因鎖而改變、唯讀者不取鎖: 他人持有鎖時 annotate / dirtype 之用法錯誤照印用法(離開碼 2)、五個工具之用法錯誤照離開碼 2、status / dry / 工具之列出照常(離開碼 0)', () => {
         let { root, lockFp } = mk({ args: () => [] })
         let lk = acquireRunLock(lockFp)
         assert.equal(lk.ok, true)
         try {
             let cases = [
-                [['src', 'cli', 'rsi.mjs'], ['--mode', 'annotate', '--round', '1'], 0, /^未註記\(用法: --mode annotate/],
-                [['src', 'cli', 'rsi.mjs'], ['--mode', 'annotate', '--round', '1', '--file', path.join(root, 'none.txt')], 0, /^未註記\(用法: --mode annotate/],
-                [['src', 'cli', 'rsi.mjs'], ['--mode', 'dirtype', '--round', '1'], 0, /^未補記\(用法: --mode dirtype/],
+                [['src', 'cli', 'rsi.mjs'], ['--mode', 'annotate', '--round', '1'], 2, /^未註記\(用法: --mode annotate/],
+                [['src', 'cli', 'rsi.mjs'], ['--mode', 'annotate', '--round', '1', '--file', path.join(root, 'none.txt')], 2, /^未註記\(用法: --mode annotate/],
+                [['src', 'cli', 'rsi.mjs'], ['--mode', 'dirtype', '--round', '1'], 2, /^未補記\(用法: --mode dirtype/],
                 [['src', 'tools', 'armInactive.mjs'], ['--node', 'abcdef'], 2, null],
                 [['src', 'tools', 'exposure.mjs'], ['--node', 'abcdef'], 2, null],
                 [['src', 'tools', 'formSet.mjs'], ['--node', 'abcdef', '--form', 'clue'], 2, null],

@@ -880,18 +880,18 @@ process.on('exit', () => {
             told(r.err, fps[1])
             let fpNote = path.join(root, 'note.txt')
             fs.writeFileSync(fpNote, '註記一則')
-            let rsi = (...args) => {
+            let rsi = (want, ...args) => {
                 let x = runEntry(root, ['src', 'cli', 'rsi.mjs'], args)
-                assert.equal(x.status, 0, x.out.join('\n') + x.err)
+                assert.equal(x.status, want, x.out.join('\n') + x.err)
                 return x.out.join('\n')
             }
-            let a = rsi('--mode', 'annotate', '--round', '2', '--file', fpNote)
+            let a = rsi(2, '--mode', 'annotate', '--round', '2', '--file', fpNote)
             told(a, fps[1])
             assert(a.includes('未註記'), a)
-            told(rsi('--mode', 'validate'), fps[0])
+            told(rsi(0, '--mode', 'validate'), fps[0])
             assert.deepEqual([recs(), fps.map(read)], [recs0, ['[]', '[]']])
             //對照: 該輪之文件完好者照註記
-            assert(!rsi('--mode', 'annotate', '--round', '1', '--file', fpNote).includes('未註記'))
+            assert(!rsi(0, '--mode', 'annotate', '--round', '1', '--file', fpNote).includes('未註記'))
             assert(read(P.records.paths.dreamJson(1)).includes('註記一則'))
         })
 

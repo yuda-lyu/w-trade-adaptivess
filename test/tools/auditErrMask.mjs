@@ -1,4 +1,4 @@
-//盤點「錯誤訊息之輸出」是否經遮罩(R-RUN-8 ⑨; 排程第 655 項 ②; test/unit-errMaskSites.test.mjs 之守門): 以原始碼逐列辨認「含錯誤文字之取得(.message、.stack、String(err)、`${err}`)之輸出」,
+//盤點「錯誤訊息之輸出」是否經遮罩(R-RUN-8 ⑨; 排程第 655 項 ②; test/unit-errMaskSites.test.mjs 之守門): 以原始碼逐列辨認「含錯誤文字之取得(getErrorMessage(…)、.message、.stack、String(err)、`${err}`)之輸出」,
 //  已遮 = 該取得全在 errText( 或 errTextOf( 之括號內(遮罩函數只有 dispatchers.mjs 之 errTextOf 一處定義; errText 為 makeErrText 之包裝)
 //  未遮者須列於呼叫端給之允許表(附理由), 否則為違規 —— 新增一處未遮之 err.message / err.stack 輸出即紅
 //  只辨認原始碼之文字(不執行); 整列之註解(// 、/* 、* 起首)不計
@@ -28,9 +28,9 @@ let coveredRangesOf = (t) => {
     return out
 }
 
-//SITE_RE, 錯誤文字之取得: err.message、err.stack(堆疊之首列即訊息)、String(err)、`${err}`
+//SITE_RE, 錯誤文字之取得: wsemi 之 getErrorMessage(err)、err.message、err.stack(堆疊之首列即訊息)、String(err)、`${err}`
 //  已知之盲點(靜態辨認之限制): 解構取得之 message、err['message']、JSON.stringify(err)、跨多列之表達式、字串內含括號者; 由行為案(unit-errMaskSites 之命令列實跑)補
-let SITE_RE = /\.(?:message|stack)\b|\bString\(err\)|\$\{err\}/g
+let SITE_RE = /\bgetErrorMessage\(|\.(?:message|stack)\b|\bString\(err\)|\$\{err\}/g
 
 //messageSitesOf, 含錯誤文字之取得(SITE_RE)之各列: [{ n, t, masked }]; masked = 該列之每一處皆在 errText( / errTextOf( 之括號內
 export let messageSitesOf = (src) => {

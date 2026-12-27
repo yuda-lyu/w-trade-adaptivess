@@ -42,12 +42,13 @@ describe('settings.score.* 之取值與檢測(R-EV-55)', function () {
             [['ladder3', 'monthlyOrders'], 300, [[250, 250], ['250', 250], [0, 0]], [-1, '-1'], 'a non-negative number'],
             [['ladder3', 'peakHold'], 30, [[25, 25], ['25', 25], [0, 0]], [-1, '-0.5'], 'a non-negative number'],
         ]
-        it('預設: score 未給(undefined / null)或各層未給 ⇒ 15 / 0.05 / 10 / 5 / 300 / 30 / [100, 250](= 參考設定與合約之參考版所寫之值); 其餘之鍵(如 sideFlow)忽略、不入回傳', () => {
+        it('預設: score 未給(undefined / null)或各層未給 ⇒ 15 / 0.05 / 10 / 5 / 300 / 30 / [100, 250](= 參考設定與合約之參考版所寫之值); 迴圈所用之 sideFlow 不入回傳; [紅] 不認得之鍵 ⇒ 拒絕(規則 R-EV-65; 原: 忽略)', () => {
             let D = { ladder1: { S: 15, nullP: 0.05 }, ladder2: { freshMin: 10, worstPhaseMin: 5 }, ladder3: { monthlyOrders: 300, peakHold: 30 }, freqBands: [100, 250] }
             for (let s of [undefined, null, {}, { ladder1: null, ladder2: undefined, ladder3: {} }, { ladder1: {}, freqBands: null }]) {
                 assert.deepEqual(evalScoreOf(s), D, JSON.stringify(s))
             }
-            assert.deepEqual(evalScoreOf({ ...SC, sideFlow: { hi: 'x' }, extra: 1 }), D)
+            assert.deepEqual(evalScoreOf({ ...SC, sideFlow: { hi: 'x' } }), D)
+            assert.throws(() => evalScoreOf({ ...SC, extra: 1 }), (err) => err.message === 'invalid score: must only have keys ladder1, ladder2, ladder3, freqBands, sideFlow')
             assert.deepEqual(Object.keys(EVAL_SCORE), ['ladder1', 'ladder2', 'ladder3'])
             //與參考設定(套件根之 settings.json)一致
             let ref = JSON.parse(fs.readFileSync(path.join(FD_ROOT, 'settings.json'), 'utf8')).score
@@ -131,8 +132,9 @@ describe('settings.score.* 之取值與檢測(R-EV-55)', function () {
             assert.doesNotThrow(() => scoreOf(mk(), { limits: OPT_LIM, score: { ladder1: { S: 15 } } }))
             assert.deepStrictEqual(scoreOf(mk(), { limits: OPT_LIM, score: { ladder1: { S: 15 } } }), scoreOf(mk(), { limits: OPT_LIM, score: SC }))
             assert.doesNotThrow(() => scoreOf(mk(), { limits: OPT_LIM }))
-            //無評估結果者(raw 為空)不讀門檻(同改前之先行回傳)
-            assert.equal(scoreOf(null, { limits: OPT_LIM, score: { ladder1: 'x' } }).flags.vetoed, true)
+            //無評估結果者(raw 為空)亦先檢查門檻(R-EV-65; 原: 先行回傳而不讀)
+            assert.throws(() => scoreOf(null, { limits: OPT_LIM, score: { ladder1: 'x' } }), (e) => e.message === 'invalid score.ladder1: must be an object')
+            assert.equal(scoreOf(null, { limits: OPT_LIM, score: SC }).flags.vetoed, true)
         })
 
         it('門檻之值決定階梯(各門檻 ± 邊界: 單獨移動一個門檻使階梯改變)——以 evalScoreOf 取值後之比較', () => {

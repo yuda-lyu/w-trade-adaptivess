@@ -366,4 +366,49 @@ describe('附算與補算之執行(規則 R-REC-34)', function () {
         assert.equal('fill' in hk3, false)
         assert(!hk3.lines.some((l) => l.startsWith('附算')))
     })
+
+    it('[對照] 輪末鉤子: 臂目錄之提案入帳、派做夢之前之附算拋錯 ⇒ 只影響該一行與日誌(摘要取訊息首列之前 200 字、日誌取前 300 字), 其餘照常', async () => {
+        let made = mk()
+        let st = made.st
+        let dispatch = async (role, { prompt }) => {
+            let wd = path.resolve(st.FD_ROOT, /請閱讀 (\S+)\/brief\.md/.exec(prompt)[1])
+            let tpl = JSON.parse(fs.readFileSync(path.join(wd, 'dream.template.json'), 'utf8'))
+            let dream = { audits: tpl.audits.map((a) => ({ nodeId: a.nodeId, trust: 'trusted', action: 'accept', evidence: ['假審計'], issues: [] })), synthesis: { summary: '假', worked: [], failed: [], patterns: [], prevDirections: [] }, guidance: { directions: [], avoid: [], openQuestions: [], improvements: [] } }
+            fs.writeFileSync(path.join(wd, 'dream.json'), JSON.stringify(dream), 'utf8')
+            return { ok: true, agent: { kind: 'fake', model: 'fake-dream', effort: 'none' } }
+        }
+        let P = makeProject(st, { dispatch, gate: null, catalogFile: path.join(t.dir, 'proj', 'catalog5.json'), runEval: made.runEval })
+        let line1 = Array.from({ length: 250 }, (v, i) => String.fromCharCode(0x4e00 + i)).join('')
+        let line2 = Array.from({ length: 100 }, (v, i) => String.fromCharCode(0x5e00 + i)).join('')
+        P.rsi.governance.propose = () => {
+            throw new Error(`${line1}\n${line2}`)
+        }
+        let hk = await P.domain.hooks.afterRound({ round: 1, nodes: [{ id: made.ids[0], status: 'executed', spec: { arms: ARMS[0], base: null } }] })
+        assert(hk.lines.includes(`臂目錄之提案:**未能入帳**(${line1.slice(0, 200)});提案仍在本輪之做夢文件與節點文件`), hk.lines.join('\n'))
+        assert(hk.dream, '做夢照常套用')
+        let text = fs.readFileSync(path.join(st.rsi.root, 'logs', 'arsi.log'), 'utf8')
+        assert(text.includes(`臂目錄之提案未能入帳: ${line1}\n${line2.slice(0, 49)}\n`), '日誌取前 300 字')
+
+        //派做夢之前之附算未能執行(以注入函數之讀取拋錯一次重現)⇒ 同上: 摘要與日誌帶原因, 做夢照常
+        let nRead = 0
+        let inj = { dispatch, gate: null, catalogFile: path.join(t.dir, 'proj', 'catalog6.json') }
+        Object.defineProperty(inj, 'runEval', {
+            get: () => {
+                nRead++
+                if (nRead === 1) {
+                    throw new Error(`${line1}\n${line2}`)
+                }
+                return made.runEval
+            }
+        })
+        let P2 = makeProject(st, inj)
+        assert.equal(nRead, 0, '組裝時不讀(前提)')
+        fs.appendFileSync(path.join(wdOf(st, made.ids[1]), 'pick.mjs'), '// v4\n', 'utf8')
+        let hk2 = await P2.domain.hooks.afterRound({ round: 2, nodes: [{ id: made.ids[1], status: 'executed', spec: { arms: ARMS[1], base: null } }] })
+        assert(hk2.lines.includes(`附算(派做夢之前;求解窗後段與成員穩健性):**未能執行**(${line1.slice(0, 200)});做夢之後之附算照常`), hk2.lines.join('\n'))
+        assert.deepEqual(hk2.fill.preDream, { error: line1.slice(0, 200) })
+        assert(hk2.dream && hk2.dream.round === 2, '做夢照常套用')
+        let text2 = fs.readFileSync(path.join(st.rsi.root, 'logs', 'arsi.log'), 'utf8')
+        assert(text2.includes(`附算(派做夢之前)未能執行(不影響輪次;做夢之後之附算照常): ${line1.slice(0, 200)}\n`), '日誌取前 200 字')
+    })
 })

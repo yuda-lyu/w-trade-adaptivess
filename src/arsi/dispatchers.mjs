@@ -4,10 +4,11 @@ import path from 'path'
 import { createRequire } from 'module'
 import genDiagStreamMasker from 'wsemi/src/genDiagStreamMasker.mjs'
 import maskDiagText from 'wsemi/src/maskDiagText.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { agentEnvOf } from './agentRole.mjs'
 import { entryLabelOf } from './agentLog.mjs'
 import { rsiNumOf } from './rsiNums.mjs'
-import { isPlain, objReq, strReq, strOpt, boolOpt, agentsCheck } from './inputs.mjs'
+import { isPlain, objReq, strReq, rdOf, strOpt, boolOpt, agentsCheck } from './inputs.mjs'
 
 //numOr: 設定之數值之取值(排程第 595 項; K3、K4、K7): 數字或其數字字串轉為數值後使用, 無效或未給取 def(原: Number.isFinite 使數字字串被當成未給;
 //  `cfg.timeoutMin || 120` 使 'abc' 成 NaN 而 0 取預設、負數照用)
@@ -369,7 +370,7 @@ let makeDispatch = (opt) => {
     let skillsRoot = inject.wda ? ov.skillsRoot : strReq(ov.skillsRoot, 'opt.skillsRoot')
     agentsCheck(agents)
     //cwd(agent 之工作根: 其下 edit / write / bash 皆放行)給了而非非空字串 ⇒ 拋(安全相關; 不靜默取行程之工作目錄)
-    let cwd = strOpt(ov.cwd, undefined, 'opt.cwd')
+    let cwd = strOpt(rdOf(ov), 'cwd', undefined)
     let { envFile, maxPercent = 95 } = ov
     let wda = inject.wda || createRequire(import.meta.url)(path.join(skillsRoot, 'node_modules', 'w-dispatch-ai'))
     //派工套件之純函數(orderGoKeys、agyGroupsOf、splitKeys; inject.wda 亦同)須在, 否則同步拋固定訊息(先於讀金鑰檔; 見 wdaPureCheck)
@@ -587,7 +588,7 @@ let makeDispatch = (opt) => {
                 r = await runOf(c2.kind)(c2, oe, role)
             }
             catch (err) {
-                r = { ok: false, error: `派工例外: ${String((err && err.message) || err)}` }
+                r = { ok: false, error: `派工例外: ${getErrorMessage(err)}` }
             }
             if (r.ok) {
                 return { ...r, agent: info, tried: errs }
@@ -654,7 +655,7 @@ let checkQuota = async (opt) => {
     let inject = o.inject === undefined || o.inject === null ? {} : objReq(o.inject, 'opt.inject')
     let skillsRoot = inject.wda ? o.skillsRoot : strReq(o.skillsRoot, 'opt.skillsRoot')
     agentsCheck(agents)
-    let probe = boolOpt(o.probe, false, 'opt.probe')
+    let probe = boolOpt(rdOf(o), 'probe', false)
     let probeTimeoutMs = numOr(o.probeTimeoutMs, 'timerMs', 60000)
     let { envFile, maxPercent = 95 } = o
     let wda = inject.wda || createRequire(import.meta.url)(path.join(skillsRoot, 'node_modules', 'w-dispatch-ai'))
@@ -897,7 +898,7 @@ let checkQuota = async (opt) => {
             }
         }
         catch (err) {
-            row.note = `用量查詢失敗(不擋): ${errTextOf(String((err && err.message) || err), secrets, { max: 120 })}`
+            row.note = `用量查詢失敗(不擋): ${errTextOf(getErrorMessage(err), secrets, { max: 120 })}`
         }
         rows.push(row)
         //mix 之各項(節點之混用): 另列一行, 不擋起跑(blocked 恆 false); 門檻 = 該項之 quotaMaxPercent, 未設取角色之門檻(同派工時)

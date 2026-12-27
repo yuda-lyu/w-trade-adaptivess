@@ -15,10 +15,22 @@ const { ObjectFreeze, NumberCtor, NumberIsInteger, MathImul, ErrorCtor, TypedArr
 //  被改時拒讀(拋 EVAL_INTEGRITY; 未讀入, 下次取用再試)—— 讀檔為同步, 比對通過後至讀完之間不會執行模組之程式
 //  其餘各欄於 loadLedger 呼叫當下讀入(命令列於讀帳本前先比對內建物件; 見 src/cli/eval.mjs)
 let readBin = (fp, Ctor) => bytesAs(fs.readFileSync(fp), Ctor)
+//metaIdOf, 帳本之識別(規則 R-EV-65): meta.json 之檔案編號與修改時刻(取 bigint 之值: 檔案編號逾 2^53 者不失真、修改時刻至奈秒); 讀不到者 null
+//  buildLedger 先刪 meta.json、寫完各欄後最後才寫入 meta.json ⇒ 重建中讀不到、重建後與載入時不同
+let metaIdOf = (fp) => {
+    try {
+        let s = fs.statSync(fp, { bigint: true })
+        return `${s.ino}|${s.mtimeNs}`
+    }
+    catch (err) {
+        return null
+    }
+}
 
 /**
  * 載入訂單帳本資料夾(由 buildLedger 產出之 meta.json 與二進位欄), 並建立依出場棒排序之已結單欄
  * K 線欄 px.f64 有此檔者須恰為 5 × K 棒數個 float64(否則拋 invalid px.f64: must be … 之錯誤, 請重建帳本); 無此檔(舊帳本)者 px 為 null
+ * 載入後帳本夾被重建或替換者, 其後首次存取 L.fac 或 L.ser 拋 invalid ledger: must not be rebuilt or replaced after it is loaded (請重新載入帳本)(其餘各欄於載入時已讀入)
  * 因子序列欄 fac 為延遲讀取(首次存取 L.fac 才載入; 無檔者為 null); 外部序列欄 ser 同(首次存取 L.ser 才載入; 無檔者為 null), 其名稱 seriesNames 取自 meta.seriesNames(舊帳本無此欄者為空陣列)
  * 基礎單位(規則 R-EV-43; 選配): 帳本有 unit.f64 與 meta.unit 者另帶 unitN(Float64Array(nBars); 每根棒之基礎單位名義, 收盤為缺值之棒為 NaN)與 unit(交易規則、緩衝、研究用本金); 只有其一或不合者拋 invalid unit.f64 / meta.unit… 之錯誤; 無者不帶此二欄
  *
@@ -30,7 +42,10 @@ let readBin = (fp, Ctor) => bytesAs(fs.readFileSync(fp), Ctor)
 let loadLedger = (dir) => {
     //入口比對(規則 R-EV-35 ②): 讀帳本之一般寫法(JSON.parse、push、sort、length 等)須在比對之後; 呼叫端之前可能已載入模組
     assertIntrinsics('ledger-load')
-    let meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'))
+    let fpMeta = path.join(dir, 'meta.json')
+    //載入時之識別(先於讀 meta.json: 其間被重建者, 其後之核對為不同而拋錯, 不致把新帳本之識別配上舊內容)
+    let metaId = metaIdOf(fpMeta)
+    let meta = JSON.parse(fs.readFileSync(fpMeta, 'utf8'))
     //px, K 線欄(開高低收量逐棒五個值; px[i * 5 + 0..4]; 規則 R-EV-36): 有此檔者須恰為 5 × K 棒數個 float64(位元組數 = 5 × 8 × nBars), 否則拋錯請重建帳本
     //  截短之欄使 ctx.market / api.market 於缺尾處回 NaN 而不拋錯; 無此檔(舊帳本)者為 null(取用時拋「帳本無 K 線欄」); 因子欄與外部序列欄為延遲讀取, 其長度於取用時核對(evalCore.mjs 之 factorAt / seriesAt)
     //  核對之位元組數即實際使用之位元組(讀入一次、核對該份、再轉為 Float64Array; 不先 stat 再讀: 兩次之間檔案被重建者核對與使用不同份; 非 8 之倍數者不致由定型陣列建構子拋出不指明欄名之錯誤)
@@ -70,6 +85,23 @@ let loadLedger = (dir) => {
         keyTh: fs.existsSync(path.join(dir, 'keyTh.f64')) ? readBin(path.join(dir, 'keyTh.f64'), Float64Array) : null,
         keyOr: fs.existsSync(path.join(dir, 'keyOr.u8')) ? readBin(path.join(dir, 'keyOr.u8'), Uint8Array) : null,
     }
+    //readLazy, 延遲讀取之欄之讀入(每欄只做一次): 先比對內建物件; 讀完、交出之前核對帳本仍為載入時之同一份(規則 R-EV-65; 核對在讀取之後 ⇒ 讀取期間才被重建者亦看得出),
+    //  不同或讀不到識別者拋錯而不留用(原: 新帳本之因子欄配上舊帳本之訂單欄, 長度相同者看不出來); 讀取本身之失敗若因重建而起亦以此訊息拋出
+    let assertSame = () => {
+        let id = metaIdOf(fpMeta)
+        if (id === null || id !== metaId) {
+            throw new ErrorCtor('invalid ledger: must not be rebuilt or replaced after it is loaded (請重新載入帳本)')
+        }
+    }
+    let readLazy = (read) => {
+        assertIntrinsics('ledger-read')
+        try {
+            return read()
+        }
+        finally {
+            assertSame()
+        }
+    }
     //fac, 因子序列欄(fac[ki * nBars + i]; 約 60 MB): 用到才讀 —— 未呼叫 ctx.factor 之評估不付載入之時間與記憶體; 舊帳本無此欄者為 null
     let fpFac = path.join(dir, 'fac.f64')
     let fac
@@ -78,8 +110,7 @@ let loadLedger = (dir) => {
         configurable: true,
         get: () => {
             if (fac === undefined) {
-                assertIntrinsics('ledger-read')
-                fac = fs.existsSync(fpFac) ? readBin(fpFac, Float64ArrayCtor) : null
+                fac = readLazy(() => (fs.existsSync(fpFac) ? readBin(fpFac, Float64ArrayCtor) : null))
             }
             return fac
         },
@@ -97,17 +128,16 @@ let loadLedger = (dir) => {
         configurable: true,
         get: () => {
             if (ser === undefined) {
-                assertIntrinsics('ledger-read')
-                if (fs.existsSync(fpSer)) {
+                ser = readLazy(() => {
+                    if (!fs.existsSync(fpSer)) {
+                        return null
+                    }
                     let sz = fs.statSync(fpSer).size
                     if (sz % 8 !== 0) {
                         throw new Error(`帳本之外部序列欄 ser.f64 之位元組數(${sz})非 8 之倍數(請重建帳本): ${fpSer}`)
                     }
-                    ser = readBin(fpSer, Float64ArrayCtor)
-                }
-                else {
-                    ser = null
-                }
+                    return readBin(fpSer, Float64ArrayCtor)
+                })
             }
             return ser
         },

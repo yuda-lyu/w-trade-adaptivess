@@ -1,4 +1,5 @@
 import { guardEntry } from '../domain/agentEntries.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { settingsOrExit, argStrOf, cliGuard } from '../cfg.mjs'
 import { loadLedger } from '../eval/ledger.mjs'
 import { trainFromBarOf, checkEvalSettings, periodAt, configMsgOf } from '../eval/barGrid.mjs'
@@ -40,7 +41,7 @@ try {
     L = loadLedger(st.eval.ledgerDir)
 }
 catch (err) {
-    console.log(`ERROR 無法載入評估帳本(settings.eval.ledgerDir;${String((err && err.message) || err).split('\n')[0].slice(0, 200)});請先建帳本: node g_build.mjs`)
+    console.log(`ERROR 無法載入評估帳本(settings.eval.ledgerDir;${getErrorMessage(err).split('\n')[0].slice(0, 200)});請先建帳本: node g_build.mjs`)
     process.exit(2)
 }
 let barMs = L.meta.barHours * 3600000
@@ -57,7 +58,7 @@ try {
 }
 catch (err) {
     let msg = configMsgOf(err)
-    console.log(`ERROR ${msg === null ? String((err && err.message) || err).split('\n')[0] : msg}`)
+    console.log(`ERROR ${msg === null ? getErrorMessage(err).split('\n')[0] : msg}`)
     process.exit(2)
 }
 let evFrom = barOf(periodAt(st, 'backtest', 'start'))

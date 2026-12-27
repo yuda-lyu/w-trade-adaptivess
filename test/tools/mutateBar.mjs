@@ -20,13 +20,13 @@ let GUARDS = ['unit-evalNums', 'unit-factsResidue', 'unit-evalFingerprint', 'uni
 let M = [
     //── barGrid.mjs ──
     ['B01', 'src/eval/barGrid.mjs', [['Math.abs(m - mi) < 1e-9 && 1440 % mi === 0', 'Math.abs(m - mi) < 1e-9']], ['unit-barHours']],
-    ['B02', 'src/eval/barGrid.mjs', [['(ms - time0Ms) % barMs === 0', '(ms - time0Ms) % 86400000 === 0']], ['unit-barHours']],
+    ['B02', 'src/eval/barGrid.mjs', [['- time0Ms) % barMs === 0', '- time0Ms) % 86400000 === 0']], ['unit-barHours']],
     ['B03', 'src/eval/barGrid.mjs', [['    if (v !== true) {', '    if (false) {']], ['unit-barHours']],
     ['B04', 'src/eval/barGrid.mjs', [['    if (!(f <= trainEndBar)) {', '    if (false) {']], ['unit-barHours']],
     ['B05', 'src/eval/barGrid.mjs', [['throw new Error(`invalid ${where}: must be a time on the bar grid of the ledger`)', 'return']], ['unit-evalNums']],
     ['B06', 'src/eval/barGrid.mjs', [["    gridCheck(tr.end, meta, 'periods.train.end')", '    void 0']], ['unit-evalNums']],
     ['B07', 'src/eval/barGrid.mjs', [["    gridCheck(periodAt(st, 'backtest', 'start'), meta, 'periods.backtest.start')", '    void 0']], ['unit-evalNums']],
-    ['B08', 'src/eval/barGrid.mjs', [['        if (fe[side] && !onBarGrid(fe[side], time0Ms, barMs)) {', '        if (false) {']], ['unit-barHours']],
+    ['B08', 'src/eval/barGrid.mjs', [["(t) => onBarGrid(t, time0Ms, barMs)", "(t) => typeof t === 'string'"]], ['unit-barHours']],
     ['B09', 'src/eval/barGrid.mjs', [['    trainFromBarOf(st, meta, Math.round((Date.parse(`${tr.end}Z`) - time0Ms) / barMs))', '    void 0']], ['unit-barHours']],
     ['B10', 'src/eval/barGrid.mjs', [["    evalNumsOf(st && st.eval, bpd, 'eval')", '    void 0']], ['unit-evalNums']],
     ['B11', 'src/eval/barGrid.mjs', [['        if (!Number.isInteger(out[k] * bpd)) {', '        if (false) {']], ['unit-evalNums']],
@@ -36,30 +36,30 @@ let M = [
     ['B15', 'src/eval/barGrid.mjs', [['let periodAt = (st, seg, end) => objOf(periodsOf(st)[seg])[end]', 'let periodAt = (st, seg, end) => periodsOf(st)[seg][end]']], ['unit-evalNums']],
     ['B16', 'src/eval/barGrid.mjs', [['    let tr = objOf(periodsOf(st).train)', '    let tr = periodsOf(st).train']], ['unit-evalNums']],
     //── cfgNum.mjs ──
-    ['C01', 'src/eval/cfgNum.mjs', [['Number.isFinite(x) && k[1](x)', 'Number.isFinite(x)']], ['unit-evalNums']],
-    ['C02', 'src/eval/cfgNum.mjs', [['    if (v === undefined || v === null) {\n        return def\n    }\n    let x =', '    if (v === undefined) {\n        return def\n    }\n    let x =']], ['unit-evalNums']],
-    ['C03', 'src/eval/cfgNum.mjs', [["(typeof v === 'string' && isenum(v) ? Number(v) : NaN)\n    if (!(Number.isFinite(x) && k[1](x)))", "(typeof v === 'string' && isenum(v) ? v : NaN)\n    if (!(Number.isFinite(x) && k[1](x)))"]], ['unit-evalNums']],
-    ['C04', 'src/eval/cfgNum.mjs', [["let x = typeof v === 'number' ? v : (typeof v === 'string' && isenum(v) ? Number(v) : NaN)\n    if (!(Number.isFinite(x) && k[1](x)))", "let x = typeof v === 'number' || typeof v === 'boolean' ? Number(v) : (typeof v === 'string' && isenum(v) ? Number(v) : NaN)\n    if (!(Number.isFinite(x) && k[1](x)))"]], ['unit-evalNums']],
+    ['C01', 'src/eval/cfgNum.mjs', [["    return k[2] ? rd.strictInt(key, def, k[1], k[0]) : rd.strictNum(key, def, k[1], k[0])\n", "    return k[2] ? rd.strictInt(key, def, {}, k[0]) : rd.strictNum(key, def, {}, k[0])\n"]], ['unit-evalNums']],
+    ['C02', 'src/eval/cfgNum.mjs', [["    return k[2] ? rd.strictInt(key, def, k[1], k[0]) : rd.strictNum(key, def, k[1], k[0])\n", "    if (rd.read(key) === null) {\n        throw new Error('null')\n    }\n    return k[2] ? rd.strictInt(key, def, k[1], k[0]) : rd.strictNum(key, def, k[1], k[0])\n"]], ['unit-evalNums']],
+    ['C03', 'src/eval/cfgNum.mjs', [["    return k[2] ? rd.strictInt(key, def, k[1], k[0]) : rd.strictNum(key, def, k[1], k[0])\n", "    let x = k[2] ? rd.strictInt(key, def, k[1], k[0]) : rd.strictNum(key, def, k[1], k[0])\n    return rd.read(key) === undefined || rd.read(key) === null ? x : rd.read(key)\n"]], ['unit-evalNums']],
+    ['C04', 'src/eval/cfgNum.mjs', [["    return k[2] ? rd.strictInt(key, def, k[1], k[0]) : rd.strictNum(key, def, k[1], k[0])\n", "    if (typeof rd.read(key) === 'boolean') {\n        return Number(rd.read(key))\n    }\n    return k[2] ? rd.strictInt(key, def, k[1], k[0]) : rd.strictNum(key, def, k[1], k[0])\n"]], ['unit-evalNums']],
     ['C05', 'src/eval/cfgNum.mjs', [["nullDraws: [64, 'nonNegInt']", "nullDraws: [32, 'nonNegInt']"]], ['unit-evalNums']],
     ['C06', 'src/eval/cfgNum.mjs', [["actBins: [10, 'binCount']", "actBins: [10, 'posInt']"]], ['unit-evalNums']],
-    ['C12', 'src/eval/cfgNum.mjs', [['Number.isSafeInteger(x) && x >= 1 && x <= 256', 'Number.isSafeInteger(x) && x >= 1 && x <= 257']], ['unit-evalNums']],
-    ['C13', 'src/eval/cfgNum.mjs', [['Number.isSafeInteger(x) && x >= 1 && x <= 256', 'Number.isSafeInteger(x) && x >= 1 && x < 256']], ['unit-evalNums']],
+    ['C12', 'src/eval/cfgNum.mjs', [["{ min: 1, max: 256 }", "{ min: 1, max: 257 }"]], ['unit-evalNums']],
+    ['C13', 'src/eval/cfgNum.mjs', [["{ min: 1, max: 256 }", "{ min: 1, max: 255 }"]], ['unit-evalNums']],
     ['B17', 'src/eval/barGrid.mjs', [["    for (let [seg, end] of [['train', 'start'], ['backtest', 'end']]) {", "    for (let [seg, end] of [['train', 'start']]) {"]], ['unit-evalNums']],
-    ['B18', 'src/eval/barGrid.mjs', [["if (!(typeof v === 'string' && Number.isFinite(Date.parse(`${v}Z`)))) {", "if (!(typeof v === 'string')) {"]], ['unit-evalNums']],
+    ['B18', 'src/eval/barGrid.mjs', [["if (!istime(periodAt(st, seg, end))) {", "if (typeof periodAt(st, seg, end) !== 'string') {"]], ['unit-evalNums']],
     ['C07', 'src/eval/cfgNum.mjs', [["sideActHalf: [50, 'nonNegInt']", "sideActHalf: [50, 'nonNegNum']"]], ['unit-evalNums']],
     ['C08', 'src/eval/cfgNum.mjs', [["cadenceDays: [7, 'posNum']", "cadenceDays: [7, 'nonNegNum']"]], ['unit-evalNums']],
     ['C09', 'src/eval/cfgNum.mjs', [["warmupDays: [180, 'nonNegNum']", "warmupDays: [180, 'posNum']"]], ['unit-evalNums']],
-    ['C10', 'src/eval/cfgNum.mjs', [["(typeof v === 'string' && isenum(v) ? Number(v) : NaN)\n    if (!(Number.isFinite(x) && k[1](x)))", "(typeof v === 'string' ? Number(v) : NaN)\n    if (!(Number.isFinite(x) && k[1](x)))"]], ['unit-evalNums']],
-    ['C11', 'src/eval/cfgNum.mjs', [["        out[k] = cfgNumOf(e[k], def, `${who}.${k}`, kind)", '        out[k] = cfgNumOf(e[k], def, `eval.${k}`, kind)']], ['unit-evalNums']],
+    ['C10', 'src/eval/cfgNum.mjs', [["    return k[2] ? rd.strictInt(key, def, k[1], k[0]) : rd.strictNum(key, def, k[1], k[0])\n", "    if (typeof rd.read(key) === 'string') {\n        return Number(rd.read(key))\n    }\n    return k[2] ? rd.strictInt(key, def, k[1], k[0]) : rd.strictNum(key, def, k[1], k[0])\n"]], ['unit-evalNums']],
+    ['C11', 'src/eval/cfgNum.mjs', [["let rd = sectOf(ev, who)\n", "let rd = sectOf(ev, 'eval')\n"]], ['unit-evalNums']],
     //── evalCore.mjs ──
     ['E01', 'src/eval/evalCore.mjs', [["let cfgNums = evalNumsOf(cfg, bpd, 'cfg')", "let cfgNums = evalNumsOf(cfg, 1, 'cfg')"]], ['unit-evalNums']],
-    ['E02', 'src/eval/evalCore.mjs', [["let nullDraws = cfgNumOf(opt.nullDraws, cfgNums.nullDraws, 'opt.nullDraws', 'nonNegInt')", 'let nullDraws = opt.nullDraws === undefined || opt.nullDraws === null ? cfgNums.nullDraws : opt.nullDraws']], ['unit-evalNums']],
+    ['E02', 'src/eval/evalCore.mjs', [["let nullDraws = cfgKeyOf(rdOpt, 'nullDraws', cfgNums.nullDraws, 'nonNegInt')", "let nullDraws = opt.nullDraws === undefined || opt.nullDraws === null ? cfgNums.nullDraws : opt.nullDraws"]], ['unit-evalNums']],
     ['E03', 'src/eval/evalCore.mjs', [['let nBins = cfgNums.actBins', 'let nBins = 10']], ['unit-barHours']],
     ['E04', 'src/eval/evalCore.mjs', [['let half = cfgNums.sideActHalf', 'let half = 50']], ['unit-barHours']],
     ['E05', 'src/eval/evalCore.mjs', [['let halfSA = cfgNums.sideActHalf', 'let halfSA = 50']], ['unit-barHours']],
     ['E06', 'src/eval/evalCore.mjs', [['let warmupDays = cfgNums.warmupDays', 'let warmupDays = cfg.warmupDays === undefined ? 180 : cfg.warmupDays']], ['unit-barHours']],
     ['E07', 'src/eval/evalCore.mjs', [['let cadenceDays = cfgNums.cadenceDays', 'let cadenceDays = cfg.cadenceDays === undefined ? 7 : cfg.cadenceDays']], ['unit-barHours']],
-    ['E08', 'src/eval/evalCore.mjs', [['            if (fe[side] && !onBarGrid(fe[side], time0Ms, barMs)) {', '            if (false) {']], ['unit-barHours']],
+    ['E08', 'src/eval/evalCore.mjs', [["let fe = fitEndOf(cfg.fitEnd, time0Ms, barMs, 'cfg')", "let fe = cfg.fitEnd || {}"]], ['unit-barHours']],
     ['E09', 'src/eval/evalCore.mjs', [['(f > 0 ? lowerBound(L.ent, L.off[s], L.off[s + 1], f) : L.off[s])', 'L.off[s]']], ['unit-barHours']],
     ['E10', 'src/eval/evalCore.mjs', [['        if (!(f >= 0 && f <= b)) {', '        if (false) {']], ['unit-barHours']],
     //── cli/eval.mjs ──
@@ -142,7 +142,7 @@ let M = [
     ['I10', 'src/tools/initProject.mjs', [["['至多約 90 秒', 1, (v) => `至多約 ${v.wait} 秒`]", "['至多約 90 秒', 1, (v) => '至多約 90 秒']"]], ['unit-factsResidue']],
     ['I11', 'src/tools/initProject.mjs', [["let en = evalCfgNumsOf(ev, 'eval')", 'let en = { warmupDays: 180, cadenceDays: 7, nullDraws: 64, actBins: 10, sideActHalf: 50 }']], ['unit-factsResidue']],
     ['I12', 'src/tools/initProject.mjs', [['ph: (tail) => phaseText(phaseCountOf(ev), tail),', 'ph: (tail) => phaseText(7, tail),']], ['unit-factsResidue']],
-    ['I13', 'src/tools/initProject.mjs', [['let stForContract = hasSt ? projSt : JSON.parse(refSettingsText)', 'let stForContract = null']], ['unit-barHours']],
+    ['I13', 'src/tools/initProject.mjs', [["let stForContract = projSt || JSON.parse(refSettingsText)", "let stForContract = null"]], ['unit-barHours']],
     //I14 為等價變異: 兩處皆給時須相同(不同即拋, I16 檢查之), 優先順序之互換於兩處皆給時結果相同、只給一處時亦相同
     ['I14', 'src/tools/initProject.mjs', [['let h = hOpt !== null ? hOpt : (hSt !== null ? hSt : 4)', 'let h = hSt !== null ? hSt : (hOpt !== null ? hOpt : 4)']], ['unit-barHours'], 'equiv'],
     ['I15', 'src/tools/initProject.mjs', [['    if (h === 4) {\n        return text', '    if (true) {\n        return text']], ['unit-barHours']],
@@ -161,8 +161,8 @@ let M = [
     ['L04', 'src/eval/ledgerBuild.mjs', [['                    if (den === 0) {', '                    if (false) {']], ['unit-barHours']],
     ['L05', 'src/eval/ledgerBuild.mjs', [['let barSec = Math.round(barHours * 3600)', 'let barSec = Math.round(barHours * 3600) + 1']], ['unit-barHours']],
     ['L06', 'src/eval/ledgerBuild.mjs', [['        if (!(offGridMax >= 0 && offGridMax <= 1)) {', '        if (false) {']], ['unit-barHours']],
-    ['L07', 'src/cli/build.mjs', [['if (/^invalid (barHours|seriesOffGridMax|startTime|series |settings\\.(intervalSec|rTakeProfit|rStopLoss|rFee) |mode of |conds( of |\\[))/.test(m)) {', 'if (false) {']], ['unit-barHours']],
-    ['L08', 'src/cli/build.mjs', [['settings\\.(intervalSec|rTakeProfit|rStopLoss|rFee) ', 'settings\\.(intervalSec|rFee) ']], ['unit-barHours']], //止盈、止損無效者不以離開碼 2 結束
+    ['L07', 'src/cli/build.mjs', [["if (/^invalid (barHours|seriesOffGridMax|seriesDir|startTime|keyOhlc|libraryRoot|factor file |series |settings( of |\\.(intervalSec|rTakeProfit|rStopLoss|rFee) )|content of |mode of |conds( of |\\[))/.test(m)) {", "if (false) {"]], ['unit-barHours']],
+    ['L08', 'src/cli/build.mjs', [["settings( of |\\.(intervalSec|rTakeProfit|rStopLoss|rFee) )", "settings( of |\\.(intervalSec|rFee) )"]], ['unit-barHours']], //止盈、止損無效者不以離開碼 2 結束
     //── pickStore / verify ──
     ['P01', 'src/domain/pickStore.mjs', [['${hoFrom ? `(${hoFrom} 起)` : \'\'}', '(2026-08-01 起)']], ['unit-barHours']],
     ['P02', 'src/domain/pickStore.mjs', [["st.periods && typeof st.periods.holdoutFrom === 'string' && st.periods.holdoutFrom ? st.periods.holdoutFrom.slice(0, 10) : null", "'2026-08-01'"]], ['unit-barHours']],
@@ -1062,7 +1062,7 @@ let M = [
     ['TQ22', 'src/cli/eval.mjs', [["    evRun = evalRunNumsOf(st.eval, 'eval')\n", "    evRun = { seed: 1 }\n"]], ['unit-cliEqFlags']], //命令列不用設定之種子(字串之種子 / 設定之種子失效)
     ['TQ23', 'src/cli/backtest.mjs', [["    evRun = evalRunNumsOf(st.eval, 'eval')\n", "    evRun = { seed: st.eval.seed }\n"]], ['unit-evalRunNums']], //g_backtest.mjs 之種子取設定之原值(字串之種子 + i 為字串相接)
     //── settings.eval 之執行面之數字、硬上限、相位與地平線(排程第 595 項; cfgNum.mjs、barGrid.mjs、evalCore.mjs、score.mjs 與各使用處) ──
-    ['VN01', 'src/eval/cfgNum.mjs', [["int: ['an integer', (x) => Number.isSafeInteger(x)],", "int: ['an integer', (x) => Number.isFinite(x)],"]], ['unit-evalRunNums']], //種子與鹽收小數
+    ['VN01', 'src/eval/cfgNum.mjs', [["int: ['an integer', {}, true],", "int: ['an integer', {}, false],"]], ['unit-evalRunNums']], //種子與鹽收小數
     ['VN02', 'src/eval/cfgNum.mjs', [["    seed: [1, 'int'],", "    seed: [2, 'int'],"]], ['unit-evalRunNums']], //種子之預設
     ['VN03', 'src/eval/cfgNum.mjs', [["    tieSalt: [0, 'int'],", "    tieSalt: [1, 'int'],"]], ['unit-evalRunNums']], //同分次序之鹽之預設
     ['VN04', 'src/eval/cfgNum.mjs', [["    replicaNullDraws: [32, 'nonNegInt'],", "    replicaNullDraws: [16, 'nonNegInt'],"]], ['unit-evalRunNums']], //重放之虛無抽數之預設
@@ -1072,8 +1072,8 @@ let M = [
     ['VN08', 'src/eval/cfgNum.mjs', [["    replicaSeeds: [0, 'nonNegInt'],", "    replicaSeeds: [0, 'posInt'],"]], ['unit-evalRunNums']], //重放次數不收 0
     ['VN09', 'src/eval/cfgNum.mjs', [["    if (!Array.isArray(spec)) {", "    if (false) {"]], ['unit-evalRunNums']], //單一鍵之取值不核對鍵名(原型之名稱)
     ['VN10', 'src/eval/cfgNum.mjs', [["let EVAL_LIMITS = { monthlyOrders: 400, peakHold: 50 }", "let EVAL_LIMITS = { monthlyOrders: 400, peakHold: 60 }"]], ['unit-evalRunNums']], //硬上限之預設
-    ['VN11', 'src/eval/cfgNum.mjs', [["typeof l !== 'object' || Array.isArray(l)) {\n        throw new Error(`invalid ${who}.limits", "typeof l !== 'object') {\n        throw new Error(`invalid ${who}.limits"]], ['unit-evalRunNums']], //eval.limits 收陣列
-    ['VN12', 'src/eval/cfgNum.mjs', [["`${who}.limits.${k}`, 'nonNegNum')", "`${who}.limits.${k}`, 'posNum')"]], ['unit-evalRunNums']], //硬上限不收 0
+    ['VN11', 'src/eval/cfgNum.mjs', [["let rd = subOf(sectOf(ev, who), who, 'limits', Object.keys(EVAL_LIMITS))", "let rd = Array.isArray(ev && ev.limits) ? sectOf({}, who) : subOf(sectOf(ev, who), who, 'limits', Object.keys(EVAL_LIMITS))"]], ['unit-evalRunNums']], //eval.limits 收陣列
+    ['VN12', 'src/eval/cfgNum.mjs', [["cfgKeyOf(rd, k, def, 'nonNegNum')", "cfgKeyOf(rd, k, def, 'posNum')"]], ['unit-evalRunNums']], //硬上限不收 0
     ['VN13', 'src/eval/cfgNum.mjs', [["(v.length === 0 && allowEmpty !== true)", "(v.length === 0 && false)"]], ['unit-evalRunNums']], //相位之清單收空陣列
     ['VN14', 'src/eval/cfgNum.mjs', [["        if (x === undefined || x === null) {\n            throw new Error(`invalid ${where}[${i}]", "        if (x === undefined) {\n            throw new Error(`invalid ${where}[${i}]"]], ['unit-evalRunNums']], //清單之元素為 null 者當作 0
     ['VN15', 'src/eval/barGrid.mjs', [["    if (phases !== null) {", "    if (false) {"]], ['unit-evalRunNums']], //相位不核對與每日棒數之積
@@ -1081,7 +1081,7 @@ let M = [
     ['VN17', 'src/eval/barGrid.mjs', [["    evalRunNumsOf(st && st.eval, 'eval')\n", "    void 0\n"]], ['unit-evalRunNums']], //組裝時之預檢不檢執行面之數字
     ['VN18', 'src/eval/barGrid.mjs', [["    evalLimitsOf(st && st.eval, 'eval')\n", "    void 0\n"]], ['unit-evalRunNums']], //組裝時之預檢不檢硬上限
     ['VN19', 'src/eval/barGrid.mjs', [["    evalListsOf(st && st.eval, bpd, 'eval')\n", "    void 0\n"]], ['unit-evalRunNums']], //組裝時之預檢不檢相位與地平線
-    ['VN20', 'src/eval/evalCore.mjs', [["let seed = cfgNumOf(opt.seed, cfgRun.seed, 'opt.seed', 'int')", "let seed = opt.seed === undefined ? cfg.seed : opt.seed"]], ['unit-evalRunNums']], //種子取原值(字串相接)
+    ['VN20', 'src/eval/evalCore.mjs', [["let seed = cfgKeyOf(rdOpt, 'seed', cfgRun.seed, 'int')", "let seed = opt.seed === undefined ? cfg.seed : opt.seed"]], ['unit-evalRunNums']], //種子取原值(字串相接)
     ['VN21', 'src/eval/evalCore.mjs', [["let tieSalt = cfgRun.tieSalt", "let tieSalt = Number.isInteger(cfg.tieSalt) ? cfg.tieSalt : 0"]], ['unit-evalRunNums']], //同分次序之鹽取原值(字串之鹽失效)
     ['VN22', 'src/eval/evalCore.mjs', [["let nTp = cfgRun.geoTp", "let nTp = cfg.geoTp === undefined ? 3 : cfg.geoTp"]], ['unit-evalRunNums']], //止盈等分數取原值
     ['VN23', 'src/eval/evalCore.mjs', [["let nSl = cfgRun.geoSl", "let nSl = cfg.geoSl === undefined ? 3 : cfg.geoSl"]], ['unit-evalRunNums']], //止損等分數取原值
@@ -1099,9 +1099,9 @@ let M = [
     ['VN35', 'src/domain/verify.mjs', [["        let nRep = evRun.replicaSeeds", "        let nRep = Number.isInteger(st.eval.replicaSeeds) ? st.eval.replicaSeeds : 0"]], ['unit-evalRunNums']], //迴圈之重放次數取原值(字串者不重放)
     ['VN36', 'src/domain/verify.mjs', [["            let seed0 = evRun.seed", "            let seed0 = st.eval.seed === undefined ? 1 : st.eval.seed"]], ['unit-evalRunNums']], //迴圈之重放之種子取原值(seed + i 為字串相接)
     ['VN37', 'src/domain/verify.mjs', [["            let nDraw = evRun.replicaNullDraws", "            let nDraw = Number.isInteger(st.eval.replicaNullDraws) ? st.eval.replicaNullDraws : 32"]], ['unit-evalRunNums']], //迴圈之重放之虛無抽數取原值(字串者用預設)
-    ['VN39', 'src/eval/cfgNum.mjs', [["(x) => x > 0 && x * 1000 <= 2147483647]", "(x) => x > 0]"]], ['unit-evalRunNums']], //逾時無上限(超過 Node 計時器之上限者立即觸發)
-    ['VN40', 'src/eval/cfgNum.mjs', [["x * 1000 <= 2147483647]", "x * 1000 < 2147483647]"]], ['unit-evalRunNums']], //逾時之上限之邊界(恰 2147483647 毫秒)不收
-    ['VN41', 'src/eval/cfgNum.mjs', [["(x) => x > 0 && x * 1000 <= 2147483647]", "(x) => x >= 0 && x * 1000 <= 2147483647]"]], ['unit-evalRunNums']], //逾時收 0(0 毫秒 ⇒ 立即逾時)
+    ['VN39', 'src/eval/cfgNum.mjs', [["{ gt: 0, max: 2147483 }", "{ gt: 0 }"]], ['unit-evalRunNums']], //逾時無上限(超過 Node 計時器之上限者立即觸發)
+    ['VN40', 'src/eval/cfgNum.mjs', [["{ gt: 0, max: 2147483 }", "{ gt: 0, max: 2147482 }"]], ['unit-evalRunNums']], //逾時之上限之邊界(恰 2147483 秒)不收
+    ['VN41', 'src/eval/cfgNum.mjs', [["{ gt: 0, max: 2147483 }", "{ min: 0, max: 2147483 }"]], ['unit-evalRunNums']], //逾時收 0(0 毫秒 ⇒ 立即逾時)
     ['VN42', 'src/cli/backtest.mjs', [["typeof seedArg0 === 'number' && Number.isSafeInteger(seedArg0)", "typeof seedArg0 === 'number' && Number.isFinite(seedArg0)"]], ['unit-cliModeFlags']], //g_backtest.mjs 之 --seed 收小數(排程第 595 項之接續: 不合者改為拒收, 檢查移至檔首)
     ['VN43', 'src/cli/backtest.mjs', [["console.log('invalid --seed: must be an integer')\n        process.exit(2)", "console.log('invalid --seed: must be an integer')\n        process.exit(0)"]], ['unit-cliModeFlags']], //g_backtest.mjs 之 --seed 不合者印訊息而離開碼 0(原: 說明後忽略)
     //  VN44、VN45(排程第 606 項改寫: 不合之 --seed / --tie-salt 改為拒收, 原「已忽略」之分支已移除): 檢查不作用 ⇒ 不合者不拒收
@@ -1155,16 +1155,16 @@ let M = [
     ['ND04', 'src/domain/domain.mjs', [["        nullDraws = fillDrawsOf(nullDraws)\n        let t0 = Date.now()", "        let t0 = Date.now()"]], ['unit-fillCli']], //fill 不檢
     ['ND05', 'src/domain/domain.mjs', [["        nullDraws = fillDrawsOf(nullDraws)\n        let all = diagsOf(toolboxDir).map((x) => x.name)", "        let all = diagsOf(toolboxDir).map((x) => x.name)"]], ['unit-fillCli']], //extFill 不檢
     //── settings.backtest 之數值鍵(排程第 547 項①; unit-backtestCfg): backtestCfg ──
-    ['BC01', 'src/domain/backtestCfg.mjs', [["cfgNumOf(b.minLadder, 0, 'backtest.minLadder', 'nonNegInt')", "(Number.isInteger(b.minLadder) ? b.minLadder : 0)"]], ['unit-backtestCfg']], //minLadder 回到原寫法
-    ['BC02', 'src/domain/backtestCfg.mjs', [["cfgNumOf(b.replicas, 3, 'backtest.replicas', 'posInt')", "(Number.isInteger(b.replicas) && b.replicas >= 1 ? b.replicas : 3)"]], ['unit-backtestCfg']], //replicas 回到原寫法
-    ['BC03', 'src/domain/backtestCfg.mjs', [["cfgNumOf(b.nullDraws, 64, 'backtest.nullDraws', 'nonNegInt')", "(Number.isInteger(b.nullDraws) ? b.nullDraws : 64)"]], ['unit-backtestCfg']], //nullDraws 回到原寫法
-    ['BC04', 'src/domain/backtestCfg.mjs', [["cfgNumOf(b.timeoutSec, 1200, 'backtest.timeoutSec', 'timerSec')", "(b.timeoutSec || 1200)"]], ['unit-backtestCfg']], //timeoutSec 回到原寫法
-    ['BC05', 'src/domain/backtestCfg.mjs', [["cfgNumOf(b.replicas, 3, 'backtest.replicas', 'posInt')", "cfgNumOf(b.replicas, 3, 'backtest.replicas', 'nonNegInt')"]], ['unit-backtestCfg']], //replicas 收 0
-    ['BC06', 'src/domain/backtestCfg.mjs', [["cfgNumOf(b.nullDraws, 64, 'backtest.nullDraws', 'nonNegInt')", "cfgNumOf(b.nullDraws, 64, 'backtest.nullDraws', 'posInt')"]], ['unit-backtestCfg']], //nullDraws 不收 0
-    ['BC07', 'src/domain/backtestCfg.mjs', [["cfgNumOf(b.timeoutSec, 1200, 'backtest.timeoutSec', 'timerSec')", "cfgNumOf(b.timeoutSec, 1200, 'backtest.timeoutSec', 'posNum')"]], ['unit-backtestCfg']], //timeoutSec 無上限
-    ['BC08', 'src/domain/backtestCfg.mjs', [["cfgNumOf(b.minLadder, 0, 'backtest.minLadder', 'nonNegInt')", "cfgNumOf(b.minLadder, 0, 'backtest.minLadder', 'nonNegNum')"]], ['unit-backtestCfg']], //minLadder 收小數
+    ['BC01', 'src/domain/backtestCfg.mjs', [["cfgKeyOf(b, 'minLadder', 0, 'nonNegInt')", "(Number.isInteger(b.read('minLadder')) ? b.read('minLadder') : 0)"]], ['unit-backtestCfg']], //minLadder 回到原寫法
+    ['BC02', 'src/domain/backtestCfg.mjs', [["cfgKeyOf(b, 'replicas', 3, 'posInt')", "(Number.isInteger(b.read('replicas')) && b.read('replicas') >= 1 ? b.read('replicas') : 3)"]], ['unit-backtestCfg']], //replicas 回到原寫法
+    ['BC03', 'src/domain/backtestCfg.mjs', [["cfgKeyOf(b, 'nullDraws', 64, 'nonNegInt')", "(Number.isInteger(b.read('nullDraws')) ? b.read('nullDraws') : 64)"]], ['unit-backtestCfg']], //nullDraws 回到原寫法
+    ['BC04', 'src/domain/backtestCfg.mjs', [["cfgKeyOf(b, 'timeoutSec', 1200, 'timerSec')", "(b.read('timeoutSec') || 1200)"]], ['unit-backtestCfg']], //timeoutSec 回到原寫法
+    ['BC05', 'src/domain/backtestCfg.mjs', [["cfgKeyOf(b, 'replicas', 3, 'posInt')", "cfgKeyOf(b, 'replicas', 3, 'nonNegInt')"]], ['unit-backtestCfg']], //replicas 收 0
+    ['BC06', 'src/domain/backtestCfg.mjs', [["cfgKeyOf(b, 'nullDraws', 64, 'nonNegInt')", "cfgKeyOf(b, 'nullDraws', 64, 'posInt')"]], ['unit-backtestCfg']], //nullDraws 不收 0
+    ['BC07', 'src/domain/backtestCfg.mjs', [["cfgKeyOf(b, 'timeoutSec', 1200, 'timerSec')", "cfgKeyOf(b, 'timeoutSec', 1200, 'posNum')"]], ['unit-backtestCfg']], //timeoutSec 無上限
+    ['BC08', 'src/domain/backtestCfg.mjs', [["cfgKeyOf(b, 'minLadder', 0, 'nonNegInt')", "cfgKeyOf(b, 'minLadder', 0, 'nonNegNum')"]], ['unit-backtestCfg']], //minLadder 收小數
     ['BC10', 'src/cli/backtest.mjs', [["    console.log(`ERROR ${msg}`)\n    process.exit(2)\n}\nlet fpPick = argOf('pick', '')", "    console.log(`ERROR ${msg}`)\n    process.exit(1)\n}\nlet fpPick = argOf('pick', '')"]], ['unit-backtestCfg']], //設定無效之離開碼
-    ['BC11', 'src/eval/barGrid.mjs', [["|periods\\.|backtest\\.|score[.:]|ARSI_EVAL_FROM|", "|periods\\.|score[.:]|ARSI_EVAL_FROM|"]], ['unit-backtestCfg', 'unit-fillCli']], //configMsgOf 不認 invalid backtest.…
+    ['BC11', 'src/eval/barGrid.mjs', [["|periods[.:]|backtest[.:]|score[.:]|", "|periods[.:]|score[.:]|"]], ['unit-backtestCfg', 'unit-fillCli']], //configMsgOf 不認 invalid backtest.…
     ['BC12', 'src/cli/toolbox.mjs', [["    console.log(`ERROR ${msg}`)\n    process.exit(2)\n}\nlet rules", "    console.log(`ERROR ${msg}`)\n    process.exit(1)\n}\nlet rules"]], ['unit-backtestCfg']], //g_toolbox.mjs 設定無效之離開碼
     //── 相位數之寫法(排程第 547 項②; unit-phaseText、unit-fillCli、unit-pickStore): phaseCountOf / phaseText 之各輸出處 ──
     ['PT01', 'src/domain/domain.mjs', [["let phT = (tail, ns) => phaseText(ns ? nPhOf(ns) : phaseCountOf(st.eval), tail)", "let phT = (tail, ns) => phaseText(7, tail)"]], ['unit-fillCli']], //看板與搜尋地圖寫死七相位
@@ -1212,8 +1212,8 @@ let M = [
     ['BE10', 'src/eval/ledger.mjs', [["        endBar: endV,\n", "        endBar: endV + 1,\n"]], ['unit-backtestEnd']], //endBar 多 1(視窗恰止於終點之決策外之一個決策被計入)
     ['BE11', 'src/eval/evalCore.mjs', [["        for (let b = warm + phase * bpd; b + W <= nEnd; b += cad) {", "        for (let b = warm + phase * bpd; b + W <= nBars; b += cad) {"]], ['unit-backtestEnd']], //決策不以 endBar 為界
     ['BE12', 'src/eval/evalCore.mjs', [["            if (b + W > nEnd) {", "            if (b + W > nBars) {"]], ['unit-backtestEnd']], //新鮮度之視窗不以 endBar 為界
-    ['BE13', 'src/eval/evalCore.mjs', [["L.endBar < nBars ? L.endBar : nBars", "L.endBar < nBars ? L.endBar + 1 : nBars"]], ['unit-backtestEnd']], //nEnd 多 1
-    ['BE14', 'src/eval/evalCore.mjs', [["NumberIsInteger(L.endBar) && L.endBar >= 0 && L.endBar < nBars ?", "NumberIsInteger(L.endBar) && L.endBar < nBars ?"]], ['unit-backtestEnd'], 'equiv'], //endBar 為負數(帳本物件不會帶; 等價)
+    ['BE13', 'src/eval/evalCore.mjs', [["cfgNumOf(L.endBar, nBars, 'L.endBar', 'nonNegInt'), nBars)", "cfgNumOf(L.endBar, nBars, 'L.endBar', 'nonNegInt') + 1, nBars)"]], ['unit-backtestEnd']], //nEnd 多 1
+    ['BE14', 'src/eval/evalCore.mjs', [["cfgNumOf(L.endBar, nBars, 'L.endBar', 'nonNegInt'), nBars)", "cfgNumOf(L.endBar, nBars, 'L.endBar', 'int'), nBars)"]], ['unit-rangeArgs']], //endBar 為負數(帳本物件不會帶; 直接呼叫者給之)
     //── g_rsi.mjs 之 --dream-only 與 --file 之模式相容; 進入檔自己處理之旗標於讀設定之前(unit-cliStrictFlags) ──
     ['FS30', 'src/cfg.mjs', [["        validate: ['force'],", "        validate: ['force', 'dream-only'],"]], ['unit-cliStrictFlags']], //--dream-only 於他模式(validate)不拒(原由進入檔自己判; 排程第 595 項之接續改由模式表一併判定)
     ['FS31', 'src/cli/rsi.mjs', [["(md === 'annotate' || md === 'dirtype' || md === 'add' || (md === 'round' && hasDream))", "(md === 'annotate' || md === 'dirtype' || md === 'add' || md === 'round')"]], ['unit-cliStrictFlags']], //round 不帶 --dream-only 而給 --file 不拒
@@ -1285,10 +1285,10 @@ let M = [
     ['TM28', 'src/tools/archiveDocs.mjs', [["cliGuard('archiveDocs')\n", "void 0\n"]], ['unit-toolFlags']], //文件整理不檢旗標
     ['TM29', 'src/cli/backtest.mjs', [["if (seedArg0 !== null && !(typeof seedArg0 === 'number' && Number.isSafeInteger(seedArg0))) {", "if (false) {"]], ['unit-cliModeFlags']], //--seed 不合不拒
     ['TM30', 'src/cli/backtest.mjs', [["typeof seedArg0 === 'number' && Number.isSafeInteger(seedArg0)", "typeof seedArg0 === 'number' && Number.isInteger(seedArg0)"]], ['unit-cliModeFlags']], //--seed 超出安全整數照收
-    ['TM31', 'src/arsi/rsiNums.mjs', [["return Number.isFinite(x) && k[1](x) ? x : null", "return Number.isFinite(x) ? x : null"]], ['unit-rsiNums']], //數值之值域不檢
-    ['TM32', 'src/arsi/rsiNums.mjs', [["let x = typeof v === 'number' ? v : (typeof v === 'string' && isenum(v) ? Number(v) : NaN)", "let x = typeof v === 'number' ? v : NaN"]], ['unit-rsiNums']], //數字字串不收
-    ['TM33', 'src/arsi/rsiNums.mjs', [["posInt: ['a positive integer', (x) => Number.isSafeInteger(x) && x >= 1],", "posInt: ['a positive integer', (x) => Number.isSafeInteger(x) && x >= 0],"]], ['unit-rsiNums']], //正整數收 0
-    ['TM34', 'src/arsi/rsiNums.mjs', [["(x) => x > 0 && x * 60000 <= 2147483647]", "(x) => x > 0]"]], ['unit-rsiNums']], //逾時分鐘不設上限
+    ['TM31', 'src/arsi/rsiNums.mjs', [["return k[2] ? rd.int('v', null, k[1]) : rd.num('v', null, k[1])", "return k[2] ? rd.int('v', null, {}) : rd.num('v', null, {})"]], ['unit-rsiNums']], //數值之值域不檢
+    ['TM32', 'src/arsi/rsiNums.mjs', [["return k[2] ? rd.int('v', null, k[1]) : rd.num('v', null, k[1])", "return typeof v === 'string' ? null : (k[2] ? rd.int('v', null, k[1]) : rd.num('v', null, k[1]))"]], ['unit-rsiNums']], //數字字串不收
+    ['TM33', 'src/arsi/rsiNums.mjs', [["posInt: ['a positive integer', { min: 1 }, true],", "posInt: ['a positive integer', { min: 0 }, true],"]], ['unit-rsiNums']], //正整數收 0
+    ['TM34', 'src/arsi/rsiNums.mjs', [["{ gt: 0, max: 35791 }", "{ gt: 0 }"]], ['unit-rsiNums']], //逾時分鐘不設上限
     ['TM35', 'src/arsi/rsiNums.mjs', [["let maxArmsOf = (rsiCfg) => orOf(objOf(rsiCfg).maxArmsPerNode, 'posInt', 4)", "let maxArmsOf = (rsiCfg) => orOf(objOf(rsiCfg).maxArmsPerNode, 'posInt', 3)"]], ['unit-rsiNums']], //至多臂數之預設
     ['TM36', 'src/arsi/rsiNums.mjs', [["Math.max(1, Math.min(8, orOf(", "Math.max(1, Math.min(80, orOf("]], ['unit-rsiNums']], //重算併行數之上限
     ['TM37', 'src/arsi/rsiNums.mjs', [["maxBytes: at(d.maxBytes, 'posInt')", "maxBytes: at(d.maxBytes, 'nonNegInt')"]], ['unit-rsiNums']], //maxBytes 收 0
@@ -1303,11 +1303,11 @@ let M = [
     ['TM45', 'src/arsi/dispatchers.mjs', [["let gateMax = numOr(maxPercent, 'num', 95)\n\n    //agentEnv", "let gateMax = Number.isFinite(maxPercent) ? maxPercent : 95\n\n    //agentEnv"]], ['unit-rsiNums']], //派工之 maxPercent 不收字串(錨點隨 errTextOf 之插入〔排程第 622 項〕與移至模組層級〔第 655 項〕而更新)
     ['TM46', 'src/domain/texts.mjs', [["一個節點至多 ${maxArmsOf(st.rsi)} 臂。", "一個節點至多 ${st.rsi.maxArmsPerNode} 臂。"]], ['unit-rsiNums']], //任務書寫原值(與閘門不同值)
     ['TM47', 'src/domain/sideRead.mjs', [["let n = rsiNumOf(x, 'int2')", "let n = Number.isInteger(x) && x >= 2 ? x : null"]], ['unit-rsiNums']], //側別讀數之整數鍵不收字串
-    ['TM48', 'src/domain/backtestCfg.mjs', [["let pAbove = reqNumOf(gr.pAbove, 0.05, 'backtest.grade.pAbove', 'unit')", "let pAbove = gr.pAbove === undefined ? 0.05 : gr.pAbove"]], ['unit-rsiNums']], //pAbove 不檢
-    ['TM49', 'src/domain/backtestCfg.mjs', [["let splits = reqNumOf(gr.splits, 2, 'backtest.grade.splits', 'posInt')", "let splits = reqNumOf(gr.splits, 2, 'backtest.grade.splits', 'num')"]], ['unit-rsiNums']], //splits 收小數
-    ['TM50', 'src/domain/backtestCfg.mjs', [["let meanMin = reqNumOf(rl.meanMin, 0, 'backtest.rule.meanMin', 'num')", "let meanMin = rl.meanMin === undefined ? 0 : rl.meanMin"]], ['unit-rsiNums']], //meanMin 不檢
-    ['TM51', 'src/domain/backtestCfg.mjs', [["rule: { meanMin, worstPhaseMin, ...ruleRest },", "rule: { ...rl, meanMin, worstPhaseMin },"]], ['unit-rsiNums']], //rule 之鍵序隨輸入
-    ['TM52', 'src/domain/backtestCfg.mjs', [["grade: { enabled: gradeEnabled, pAbove, pBelow, pStrong, splits, matchSides, ...gradeRest },", "grade: { enabled: gradeEnabled, pAbove, pBelow, pStrong, splits, matchSides },"]], ['unit-rsiNums']], //grade 丟掉其餘之鍵(未知之鍵)
+    ['TM48', 'src/domain/backtestCfg.mjs', [["let pAbove = cfgKeyOf(gr, 'pAbove', 0.05, 'prob')", "let pAbove = gr.read('pAbove') === undefined ? 0.05 : gr.read('pAbove')"]], ['unit-rsiNums']], //pAbove 不檢
+    ['TM49', 'src/domain/backtestCfg.mjs', [["cfgKeyOf(gr, 'splits', 2, 'posInt')", "cfgKeyOf(gr, 'splits', 2, 'num')"]], ['unit-rsiNums']], //splits 收小數
+    ['TM50', 'src/domain/backtestCfg.mjs', [["let meanMin = cfgKeyOf(rl, 'meanMin', 0, 'num')", "let meanMin = rl.read('meanMin') === undefined ? 0 : rl.read('meanMin')"]], ['unit-rsiNums']], //meanMin 不檢
+    ['TM51', 'src/domain/backtestCfg.mjs', [["rule: { meanMin, worstPhaseMin },", "rule: { ...((st.backtest || {}).rule || {}), meanMin, worstPhaseMin },"]], ['unit-rsiNums']], //rule 之鍵序隨輸入
+    ['TM52', 'src/domain/backtestCfg.mjs', [["subOf(b, 'backtest', 'grade', Object.keys(BACKTEST_KEYS.grade))", "subOf(b, 'backtest', 'grade')"]], ['unit-rsiNums']], //grade 丟掉其餘之鍵(未知之鍵)
     ['TM53', 'src/domain/domain.mjs', [["let maxArms = maxArmsOf(st.rsi)", "let maxArms = st.rsi.maxArmsPerNode || 4"]], ['unit-rsiNums']], //閘門取原值
     //── 節點任務書之大小與整併後必要之規則(BZ 系列; 規則 R-REC-52; 排程第 588 項 ①; 優先測試 unit-briefSize)──
     ['BZ01', 'src/domain/texts.mjs', [["不是挑中了誰。不同持倉上限或選集大小之 S 不能直接比", "不是挑中了誰。輸出另有損益依多空 / tag 之歸因與評估期間三等分(含兩種對照於各段之均)。不同持倉上限或選集大小之 S 不能直接比"], ["以策略庫之一半重跑同一個模組(模組不必改寫),檢驗內容", "以策略庫之一半重跑同一個模組(`0` = 甲半、`1` = 乙半;換鹽 = 換一種切法;模組不必改寫),檢驗內容"], ["一次只執行一個評估指令(不用 shell 迴圈或 `&&` 串接)。要寫進", "一次只執行一個評估指令(不用 shell 迴圈或 `&&` 串接)。(迴圈會檢查每個已完整評估之版本是否仍有檔可重現。)要寫進"]], ['unit-briefSize']], //把整併掉之三句加回 ⇒ 最長之情境逾 15,000
@@ -1399,16 +1399,16 @@ let M = [
     ['TR10', 'src/domain/proc.mjs', [["            if (trace) {\n                trace('timeout', { timeoutMs })\n            }\n", ""]], ['unit-timerTrace']],
     ['TR11', 'src/domain/proc.mjs', [["    if (trace && typeof p.pid === 'number') {", "    if (trace) {"]], ['unit-timerTrace']], //起不來者亦發 spawn
     ['TR12', 'src/domain/proc.mjs', [["            if (trace) {\n                trace('exit', { code })\n            }\n", ""]], ['unit-timerTrace']],
-    ['TR13', 'src/domain/proc.mjs', [["        if (trace) {\n            trace('error', { message: String((err && err.message) || err) })\n        }\n        resolve({ code: null, out, timeout: false, error: String((err && err.message) || err) })\n        return", "        resolve({ code: null, out, timeout: false, error: String((err && err.message) || err) })\n        return"]], ['unit-timerTrace']], //同步拋出之 spawn 失敗不發 error(此路徑於測試以 cwd 不存在觸發之非同步 error 為主; 見報告)
+    ['TR13', 'src/domain/proc.mjs', [["        if (trace) {\n            trace('error', { message: getErrorMessage(err) })\n        }\n        resolve({", "        resolve({"]], ['unit-timerTrace']], //同步拋出之 spawn 失敗不發 error(此路徑於測試以 cwd 不存在觸發之非同步 error 為主; 見報告)
     ['TR14', 'src/arsi/waitEnd.mjs', [["let RECHECK_MS = 1500", "let RECHECK_MS = 1000"]], ['unit-timerTrace']],
     ['TR15', 'src/arsi/waitEnd.mjs', [["                if (trace) {\n                    trace('round-done', {})\n                }\n", ""]], ['unit-timerTrace']],
     ['TR16', 'src/arsi/waitEnd.mjs', [["                trace('recheck', {})\n", ""]], ['unit-timerTrace']],
     ['TR17', 'src/arsi/waitEnd.mjs', [["        if (!lk.running && (sawLock || existsSync(fpLock))) {", "        if (!lk.running) {"]], ['unit-timerTrace']], //未見過鎖亦復查
-    ['TR18', 'src/arsi/waitEnd.mjs', [["Date.parse(e.at) >= since)\n        for", "true)\n        for"]], ['unit-timerTrace']], //since 不濾
+    ['TR18', 'src/arsi/waitEnd.mjs', [[".filter((e) => Date.parse(e.at) >= since)", ".filter(() => true)"]], ['unit-timerTrace']], //since 不濾
     ['TR19', 'src/arsi/waitEnd.mjs', [["if (now() - t0 > timeoutMs) {", "if (now() - t0 >= timeoutMs) {"]], ['unit-timerTrace']], //逾時之邊界
     ['TR20', 'src/arsi/waitEnd.mjs', [["return finish(5, 'vanished',", "return finish(4, 'vanished',"]], ['unit-timerTrace']],
     ['TR21', 'src/arsi/waitEnd.mjs', [["            trace('sleep', { ms: pollMs })\n", ""]], ['unit-timerTrace']],
-    ['TR22', 'src/arsi/waitEnd.mjs', [["            trace('poll', { events: evs.length, running: !!lk.running, sawLock })", "            trace('poll', { events: evs.length, running: !lk.running, sawLock })"]], ['unit-timerTrace']],
+    ['TR22', 'src/arsi/waitEnd.mjs', [["trace('poll', { events: seen, running: !!lk.running, sawLock })", "trace('poll', { events: seen, running: !lk.running, sawLock })"]], ['unit-timerTrace']],
     ['TR23', 'src/tools/waitEvent.mjs', [["process.exit(await waitRunEnd({ fpEvents, fpLock, since, timeoutMs, pollMs }))", "process.exit(await waitRunEnd({ fpEvents, fpLock, since: 0, timeoutMs, pollMs }))"]], ['unit-timerTrace']], //工具接線: since 不傳
     //── 往上找套件根(PK 系列; 排程第 477 項 ②; 優先測試 unit-pkgRoot)──
     ['PK01', 'src/domain/pkgRoot.mjs', [["r.success.name === name", "true"]], ['unit-pkgRoot']], //不核對套件名
@@ -1448,7 +1448,7 @@ let M = [
     //  年月日時分秒之範圍由 wsemi istime 擔任(第 846 項; 原手寫之 calendarOk 及其內部之變異 IN28 ~ IN31 隨之刪除)
     ['IN26', 'src/cfg.mjs', [["$/.test(v) && istime(v.slice(0, 19)))) {", "$/.test(v))) {"]], ['unit-cliValues']], //T2 不核對日曆
     ['IN27', 'src/cfg.mjs', [["$/.test(v) && istime(v.slice(0, 19)))) {", "$/.test(v) && istime(`${v.slice(0, 10)}T00:00:00`))) {"]], ['unit-cliValues']], //只核對日期部分(24 時照收)
-    ['IN32', 'src/cfg.mjs', [["$/.test(v) && istime(v.slice(0, 19)) && Number.isFinite", "$/.test(v) && Number.isFinite"]], ['unit-cliValues']], //無時區之時間不核對日曆
+    ['IN32', 'src/cfg.mjs', [["$/.test(v) && istime(v.slice(0, 19)))) {", "$/.test(v))) {"]], ['unit-cliValues']], //無時區之時間不核對日曆
     //  設定檔之必給節與路徑欄、派工設定、辨識器
     ['IN34', 'src/cfg.mjs', [["if (o === null || typeof o !== 'object' || Array.isArray(o)) {", "if (o === null) {"]], ['unit-inputGates']],
     ['IN35', 'src/cfg.mjs', [["if (typeof v !== 'string' || v === '') {\n            throw new Error(`invalid ${where}: must be a non-empty string`)", "if (typeof v !== 'string') {\n            throw new Error(`invalid ${where}: must be a non-empty string`)"]], ['unit-inputGates']],
@@ -1482,9 +1482,9 @@ let M = [
     ['IN61', 'src/tools/armDecide.mjs', [["selectable: selArg === null ? undefined : selArg.trim() === 'true',", "selectable: selArg === null ? undefined : !(selArg === false || selArg === 'false'),"]], ['unit-cliValues']], //原式
     ['IN62', 'src/tools/exposure.mjs', [["let why = argStrOf('why', null)", "let why = argOf('why', null)"]], ['unit-cliValues']],
     //  保留期之門、日誌名、ARSI_ROOT
-    ['IN63', 'src/cli/build.mjs', [["(ho !== undefined && ho !== null && !isLocalTimeStr(ho) ? 'periods.holdoutFrom' : null)", "(false ? 'periods.holdoutFrom' : null)"]], ['unit-inputGates']],
-    ['IN64', 'src/cli/build.mjs', [["let bad = !isLocalTimeStr(endTime) ?", "let bad = false ?"]], ['unit-inputGates']],
-    ['IN65', 'src/cli/build.mjs', [["ho !== undefined && ho !== null && !isLocalTimeStr(ho)", "ho !== undefined && ho !== null && typeof ho !== 'string'"]], ['unit-inputGates']], //只核對型別
+    ['IN63', 'src/cli/build.mjs', [["(ho !== undefined && ho !== null && !istime(ho) ? 'periods.holdoutFrom' : null)", "(false ? 'periods.holdoutFrom' : null)"]], ['unit-inputGates']],
+    ['IN64', 'src/cli/build.mjs', [["let bad = !istime(endTime) ?", "let bad = false ?"]], ['unit-inputGates']],
+    ['IN65', 'src/cli/build.mjs', [["ho !== undefined && ho !== null && !istime(ho)", "ho !== undefined && ho !== null && typeof ho !== 'string'"]], ['unit-inputGates']], //只核對型別
     ['IN66', 'src/cli/launch.mjs', [["/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name)", "/^[A-Za-z0-9._-]{1,64}$/.test(name)"]], ['unit-inputGates']],
     ['IN67', 'src/cli/launch.mjs', [[" || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name)", ""]], ['unit-inputGates']],
     ['IN68', 'src/cli/launch.mjs', [["if (!(fs.existsSync(FD_ROOT) && fs.statSync(FD_ROOT).isDirectory())) {", "if (false) {"]], ['unit-inputGates']],
@@ -1503,18 +1503,18 @@ let M = [
     ['IN81', 'src/domain/verify.mjs', [["let o = objReq(opt, 'opt')\n    let { workDir, attempt,", "let o = opt || {}\n    let { workDir, attempt,"]], ['unit-inputGates']],
     ['IN82', 'src/domain/domain.mjs', [["if (rankByRaw !== undefined && rankByRaw !== null && rankByRaw !== 'content' && rankByRaw !== 'key') {", "if (false) {"]], ['unit-inputGates']],
     ['IN83', 'src/domain/domain.mjs', [["let msg = configMsgOf(err) || inputMsgOf(err)", "let msg = configMsgOf(err)"]], ['unit-inputGates']],
-    ['IN84', 'src/domain/backtestCfg.mjs', [["let enabled = boolOpt(b.enabled, true, 'backtest.enabled')", "let enabled = b.enabled !== false"]], ['unit-inputGates']],
-    ['IN85', 'src/domain/backtestCfg.mjs', [["let gradeEnabled = boolOpt(gr.enabled, true, 'backtest.grade.enabled')", "let gradeEnabled = !(gr.enabled === false)"]], ['unit-inputGates']],
-    ['IN86', 'src/domain/backtestCfg.mjs', [["let matchSides = boolOpt(gr.matchSides, true, 'backtest.grade.matchSides')", "let matchSides = gr.matchSides === undefined ? true : gr.matchSides"]], ['unit-inputGates']],
-    ['IN87', 'src/domain/backtestCfg.mjs', [["let rl = objSect(b.rule, 'backtest.rule')", "let rl = b.rule || {}"]], ['unit-inputGates']],
-    ['IN88', 'src/domain/backtestCfg.mjs', [["let gr = objSect(b.grade, 'backtest.grade')", "let gr = b.grade || {}"]], ['unit-inputGates']],
-    ['IN89', 'src/domain/backtestCfg.mjs', [["    if (!isPlain(b)) {\n        throw badInput('backtest', 'an object')", "    if (false) {\n        throw badInput('backtest', 'an object')"]], ['unit-inputGates']],
-    ['IN90', 'src/domain/backtestCfg.mjs', [["let privateRootArg = pathOf(b.privateRoot, 'backtest.privateRoot')", "let privateRootArg = b.privateRoot"]], ['unit-inputGates']],
-    ['IN91', 'src/domain/backtestCfg.mjs', [["let ledgerDirArg = pathOf(b.ledgerDir, 'backtest.ledgerDir')", "let ledgerDirArg = b.ledgerDir"]], ['unit-inputGates']],
-    ['IN92', 'src/domain/backtestCfg.mjs', [["let resultDirArg = pathOf(b.resultDir, 'backtest.resultDir')", "let resultDirArg = b.resultDir"]], ['unit-inputGates']],
+    ['IN84', 'src/domain/backtestCfg.mjs', [["let enabled = b.strict('enabled', true, isBool, 'a boolean')", "let enabled = b.read('enabled') !== false"]], ['unit-inputGates']],
+    ['IN85', 'src/domain/backtestCfg.mjs', [["let gradeEnabled = gr.strict('enabled', true, isBool, 'a boolean')", "let gradeEnabled = !(gr.read('enabled') === false)"]], ['unit-inputGates']],
+    ['IN86', 'src/domain/backtestCfg.mjs', [["let matchSides = gr.strict('matchSides', true, isBool, 'a boolean')", "let matchSides = gr.read('matchSides') === undefined ? true : gr.read('matchSides')"]], ['unit-inputGates']],
+    ['IN87', 'src/domain/backtestCfg.mjs', [["let rl = subOf(b, 'backtest', 'rule', ", "let rl = sectOf(String(b.read('rule')) === '[object Object]' ? b.read('rule') : null, 'backtest.rule', "]], ['unit-inputGates']],
+    ['IN88', 'src/domain/backtestCfg.mjs', [["let gr = subOf(b, 'backtest', 'grade', ", "let gr = sectOf(String(b.read('grade')) === '[object Object]' ? b.read('grade') : null, 'backtest.grade', "]], ['unit-inputGates']],
+    ['IN89', 'src/domain/backtestCfg.mjs', [["let b = sectOf(st.backtest, ", "let b = sectOf(String(st.backtest) === '[object Object]' ? st.backtest : null, "]], ['unit-inputGates']],
+    ['IN90', 'src/domain/backtestCfg.mjs', [["let privateRootArg = pathOf('privateRoot')", "let privateRootArg = b.read('privateRoot')"]], ['unit-inputGates']],
+    ['IN91', 'src/domain/backtestCfg.mjs', [["let ledgerDirArg = pathOf('ledgerDir')", "let ledgerDirArg = b.read('ledgerDir')"]], ['unit-inputGates']],
+    ['IN92', 'src/domain/backtestCfg.mjs', [["let resultDirArg = pathOf('resultDir')", "let resultDirArg = b.read('resultDir')"]], ['unit-inputGates']],
     //  共用工具區、初始化、臂目錄
-    ['IN93', 'src/arsi/toolbox.mjs', [["let maxFileBytes = numReq(o.maxFileBytes, 200 * 1024, 'opt.maxFileBytes', 'posInt')", "let maxFileBytes = o.maxFileBytes === undefined || o.maxFileBytes === null ? 200 * 1024 : o.maxFileBytes"]], ['unit-inputGates']],
-    ['IN94', 'src/arsi/toolbox.mjs', [["let maxFiles = numReq(o.maxFiles, 200, 'opt.maxFiles', 'posInt')", "let maxFiles = o.maxFiles === undefined || o.maxFiles === null ? 200 : o.maxFiles"]], ['unit-inputGates']],
+    ['IN93', 'src/arsi/toolbox.mjs', [["let maxFileBytes = numReq(rd, 'maxFileBytes', 200 * 1024, 'posInt')", "let maxFileBytes = o.maxFileBytes === undefined || o.maxFileBytes === null ? 200 * 1024 : o.maxFileBytes"]], ['unit-inputGates']],
+    ['IN94', 'src/arsi/toolbox.mjs', [["let maxFiles = numReq(rd, 'maxFiles', 200, 'posInt')", "let maxFiles = o.maxFiles === undefined || o.maxFiles === null ? 200 : o.maxFiles"]], ['unit-inputGates']],
     ['IN95', 'src/arsi/toolbox.mjs', [["let checkFile = fnOpt(o.checkFile, 'opt.checkFile')", "let checkFile = typeof o.checkFile === 'function' ? o.checkFile : null"]], ['unit-inputGates']],
     ['IN96', 'src/arsi/toolbox.mjs', [["let checkIndex = fnOpt(o.checkIndex, 'opt.checkIndex')", "let checkIndex = typeof o.checkIndex === 'function' ? o.checkIndex : null"]], ['unit-inputGates']],
     ['IN97', 'src/arsi/toolbox.mjs', [["let codeOf = fnOpt(o.codeOf, 'opt.codeOf')", "let codeOf = typeof o.codeOf === 'function' ? o.codeOf : null"]], ['unit-inputGates']],
@@ -1522,20 +1522,20 @@ let M = [
     ['IN99', 'src/arsi/toolbox.mjs', [["if (/[\\\\/]/.test(indexFile) || indexFile === '.' || indexFile === '..') {", "if (false) {"]], ['unit-inputGates']],
     ['IN100', 'src/arsi/toolbox.mjs', [["let dir = strReq(o.dir, 'opt.dir')", "let dir = o.dir"]], ['unit-inputGates']],
     ['IN101', 'src/arsi/toolbox.mjs', [["let o = objReq(opt, 'opt')", "let o = opt || {}"]], ['unit-inputGates']],
-    ['IN102', 'src/arsi/toolbox.mjs', [["let baselineFile = strOpt(o.baselineFile, null, 'opt.baselineFile')", "let baselineFile = o.baselineFile || null"]], ['unit-inputGates']],
-    ['IN103', 'src/tools/initProject.mjs', [["let dry = boolOpt(o.dry, false, 'opt.dry')", "let dry = o.dry === true"]], ['unit-inputGates']],
-    ['IN104', 'src/tools/initProject.mjs', [["let force = boolOpt(o.force, false, 'opt.force')", "let force = o.force === true"]], ['unit-inputGates']],
-    ['IN105', 'src/tools/initProject.mjs', [["let root = strOpt(o.root, null, 'opt.root')", "let root = o.root || null"]], ['unit-inputGates']],
-    ['IN106', 'src/tools/initProject.mjs', [["let o = optOf(opt)\n    let root", "let o = opt || {}\n    let root"]], ['unit-inputGates']],
+    ['IN102', 'src/arsi/toolbox.mjs', [["let baselineFile = strOpt(rd, 'baselineFile', null)", "let baselineFile = o.baselineFile || null"]], ['unit-inputGates']],
+    ['IN103', 'src/tools/initProject.mjs', [["let dry = boolOpt(rd, 'dry', false)", "let dry = o.dry === true"]], ['unit-inputGates']],
+    ['IN104', 'src/tools/initProject.mjs', [["let force = boolOpt(rd, 'force', false)", "let force = o.force === true"]], ['unit-inputGates']],
+    ['IN105', 'src/tools/initProject.mjs', [["let root = strOpt(rd, 'root', null)", "let root = o.root || null"]], ['unit-inputGates']],
+    ['IN106', 'src/tools/initProject.mjs', [["let o = optOf(opt)\n    let rd = rdOf(o)", "let o = opt || {}\n    let rd = rdOf(o)"]], ['unit-inputGates']],
     ['IN107', 'src/domain/armCatalog.mjs', [["if (o[k] !== undefined && o[k] !== null && o[k] !== true && o[k] !== false) {", "if (false) {"]], ['unit-inputGates']],
     ['IN108', 'src/domain/armCatalog.mjs', [["    if (!isPlain(o)) {\n        return { error: 'invalid opt: must be an object' }", "    if (false) {\n        return { error: 'invalid opt: must be an object' }"]], ['unit-inputGates']],
     ['IN109', 'src/domain/armCatalog.mjs', [["if (typeof o.id !== 'string' || !ARM_ID.test(o.id)) {", "if (false) {"]], ['unit-inputGates']],
-    ['IN110', 'src/domain/armCatalog.mjs', [["let selectable = boolOpt(o.selectable, false, 'opt.selectable')", "let selectable = o.selectable"]], ['unit-inputGates']],
+    ['IN110', 'src/domain/armCatalog.mjs', [["let selectable = boolOpt(rdOf(o), 'selectable', false)", "let selectable = o.selectable"]], ['unit-inputGates']],
     ['IN111', 'src/domain/armCatalog.mjs', [["patch.realize = realizeOf(cur.id, o.selectable)", "patch.realize = realizeOf(cur.id, !o.selectable)"]], ['unit-inputGates']],
     ['IN112', 'src/domain/armCatalog.mjs', [["let o = objReq(opt, 'opt')\n    if (typeof o.id", "let o = opt || {}\n    if (typeof o.id"]], ['unit-inputGates']],
     //  聚合入口之 opt 與必給件(runner、proc、archiveDocs、dispatchers、resources、records、arsi)
-    ['IN113', 'src/arsi/runner.mjs', [["let rounds = numReq(o.rounds, 1, 'opt.rounds', 'nonNegInt')", "let rounds = numReq(o.rounds, 1, 'opt.rounds', 'posInt')"]], ['unit-inputOpt']],
-    ['IN114', 'src/arsi/runner.mjs', [["let rounds = numReq(o.rounds, 1, 'opt.rounds', 'nonNegInt')", "let rounds = numReq(o.rounds, 0, 'opt.rounds', 'nonNegInt')"]], ['unit-inputOpt']],
+    ['IN113', 'src/arsi/runner.mjs', [["let rounds = numReq(rdOf(o), 'rounds', 1, 'nonNegInt')", "let rounds = numReq(rdOf(o), 'rounds', 1, 'posInt')"]], ['unit-inputOpt']],
+    ['IN114', 'src/arsi/runner.mjs', [["let rounds = numReq(rdOf(o), 'rounds', 1, 'nonNegInt')", "let rounds = numReq(rdOf(o), 'rounds', 0, 'nonNegInt')"]], ['unit-inputOpt']],
     ['IN115', 'src/arsi/runner.mjs', [["let shouldStop = fnOpt(o.shouldStop, 'opt.shouldStop') || (() => null)", "let shouldStop = typeof o.shouldStop === 'function' ? o.shouldStop : () => null"]], ['unit-inputOpt']],
     ['IN116', 'src/arsi/runner.mjs', [["let runRound = fnReq(o.runRound, 'opt.runRound')", "let runRound = o.runRound"]], ['unit-inputOpt']],
     ['IN117', 'src/arsi/runner.mjs', [["    let o = optOf(opt)\n    let runRound", "    let o = opt || {}\n    let runRound"]], ['unit-inputOpt']],
@@ -1548,7 +1548,7 @@ let M = [
     //IN124 為等價變異: 無效之 fpEvents(非字串、空字串)於其後 try 內之 `path.dirname` / `fs.appendFileSync` 即拋而被 catch 吞掉 ⇒ 同回 false、同不寫檔; 前置之檢查只是把「不嘗試」寫明(測試之斷言不分辨)
     ['IN124', 'src/events.mjs', [["if (typeof fpEvents !== 'string' || fpEvents === '' || !isPlain(obj)) {", "if (!isPlain(obj)) {"]], ['unit-inputOpt'], 'equiv'],
     ['IN125', 'src/arsi/runner.mjs', [["    strReq(fpEvents, 'fpEvents')\n", ""]], ['unit-inputOpt']],
-    ['IN126', 'src/arsi/runner.mjs', [["                if (isPlain(e)) {\n                    out.push(e)\n                }", "                out.push(e)"]], ['unit-inputOpt']],
+    ['IN126', 'src/arsi/runner.mjs', [["            if (isPlain(e)) {\n                out.push(e)\n            }", "            out.push(e)"]], ['unit-inputOpt']],
     ['IN127', 'src/arsi/runner.mjs', [["    if (!Array.isArray(events)) {\n        throw new Error('invalid events", "    if (false) {\n        throw new Error('invalid events"]], ['unit-inputOpt']],
     ['IN128', 'src/arsi/runner.mjs', [["        if (!isPlain(e)) {\n            continue\n        }\n", ""]], ['unit-inputOpt']],
     ['IN129', 'src/domain/proc.mjs', [["Array.isArray(args) && args.length > 0 && args.every((a) => typeof a === 'string')", "Array.isArray(args) && args.length > 0"]], ['unit-inputOpt']],
@@ -1569,10 +1569,10 @@ let M = [
     ['IN144', 'src/arsi/inputs.mjs', [["if (!Array.isArray(cfg.fallback) || !cfg.fallback.every((x) => isPlain(x))) {", "if (false) {"]], ['unit-inputOpt']],
     ['IN145', 'src/arsi/inputs.mjs', [[" && cfg.fallback !== null && cfg.fallback !== false) {", " && cfg.fallback !== null) {"]], ['unit-inputOpt']], //fallback: false 亦檢
     ['IN146', 'src/arsi/inputs.mjs', [["        if (!cfg) {\n            continue\n        }", "        if (cfg === undefined) {\n            continue\n        }"]], ['unit-inputOpt']], //假值之角色亦檢
-    ['IN147', 'src/arsi/dispatchers.mjs', [["let probe = boolOpt(o.probe, false, 'opt.probe')", "let probe = o.probe"]], ['unit-inputOpt']],
+    ['IN147', 'src/arsi/dispatchers.mjs', [["let probe = boolOpt(rdOf(o), 'probe', false)", "let probe = o.probe"]], ['unit-inputOpt']],
     ['IN148', 'src/arsi/dispatchers.mjs', [["numOr(o.probeTimeoutMs, 'timerMs', 60000)", "numOr(o.probeTimeoutMs, 'timerMs', 60001)"]], ['unit-inputOpt']],
     ['IN149', 'src/arsi/dispatchers.mjs', [["if (!isPlain(o) || typeof o.prompt !== 'string' || typeof o.logFile !== 'string' || o.logFile === '') {", "if (false) {"]], ['unit-inputOpt']],
-    ['IN150', 'src/arsi/dispatchers.mjs', [["let cwd = strOpt(ov.cwd, undefined, 'opt.cwd')", "let cwd = ov.cwd"]], ['unit-inputOpt']],
+    ['IN150', 'src/arsi/dispatchers.mjs', [["let cwd = strOpt(rdOf(ov), 'cwd', undefined)", "let cwd = ov.cwd"]], ['unit-inputOpt']],
     ['IN151', 'src/arsi/dispatchers.mjs', [["let skillsRoot = inject.wda ? ov.skillsRoot : strReq(ov.skillsRoot, 'opt.skillsRoot')", "let skillsRoot = ov.skillsRoot"]], ['unit-inputOpt']],
     //IN152 為等價變異: 其後之 `agentsCheck(agents)` 之首行即 `objReq(agents, 'opt.agents')`(同一訊息); 兩處重複之核對 —— makeDispatch 之 opt.agents 之訊息由 agentsCheck 產生(checkQuota 亦同)
     ['IN152', 'src/arsi/dispatchers.mjs', [["let agents = objReq(ov.agents, 'opt.agents')", "let agents = ov.agents"]], ['unit-inputOpt'], 'equiv'],
@@ -1580,7 +1580,7 @@ let M = [
     ['IN154', 'src/arsi/resources.mjs', [["let opt = optOf(opt0)", "let opt = opt0 || {}"]], ['unit-inputOpt']],
     ['IN155', 'src/arsi/records.mjs', [["let nodeDir = strReq(o.nodeDir, 'opt.nodeDir')", "let nodeDir = o.nodeDir"]], ['unit-inputOpt']],
     ['IN156', 'src/arsi/records.mjs', [["let dreamDir = strReq(o.dreamDir, 'opt.dreamDir')", "let dreamDir = o.dreamDir"]], ['unit-inputOpt']],
-    ['IN157', 'src/arsi/records.mjs', [["let trashDir = strOpt(o.trashDir, undefined, 'opt.trashDir')", "let trashDir = o.trashDir"]], ['unit-inputOpt']],
+    ['IN157', 'src/arsi/records.mjs', [["let trashDir = strOpt(rdOf(o), 'trashDir', undefined)", "let trashDir = o.trashDir"]], ['unit-inputOpt']],
     ['IN158', 'src/arsi/records.mjs', [["let o = objReq(opt, 'opt')\n    let nodeDir", "let o = opt || {}\n    let nodeDir"]], ['unit-inputOpt']],
     ['IN159', 'src/arsi/arsi.mjs', [["let gate = fnOpt(o.gate, 'opt.gate')", "let gate = typeof o.gate === 'function' ? o.gate : null"]], ['unit-inputOpt']],
     ['IN160', 'src/arsi/arsi.mjs', [["        fnReq(texts[k], `opt.texts.${k}`)\n", ""]], ['unit-inputOpt']],
@@ -1606,9 +1606,9 @@ let M = [
     ['EC05', 'src/tools/replayCheck.mjs', [['console.log(`第 ${ip + 1} 個前綴:', 'console.log(`第 ${ip} 個前綴:']], ['unit-inputEcho']], //序號自 0 起
     ['EC06', 'src/cli/build.mjs', [["console.log('ERROR 帳本終點已進入保留期;不建')", 'console.log(`ERROR 帳本終點 ${endTime} 已進入保留期;不建`)']], ['unit-inputGates']], //g_build 之訊息帶時間
     ['EC07', 'src/cli/rsi.mjs', [["console.log('--only 未命中任何已執行之節點;未執行')", "console.log(`--only 未命中任何已執行之節點(${list.join(', ')});未執行`)"]], ['unit-fillCli']], //--only 之訊息帶輸入之前綴
-    ['RC01', 'src/arsi/rsiNums.mjs', [['waitSec: [\'a non-negative number of seconds that is at most 2147483\', (x) => x >= 0 &&', 'waitSec: [\'a non-negative number of seconds that is at most 2147483\', (x) => x > 0 &&']], ['unit-resourceCfg']], //evalMaxWaitSec 之 0 無效
-    ['RC02', 'src/arsi/rsiNums.mjs', [['(x) => x >= 0 && x * 60000 <= 2147483647]', '(x) => x > 0 && x * 60000 <= 2147483647]']], ['unit-resourceCfg']], //maxWaitMin 之 0 無效
-    ['RC03', 'src/arsi/rsiNums.mjs', [['waitSec: [\'a non-negative number of seconds that is at most 2147483\', (x) => x >= 0 && x * 1000 <= 2147483647]', 'waitSec: [\'a non-negative number of seconds that is at most 2147483\', (x) => x >= 0 && x * 1000 < 2147483647]']], ['unit-resourceCfg']], //秒之上限 < 取代 ≤(2147483.647 無效)
+    ['RC01', 'src/arsi/rsiNums.mjs', [["waitSec: ['a non-negative number of seconds that is at most 2147483', { min: 0,", "waitSec: ['a non-negative number of seconds that is at most 2147483', { gt: 0,"]], ['unit-resourceCfg']], //evalMaxWaitSec 之 0 無效
+    ['RC02', 'src/arsi/rsiNums.mjs', [["{ min: 0, max: 35791 }", "{ gt: 0, max: 35791 }"]], ['unit-resourceCfg']], //maxWaitMin 之 0 無效
+    ['RC03', 'src/arsi/rsiNums.mjs', [["{ min: 0, max: 2147483 }", "{ min: 0, max: 2147482 }"]], ['unit-resourceCfg']], //秒之上限 < 取代 ≤(2147483 無效)
     ['RC04', 'src/arsi/rsiNums.mjs', [['let EVAL_GATE_CPU_MARGIN = 5', 'let EVAL_GATE_CPU_MARGIN = 15']], ['unit-resourceCfg']], //評估層之 cpuStart 預設 = cpuMax − 15
     ['RC05', 'src/arsi/rsiNums.mjs', [['let EVAL_GATE_WAIT_SEC = 90', 'let EVAL_GATE_WAIT_SEC = 60']], ['unit-resourceCfg']], //評估層之最長等待預設 60
     ['RC06', 'src/arsi/rsiNums.mjs', [['out.maxWaitMin === null ? null : out.maxWaitMin * 60', 'out.maxWaitMin === null ? null : out.maxWaitMin * 6']], ['unit-resourceCfg']], //maxWaitMin 換成秒之因子
@@ -1623,7 +1623,7 @@ let M = [
     ['SG01', 'src/eval/cfgNum.mjs', [["ladder1: { S: [15, 'num'], nullP: [0.05, 'prob'], timeP: [null, 'prob'] }", "ladder1: { S: [12, 'num'], nullP: [0.05, 'prob'], timeP: [null, 'prob'] }"]], ['unit-scoreCfg']], //S 之預設
     ['SG02', 'src/eval/cfgNum.mjs', [["nullP: [0.05, 'prob']", "nullP: [0.05, 'num']"]], ['unit-scoreCfg']], //nullP 不限 0 ~ 1
     ['SG03', 'src/eval/cfgNum.mjs', [["monthlyOrders: [300, 'nonNegNum']", "monthlyOrders: [300, 'num']"]], ['unit-scoreCfg']], //monthlyOrders 收負數
-    ['SG04', 'src/eval/cfgNum.mjs', [['!Array.isArray(fb) || fb.length !== 2', '!Array.isArray(fb) || fb.length < 2']], ['unit-scoreCfg']], //freqBands 收超過兩個
+    ['SG04', 'src/eval/cfgNum.mjs', [["Array.isArray(v) && v.length === 2", "Array.isArray(v) && v.length >= 2"]], ['unit-scoreCfg']], //freqBands 收超過兩個
     ['SG05', 'src/eval/cfgNum.mjs', [["            if (x === undefined || x === null) {\n                throw new Error(`invalid ${who}.freqBands[${i}]", "            if (false) {\n                throw new Error(`invalid ${who}.freqBands[${i}]"]], ['unit-scoreCfg']], //freqBands 之 null 元素當 0
     ['SG06', 'src/eval/score.mjs', [['let l1 = S >= sc.ladder1.S &&', 'let l1 = S > sc.ladder1.S &&']], ['unit-scoreCfg']], //S = 門檻不過
     ['SG07', 'src/eval/score.mjs', [['m.null && m.null.p <= sc.ladder1.nullP', 'm.null && m.null.p < sc.ladder1.nullP']], ['unit-scoreCfg']], //p = 門檻不過
@@ -1672,8 +1672,8 @@ let M = [
     ['SF06', 'src/domain/verify.mjs', [["let SIDE_FLOW_OK = { hi: (x) => x > 0, lo: (x) => x >= 0, share: (x) => x > 0 && x <= 1 }", "let SIDE_FLOW_OK = { hi: (x) => x > 0, lo: (x) => x > 0, share: (x) => x > 0 && x <= 1 }"]], ['unit-sideFlowCfg']], //lo 為 0 視為無效
     ['SF07', 'src/domain/verify.mjs', [["        lo: sideNumOf(c.lo, SIDE_FLOW.lo, SIDE_FLOW_OK.lo),\n", "        lo: sideNumOf(c.hi, SIDE_FLOW.lo, SIDE_FLOW_OK.lo),\n"]], ['unit-sideFlowCfg']], //lo 取成 hi 之值
     ['SF08', 'src/domain/verify.mjs', [["baseShort: { backtest: sideNumOf(b.backtest, SIDE_FLOW.baseShort.backtest, SIDE_FLOW_OK.share), train: sideNumOf(b.train, SIDE_FLOW.baseShort.train, SIDE_FLOW_OK.share) },", "baseShort: { backtest: sideNumOf(b.train, SIDE_FLOW.baseShort.backtest, SIDE_FLOW_OK.share), train: sideNumOf(b.backtest, SIDE_FLOW.baseShort.train, SIDE_FLOW_OK.share) },"]], ['unit-sideFlowCfg']], //基準之回測期與訓練期對調
-    ['SF10', 'src/domain/verify.mjs', [["        let x = cfgNumOf(v, def, 'sideFlow', 'num')\n", "        let x = typeof v === 'number' ? v : (v === undefined || v === null ? def : Number(v))\n"]], ['unit-sideFlowCfg']], //不經 cfgNumOf(布林、空字串、陣列被轉為數值)
-    ['SF11', 'src/domain/verify.mjs', [["        let x = cfgNumOf(v, def, 'sideFlow', 'num')\n", "        let x = typeof v === 'number' ? v : def\n"]], ['unit-sideFlowCfg']], //數字字串不轉為數值(當未給)
+    ['SF10', 'src/domain/verify.mjs', [["        let x = cfgNumOf(v, def, 'score.sideFlow', 'num')\n", "        let x = typeof v === 'number' ? v : (v === undefined || v === null ? def : Number(v))\n"]], ['unit-sideFlowCfg']], //不經 cfgNumOf(布林、空字串、陣列被轉為數值)
+    ['SF11', 'src/domain/verify.mjs', [["        let x = cfgNumOf(v, def, 'score.sideFlow', 'num')\n", "        let x = typeof v === 'number' ? v : def\n"]], ['unit-sideFlowCfg']], //數字字串不轉為數值(當未給)
     //  FB01 ~ FB05 之錨點隨 freqBands 順序檢查移入 evalScoreOf(單一來源; tadm9)而改(變異之內容不變); FB07 ~ FB10 為移入後新增
     ['FB01', 'src/eval/cfgNum.mjs', [["        if (out.freqBands[0] > out.freqBands[1]) {\n", "        if (out.freqBands[0] >= out.freqBands[1]) {\n"]], ['unit-sideFlowCfg', 'unit-freqBandsOrder']], //b1 = b2 亦拒
     ['FB02', 'src/eval/cfgNum.mjs', [["        if (out.freqBands[0] > out.freqBands[1]) {\n", "        if (out.freqBands[0] < out.freqBands[1]) {\n"]], ['unit-sideFlowCfg', 'unit-freqBandsOrder']], //順序判反
@@ -1772,7 +1772,7 @@ let M = [
     ['NE20', 'src/domain/texts.mjs', [["不以績效或活躍度當入選條件;入選之中性預設 =「全體」", "不以績效或活躍度當入選條件;無條件之側 =「全體」"]], ['unit-briefDefaults', 'unit-texts']], //節點任務書第 3 點之用詞回到「無條件之側」(與第 2 點之「該側尚無條件」相撞)
     //  NE21 ~ NE22: 兩批(R-EV-57 之 K3 取值 × R-REC-55 ③ 之 sideFlowIssueOfSt)交會處之接線: 同 SF01、SF11 之變異, 由 unit-briefDefaults 之取值案(經 sideFlowIssueOfSt)抓出
     ['NE21', 'src/domain/verify.mjs', [["        return ok(x) ? x : def\n", "        return x\n"]], ['unit-briefDefaults']], //門檻值域不檢(經 sideFlowIssueOfSt 仍受檢測)
-    ['NE22', 'src/domain/verify.mjs', [["        let x = cfgNumOf(v, def, 'sideFlow', 'num')\n", "        let x = typeof v === 'number' ? v : def\n"]], ['unit-briefDefaults']], //數字字串不轉為數值(經 sideFlowIssueOfSt)
+    ['NE22', 'src/domain/verify.mjs', [["        let x = cfgNumOf(v, def, 'score.sideFlow', 'num')\n", "        let x = typeof v === 'number' ? v : def\n"]], ['unit-briefDefaults']], //數字字串不轉為數值(經 sideFlowIssueOfSt)
     //  QD、BP、CL、AK 系列(排程第 614 項; tadm8; 與 CB / DA 同族): 連跑因額度停止之 run-done(reason / retryAt)、--base 唯一前綴、--close 取輪次鎖與必給 --why、臂之鍵單一實作
     //    DA01、DA02 之錨點改至 records.mjs 之 armKeyOf(單一實作); CB04、IN47 之錨點隨 --close / --rearm 之區塊重排而更新(變異之內容不變)
     ['QD01', 'src/cli/rsi.mjs', [["                        stopReason = 'quota'\n", ""]], ['unit-quotaCli']], //額度停止之 run-done 不帶 reason
@@ -1929,15 +1929,15 @@ let M = [
     ['RL18', 'src/tools/pickStore.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)\n})\n", ""], ["console.log(`共同儲存區: ", "takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)\n})\nconsole.log(`共同儲存區: "]], ['unit-roundLock']], //pickStore 於寫入之後才取鎖(首次寫入時鎖尚未取得)
     ['RL19', 'src/tools/searchMap.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)\n})\nP.rsi.init()\n", "P.rsi.init()\ntakeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)\n})\n"]], ['unit-roundLock']], //searchMap 於 rsi.init()(全新狀態根之策略檔先於鎖寫入)之後才取鎖
     //── 排程第 655 項 ②: 與 error 欄同源之輸出經 errTextOf(R-RUN-8 ⑨; unit-errMaskSites): EK01 ~ EK12 ──
-    ['EK01', 'src/arsi/dispatchers.mjs', [["errTextOf(String((err && err.message) || err), secrets, { max: 120 })", "String((err && err.message) || err).slice(0, 120)"]], ['unit-errMaskSites']], //row.note 不遮
-    ['EK02', 'src/arsi/dispatchers.mjs', [["errTextOf(String((err && err.message) || err), secrets, { max: 120 })", "errTextOf(String((err && err.message) || err).slice(0, 120), secrets, { max: 120 })"]], ['unit-errMaskSites']], //row.note 先截後遮(跨 120 字元之金鑰被切開)
-    ['EK03', 'src/cli/rsi.mjs', [["error: errText(String((err && err.message) || err), { max: 300, firstLine: true }) })", "error: String((err && err.message) || err).split('\\n')[0].slice(0, 300) })"]], ['unit-errMaskSites']], //輪次失敗之事件之 error 不遮
-    ['EK04', 'src/cli/rsi.mjs', [["ev({ event: 'run-failed', ...(round ? { round } : {}), error: errText(String((err && err.message) || err), { max: 300, firstLine: true })", "ev({ event: 'run-failed', ...(round ? { round } : {}), error: errText(String((err && err.message) || err), { max: 300 })"]], ['unit-errMaskSites']], //輪次失敗之事件之 error 不只取第一列(多列訊息之第二列入事件)
+    ['EK01', 'src/arsi/dispatchers.mjs', [["errTextOf(getErrorMessage(err), secrets, { max: 120 })", "String((err && err.message) || err).slice(0, 120)"]], ['unit-errMaskSites']], //row.note 不遮
+    ['EK02', 'src/arsi/dispatchers.mjs', [["errTextOf(getErrorMessage(err), secrets, { max: 120 })", "errTextOf(getErrorMessage(err).slice(0, 120), secrets, { max: 120 })"]], ['unit-errMaskSites']], //row.note 先截後遮(跨 120 字元之金鑰被切開)
+    ['EK03', 'src/cli/rsi.mjs', [["error: errText(getErrorMessage(err), { max: 300, firstLine: true }) })", "error: getErrorMessage(err).split('\\n')[0].slice(0, 300) })"]], ['unit-errMaskSites']], //輪次失敗之事件之 error 不遮
+    ['EK04', 'src/cli/rsi.mjs', [["error: errText(getErrorMessage(err), { max: 300, firstLine: true }) })", "error: errText(getErrorMessage(err), { max: 300 }) })"]], ['unit-errMaskSites']], //輪次失敗之事件之 error 不只取第一列(多列訊息之第二列入事件)
     ['EK05', 'src/cli/rsi.mjs', [["error: errText(String((err && err.stack) || err), { max: 2000 }) })", "error: String((err && err.stack) || err).slice(0, 2000) })"]], ['unit-errMaskSites']], //輪次失敗之狀態檔不遮
     ['EK06', 'src/cli/rsi.mjs', [["輪次失敗: ${errText(String((err && err.stack) || err), { max: Infinity })}", "輪次失敗: ${String((err && err.stack) || err)}"]], ['unit-errMaskSites']], //輪次失敗之日誌不遮
-    ['EK07', 'src/cli/rsi.mjs', [["${errText(String((err && err.message) || err), { max: 160 })}", "${String((err && err.message) || err).slice(0, 160)}"]], ['unit-errMaskSites']], //額度查詢失敗之印出不遮
+    ['EK07', 'src/cli/rsi.mjs', [["${errText(getErrorMessage(err), { max: 160 })}", "${getErrorMessage(err).slice(0, 160)}"]], ['unit-errMaskSites']], //額度查詢失敗之印出不遮
     ['EK08', 'src/cli/rsi.mjs', [["error: errText(((hk && hk.errors) || []).join(';'), { max: 300 }) })", "error: ((hk && hk.errors) || []).join(';').slice(0, 300) })"]], ['unit-errMaskSites']], //補做夢失敗之事件之 error 不遮
-    ['EK09', 'src/tools/quota.mjs', [["查詢失敗(${errText(String((err && err.message) || err), { max: 120 })})", "查詢失敗(${String((err && err.message) || err).slice(0, 120)})"]], ['unit-errMaskSites']], //tools/quota.mjs --all 之查詢失敗不遮
+    ['EK09', 'src/tools/quota.mjs', [["查詢失敗(${errText(getErrorMessage(err), { max: 120 })})", "查詢失敗(${getErrorMessage(err).slice(0, 120)})"]], ['unit-errMaskSites']], //tools/quota.mjs --all 之查詢失敗不遮
     ['EK10', 'src/arsi/dispatchers.mjs', [["                secrets = secretsOfWda(wda, env)\n", "                secrets = []\n"]], ['unit-errMaskSites']], //makeErrText 不取金鑰檔所列之金鑰(只用內建之樣式)
     ['EK11', 'src/arsi/dispatchers.mjs', [["let secrets = secretsOfWda(wda, env)\n    let norm", "let secrets = []\n    let norm"]], ['unit-errMaskSites']], //checkQuota 之秘密清單為空
     ['EK12', 'src/cli/rsi.mjs', [["errors: [errText(String((err && err.stack) || err), { max: 500 })] }", "errors: [String((err && err.stack) || err).slice(0, 500)] }"]], ['unit-errMaskSites']], //補做夢拋錯之堆疊(併入 hook.errors)不遮
@@ -2117,7 +2117,7 @@ let M = [
     ['DF05', 'src/arsi/records.mjs', [["writeTextReq(paths.nodeJson(d.nodeId), JSON.stringify(d, null, 1), 'can not write node document')\n        putMd(paths.nodeMd(d.nodeId), renderNodeMd(d))", "putMd(paths.nodeMd(d.nodeId), renderNodeMd(d))\n        writeTextReq(paths.nodeJson(d.nodeId), JSON.stringify(d, null, 1), 'can not write node document')"]], ['unit-fileIO']], //先寫 Markdown 再寫正本
     ['DF06', 'src/tools/nodeAudit.mjs', [["nBadRows += ev.nBad", "nBadRows = ev.nBad"]], ['unit-fileIO']], //略過之列數只取最後一個節點
     ['DF07', 'src/arsi/files.mjs', [["    if (r.state !== 'missing') {\n        onBroken(path.basename(fp))\n    }\n", ""]], ['unit-fileIO']], //讀不成之文件靜默少列
-    ['DF08', 'src/cli/rsi.mjs', [["重產')\n        process.exitCode = 1\n", "重產')\n"]], ['unit-fillCli']], //validate / reverify 之看板寫不成仍離開碼 0
+    ['DF08', 'src/cli/rsi.mjs', [["console.log('ERROR 臂看板寫入失敗(原因見上);以上之結果已寫入,排除後執行 node g_rsi.mjs --mode board 重產')\n        process.exitCode = 1\n", "console.log('ERROR 臂看板寫入失敗(原因見上);以上之結果已寫入,排除後執行 node g_rsi.mjs --mode board 重產')\n"]], ['unit-fillCli']], //validate / reverify 之看板寫不成仍離開碼 0
     ['DF24', 'src/cli/eval.mjs', [["        br = s === '' || s[s.length - 1] === '\\n' ? '' : '\\n'\n", "        br = ''\n"]], ['unit-fileIO']], //檔尾缺換行者不先補換行
     ['DF25', 'src/cli/eval.mjs', [["    let br = '\\n'\n    try {\n        let s = readFileSync(", "    try {\n        fs.appendFileSync(fp, `${row}\\n`)\n        return\n    }\n    catch (err) {}\n    let br = '\\n'\n    try {\n        let s = readFileSync("]], ['unit-fileIO']], //用挑選模組可改寫之 fs 之函數
     ['DF26', 'src/cli/eval.mjs', [["import { resourceCfgOf } from '../arsi/rsiNums.mjs'", "import { appendLine } from '../engineProtocol.mjs'\nimport { resourceCfgOf } from '../arsi/rsiNums.mjs'"], ["    let br = '\\n'\n    try {\n        let s = readFileSync(", "    try {\n        appendLine(Buffer.from(fp).toString('utf8'), row)\n        return\n    }\n    catch (err) {}\n    let br = '\\n'\n    try {\n        let s = readFileSync("]], ['unit-fileIO']], //以引擎之 appendLine 是否拋錯判斷寫對與否
@@ -2152,19 +2152,19 @@ let M = [
     ['ME18', 'src/eval/ledgerBuild.mjs', [["    let vs = uN.filter((v) => !Number.isNaN(v))\n", "    let vs = uN\n"]], ['unit-ledgerMissing']], //名義之最小與最大不略過 NaN
     ['ME19', 'src/eval/unit.mjs', [["(v > 0 && v < Infinity) || (Number.isNaN(v) && Boolean(px) && Number.isNaN(px[i * 5 + 3]))", "v > 0 && v < Infinity"]], ['unit-ledgerMissing']], //讀取端不收收盤缺值之棒之 NaN
     ['ME20', 'src/eval/unit.mjs', [["(Number.isNaN(v) && Boolean(px) && Number.isNaN(px[i * 5 + 3]))", "Number.isNaN(v)"]], ['unit-ledgerMissing']], //收盤有值之棒之 NaN 亦收
-    ['ME21', 'src/eval/ledgerBuild.mjs', [["th: setNumOf(c.th, 0, `conds[${i}].th of strategy ${files[si]}`, 'a finite number')", "th: typeof c.th === 'number' ? c.th : 0"]], ['unit-ledgerMissing']], //門檻之數字字串與無效者皆當成 0
-    ['ME22', 'src/eval/ledgerBuild.mjs', [["    if (v === undefined || v === null) {\n        return def\n    }\n    if (!isenum(v, opt))", "    if (v === undefined) {\n        return def\n    }\n    if (!isenum(v, opt))"]], ['unit-ledgerMissing']], //門檻或費率為 null 者拋錯
-    ['ME23', 'src/eval/ledgerBuild.mjs', [["let fee = setNumOf(st.rFee, FEE_DEF, `settings.rFee of strategy ${files[si]}`, 'a non-negative number', { min: 0 })", "let fee = typeof st.rFee === 'number' ? st.rFee : 0.0005"]], ['unit-ledgerMissing']], //費率給了數字字串或無效者皆取預設
+    ['ME21', 'src/eval/ledgerBuild.mjs', [["th: setNumOf(rc, 'th', 0, 'a finite number')", "th: typeof rc.read('th') === 'number' ? rc.read('th') : 0"]], ['unit-ledgerMissing']], //門檻之數字字串與無效者皆當成 0
+    ['ME22', 'src/eval/ledgerBuild.mjs', [["let setNumOf = (rd, key, def, desc, opt) => Number(", "let setNumOf = (rd, key, def, desc, opt) => Number(rd.read(key) === null ? NaN : "]], ['unit-ledgerMissing']], //門檻或費率為 null 者拋錯
+    ['ME23', 'src/eval/ledgerBuild.mjs', [["let fee = setNumOf(st, 'rFee', FEE_DEF, 'a non-negative number', { min: 0 })", "let fee = typeof st.read('rFee') === 'number' ? st.read('rFee') : 0.0005"]], ['unit-ledgerMissing']], //費率給了數字字串或無效者皆取預設
     ['ME24', 'src/eval/ledgerBuild.mjs', [["'a non-negative number', { min: 0 })", "'a non-negative number')"]], ['unit-ledgerMissing']], //費率收負數
     ['ME25', 'src/eval/ledgerBuild.mjs', [["if (fee !== FEE_DEF) {", "if (false) {"]], ['unit-ledgerMissing']], //不是預設之費率不入帳本鍵
     ['ME26', 'src/eval/ledgerBuild.mjs', [["if (fee !== FEE_DEF) {", "if (typeof st.rFee === 'string' && fee !== FEE_DEF) {"]], ['unit-ledgerMissing']], //以數值給之非預設費率不入帳本鍵
-    ['ME27', 'src/eval/ledgerBuild.mjs', [["let rtp = setNumOf(st.rTakeProfit, LINE_NONE, `settings.rTakeProfit of strategy ${files[si]}`, 'a positive number', { gt: 0 })", "let rtp = st.rTakeProfit"]], ['unit-ledgerMissing']], //止盈不轉為數值(字串相加)
-    ['ME28', 'src/eval/ledgerBuild.mjs', [["let rsl = setNumOf(st.rStopLoss, LINE_NONE, `settings.rStopLoss of strategy ${files[si]}`, 'a positive number', { gt: 0 })", "let rsl = st.rStopLoss"]], ['unit-ledgerMissing']], //止損不轉為數值(字串相加)
-    ['ME29', 'src/eval/ledgerBuild.mjs', [["setNumOf(st.rTakeProfit, LINE_NONE,", "setNumOf(st.rTakeProfit, 0,"]], ['unit-ledgerMissing']], //未給止盈者當成 0(一進場即觸及)
-    ['ME30', 'src/eval/ledgerBuild.mjs', [["setNumOf(st.rStopLoss, LINE_NONE,", "setNumOf(st.rStopLoss, 0,"]], ['unit-ledgerMissing']], //未給止損者當成 0
+    ['ME27', 'src/eval/ledgerBuild.mjs', [["let rtp = setNumOf(st, 'rTakeProfit', LINE_NONE, 'a positive number', { gt: 0 })", "let rtp = st.read('rTakeProfit')"]], ['unit-ledgerMissing']], //止盈不轉為數值(字串相加)
+    ['ME28', 'src/eval/ledgerBuild.mjs', [["let rsl = setNumOf(st, 'rStopLoss', LINE_NONE, 'a positive number', { gt: 0 })", "let rsl = st.read('rStopLoss')"]], ['unit-ledgerMissing']], //止損不轉為數值(字串相加)
+    ['ME29', 'src/eval/ledgerBuild.mjs', [["setNumOf(st, 'rTakeProfit', LINE_NONE,", "setNumOf(st, 'rTakeProfit', 0,"]], ['unit-ledgerMissing']], //未給止盈者當成 0(一進場即觸及)
+    ['ME30', 'src/eval/ledgerBuild.mjs', [["setNumOf(st, 'rStopLoss', LINE_NONE,", "setNumOf(st, 'rStopLoss', 0,"]], ['unit-ledgerMissing']], //未給止損者當成 0
     ['ME31', 'src/eval/ledgerBuild.mjs', [["'a positive number', { gt: 0 })", "'a positive number', { min: 0 })", true]], ['unit-ledgerMissing']], //止盈、止損收 0
-    ['ME32', 'src/eval/ledgerBuild.mjs', [["if (typeof st.rTakeProfit !== 'number' || typeof st.rStopLoss !== 'number') {", "if (false) {"]], ['unit-ledgerMissing']], //不是以數值給之止盈止損不入帳本鍵
-    ['ME33', 'src/eval/ledgerBuild.mjs', [["if (typeof st.rTakeProfit !== 'number' || typeof st.rStopLoss !== 'number') {", "if (true) {"]], ['unit-ledgerMissing']], //以數值給者之帳本鍵亦改變
+    ['ME32', 'src/eval/ledgerBuild.mjs', [["let bLineNum = typeof st.read('rTakeProfit') === 'number' && typeof st.read('rStopLoss') === 'number'", "let bLineNum = true"]], ['unit-ledgerMissing']], //不是以數值給之止盈止損不入帳本鍵
+    ['ME33', 'src/eval/ledgerBuild.mjs', [["let bLineNum = typeof st.read('rTakeProfit') === 'number' && typeof st.read('rStopLoss') === 'number'", "let bLineNum = false"]], ['unit-ledgerMissing']], //以數值給者之帳本鍵亦改變
     //── 寫入 Markdown 之外來文字(MT 系列; R-REC-56)──
     ['MT01', 'src/domain/texts.mjs', [["${strOneline(String(t.claim))}", "${t.claim}"]], ['unit-mdOutput']], //待驗之主張直接放入
     ['MT02', 'src/domain/texts.mjs', [["${strOneline(String(t.direction.rationale))}", "${t.direction.rationale}"]], ['unit-mdOutput']], //依據直接放入
@@ -2327,7 +2327,7 @@ let M = [
     ['TV82', 'src/domain/fillPlan.mjs', [["let foT = !!(fo && fo.time === true)", "let foT = false"]], ['unit-fillTime']], //待重試之 force.time 不計畫為強制重算
     ['TV83', 'src/domain/domain.mjs', [["...(v.time === true ? { time: true } : {}), ...(v.member === true ? { member: true } : {}) }\n        return Object", "...(v.member === true ? { member: true } : {}) }\n        return Object"]], ['unit-fillTime']], //待重試之 force 不帶 time
     ['TV84', 'src/domain/domain.mjs', [["cur.time = fo.time === true && x.time === 'failed'", "cur.time = false"]], ['unit-fillTime']], //強制重算時間誤差之失敗不記 force.time
-    ['TV85', 'src/domain/domain.mjs', [["member: member === true ? memberPlanOf(ns2) : null, time: true })", "member: member === true ? memberPlanOf(ns2) : null })"]], ['unit-fillTime']], //時間誤差之失敗不入待重試
+    ['TV85', 'src/domain/domain.mjs', [["member: member === true || cand.some(isMemberForced) ? memberPlanOf(ns2) : null, time: true })", "member: member === true || cand.some(isMemberForced) ? memberPlanOf(ns2) : null })"]], ['unit-fillTime']], //時間誤差之失敗不入待重試
     ['TV86', 'src/domain/domain.mjs', [["let timeDue = (x) => x.time === true && (time === true || !!(forced2[x.nodeId] && forced2[x.nodeId].time))", "let timeDue = (x) => x.time === true"]], ['unit-fillTime']], //輪末之附算(不計畫本項)亦因無時間誤差而留在待重試
     ['TV87', 'src/domain/domain.mjs', [["...(x.time !== undefined || p.time !== undefined ? { time: x.time !== undefined ? x.time : p.time } : {}), ", ""]], ['unit-fillTime']], //同輪兩次執行之結果合併時丟掉時間誤差
     ['TV88', 'src/domain/domain.mjs', [["...((t.forced && t.forced.time) || (p.forced && p.forced.time) ? { time: true } : {}), ", ""]], ['unit-fillTime']], //同輪兩次執行之任務合併時丟掉 forced.time
@@ -2336,9 +2336,45 @@ let M = [
     ['ME34', 'src/eval/ledgerBuild.mjs', [["(win[i] === 1 && rtp === LINE_NONE) || (win[i] === 0 && rsl === LINE_NONE) ? -1 : win[i]", "(win[i] === 0 && rsl === LINE_NONE) ? -1 : win[i]"]], ['unit-ledgerMissing']], //不設之止盈採為觸及
     ['ME35', 'src/eval/ledgerBuild.mjs', [["(win[i] === 1 && rtp === LINE_NONE) || (win[i] === 0 && rsl === LINE_NONE) ? -1 : win[i]", "(win[i] === 1 && rtp === LINE_NONE) ? -1 : win[i]"]], ['unit-ledgerMissing']], //不設之止損採為觸及
     ['ME36', 'src/eval/ledgerBuild.mjs', [["if (!Array.isArray(conds) || conds.length === 0) {", "if (conds.length === 0) {"]], ['unit-ledgerMissing']], //未給 conds 者拋非本套件之錯誤
-    ['ME37', 'src/cli/build.mjs', [["rFee) |mode of |conds( of |\\[))/", "rFee) |conds\\[)/"]], ['unit-barHours']], //策略檔之 mode、conds 不合者不以離開碼 2 結束
+    ['ME37', 'src/cli/build.mjs', [["content of |mode of |conds( of |\\[))/", "content of |conds\\[)/"]], ['unit-barHours']], //策略檔之 mode、conds 不合者不以離開碼 2 結束
     ['MT77', 'src/arsi/records.mjs', [["|| '—'} —— ${f.basis || ''}`)", "|| '—'}`)"]], ['unit-mdOutput']], //做夢文件之家族不印依據
     ['MT78', 'src/domain/archiveDocs.mjs', [["text[s.start - 1] === '\\n')", "/[\\r\\n]/.test(text[s.start - 1]))"]], ['unit-archiveDocs']], //以單獨之 CR 換行者亦切節
+    //WR 系列: R-EV-65 之收尾(時間之寫法、延後讀取之帳本欄、各層之未知鍵、計時值之上限)與 R-REC-34、R-REC-51 之待重試
+    ['WR01', 'src/eval/barGrid.mjs', [["if (!istime(t)) {", "if (typeof t !== 'string') {"]], ['unit-rangeArgs']], //求解窗與期間之界線: 不存在之日期滾動、帶毫秒者通過
+    ['WR02', 'src/eval/barGrid.mjs', [["if (!istime(periodAt(st, seg, end))) {", "if (!Number.isFinite(Date.parse(`${periodAt(st, seg, end)}Z`))) {"]], ['unit-rangeArgs']], //期間之另兩端同上
+    ['WR03', 'src/cli/build.mjs', [["st.periods.train && istime(st.periods.train.start)) {", "st.periods.train && Number.isFinite(Date.parse(`${st.periods.train.start}Z`))) {"]], ['unit-ledgerStart']], //帳本起點之提示同上
+    ['WR04', 'src/profile/profileBuild.mjs', [["if (!r || !istime(r.time)) {", "if (!r || typeof r.time !== 'string') {"]], ['unit-profileBuild']], //側寫所讀之 K 線檔同上
+    ['WR05', 'src/eval/ledger.mjs', [["if (id === null || id !== metaId) {", "if (false) {"]], ['unit-ledgerSeries']], //載入後重建不察覺
+    ['WR06', 'src/eval/ledger.mjs', [["if (id === null || id !== metaId) {", "if (id !== metaId) {"]], ['unit-ledgerSeries']], //兩次皆讀不到識別 ⇒ 當成相同
+    ['WR07', 'src/eval/ledger.mjs', [["return `${s.ino}|${s.mtimeNs}`", "return `${s.mtimeNs}`"]], ['unit-ledgerSeries']], //識別不含檔案編號
+    ['WR08', 'src/eval/ledger.mjs', [["return `${s.ino}|${s.mtimeNs}`", "return `${s.ino}`"]], ['unit-ledgerSeries']], //識別不含修改時刻
+    ['WR09', 'src/eval/ledger.mjs', [["        try {\n            return read()\n        }\n        finally {\n            assertSame()\n        }", "        assertSame()\n        return read()"]], ['unit-ledgerSeries']], //只於讀取之前核對
+    ['WR10', 'src/eval/ledger.mjs', [["fac = readLazy(() => (fs.existsSync(fpFac) ? readBin(fpFac, Float64ArrayCtor) : null))", "assertIntrinsics('ledger-read')\n                fac = fs.existsSync(fpFac) ? readBin(fpFac, Float64ArrayCtor) : null"]], ['unit-ledgerSeries']], //因子欄不核對
+    ['WR11', 'src/eval/ledger.mjs', [["ser = readLazy(() => {", "ser = ((read) => {\n                    assertIntrinsics('ledger-read')\n                    return read()\n                })(() => {"]], ['unit-ledgerSeries']], //序列欄不核對
+    ['WR12', 'src/domain/backtestCfg.mjs', [["subOf(b, 'backtest', 'rule', Object.keys(BACKTEST_KEYS.rule))", "sectOf(b.read('rule'), 'backtest.rule', Object.keys(BACKTEST_KEYS.rule))"]], ['unit-settingsKeys']], //rule 之讀取拋錯當成未給
+    ['WR13', 'src/domain/backtestCfg.mjs', [["subOf(b, 'backtest', 'grade', Object.keys(BACKTEST_KEYS.grade))", "sectOf(b.read('grade'), 'backtest.grade', Object.keys(BACKTEST_KEYS.grade))"]], ['unit-settingsKeys']], //grade 同上
+    ['WR14', 'src/tools/initProject.mjs', [["subOf(pe, 'periods', 'train')", "sectOf(pe.read('train'), 'periods.train')"]], ['unit-settingsKeys']], //合約之訓練期同上
+    ['WR15', 'src/tools/initProject.mjs', [["subOf(pe, 'periods', 'backtest')", "sectOf(pe.read('backtest'), 'periods.backtest')"]], ['unit-settingsKeys']], //合約之回測期同上
+    ['WR16', 'src/domain/domain.mjs', [["let memberOff = mcfg ? [] : cand.filter(isMemberForced)", "let memberOff = []"]], ['unit-memberCheck']], //設定關閉成員穩健性 ⇒ 待重試移出
+    ['WR17', 'src/domain/domain.mjs', [["let memberOff = mcfg ? [] : cand.filter(isMemberForced)", "let memberOff = cand.filter(isMemberForced)"]], ['unit-memberCheck']], //開啟而不再合格者永遠留在待重試
+    ['WR18', 'src/eval/cfgNum.mjs', [["keysCheck(ev, who, EVAL_KEY_TREES.eval)", "keysCheck(ev, 'eval', EVAL_KEY_TREES.eval)"]], ['unit-settingsKeys']], //直接給 cfg 者之訊息稱為 eval
+    ['WR19', 'src/domain/domain.mjs', [["(member === true || isMemberForced(x.nodeId))", "isMemberForced(x.nodeId)"]], ['unit-memberCheck']], //計畫成員穩健性而第一次即失敗者移出
+    ['WR20', 'src/eval/cfgNum.mjs', [["    keysCheck(ev, who, EVAL_KEY_TREES.eval)\n", ""]], ['unit-settingsKeys']], //直接給 cfg 者之未知鍵不檢
+    ['WR21', 'src/eval/cfgNum.mjs', [["keysCheck(ev, who, EVAL_KEY_TREES.eval)", "keysCheck(ev, who, leafOf(Object.keys(EVAL_KEY_TREES.eval)))"]], ['unit-settingsKeys']], //cfg 之下層(fitEnd、limits)不檢
+    ['WR22', 'src/eval/cfgNum.mjs', [["    keysCheck(score, who, EVAL_KEY_TREES.score)\n", ""]], ['unit-settingsKeys']], //score 之未知鍵不檢
+    ['WR23', 'src/eval/cfgNum.mjs', [["keysCheck(score, who, EVAL_KEY_TREES.score)", "keysCheck(score, who, { ...EVAL_KEY_TREES.score, sideFlow: null })"]], ['unit-settingsKeys']], //score.sideFlow 之下層不檢
+    ['WR24', 'src/eval/score.mjs', [["let sc = evalScoreOf(score, 'score')", "let sc = raw ? evalScoreOf(score, 'score') : null"]], ['unit-settingsKeys']], //無評估結果者不檢門檻
+    ['WR25', 'src/eval/score.mjs', [["let lim = evalLimitsOf({ limits }, 'eval')", "let lim = raw ? evalLimitsOf({ limits }, 'eval') : null"]], ['unit-settingsKeys']], //無評估結果者不檢硬上限
+    ['WR26', 'src/arsi/rsiNums.mjs', [["{ gt: 0, max: 35791 }", "{ gt: 0, max: 2147483647 / 60000 }"]], ['unit-rsiNums']], //分之上限為小數(換回毫秒仍超過計時器之上限)
+    ['WR27', 'src/arsi/rsiNums.mjs', [["{ min: 0, max: 35791 }", "{ min: 0, max: 2147483647 / 60000 }"]], ['unit-rsiNums']], //同上(最長等待)
+    ['WR28', 'src/arsi/rsiNums.mjs', [["{ gt: 0, max: 2147483 }", "{ gt: 0, max: 2147483.647 }"]], ['unit-rsiNums']], //秒之上限與訊息不符
+    ['WR29', 'src/arsi/rsiNums.mjs', [["{ min: 0, max: 2147483 }", "{ min: 0, max: 2147483.647 }"]], ['unit-rsiNums']], //同上(最長等待)
+    ['WR30', 'src/eval/cfgNum.mjs', [["{ gt: 0, max: 2147483 }", "{ gt: 0, max: 2147483.647 }"]], ['unit-evalRunNums']], //同上(評估之逾時)
+    ['WR31', 'src/domain/domain.mjs', [["            if (!isPlainObj(it)) {\n                return { ok: false, why: `第 ${i + 1} 筆須為物件", "            if (false) {\n                return { ok: false, why: `第 ${i + 1} 筆須為物件"]], ['unit-rsiCliArgs']], //方向之補記: null 之元素拋 TypeError
+    ['WR32', 'src/domain/domain.mjs', [["if (!(Array.isArray(items) && items.length > 0)) {", "if (!Array.isArray(items)) {"]], ['unit-rsiCliArgs']], //空陣列當成已補記
+    ['WR33', 'src/domain/domain.mjs', [["if (!(Array.isArray(items) && items.length > 0)) {", "if (!(items && items.length > 0)) {"]], ['unit-rsiCliArgs']], //字串與類陣列物件當成清單
+    ['WR34', 'src/domain/domain.mjs', [["            if (!Number.isInteger(it.index)) {\n                return { ok: false, why: `第 ${i + 1} 筆之 index", "            if (false) {\n                return { ok: false, why: `第 ${i + 1} 筆之 index"]], ['unit-rsiCliArgs']], //無 index 者之訊息帶 undefined
+    ['WR35', 'src/domain/domain.mjs', [["stateError = (getErrorMessage(err) || 'Error')", "stateError = (getErrorMessage(err) || '')"]], ['unit-fillRevise']], //無訊息之寫檔失敗當成已寫入
 ]
 
 let args = process.argv.slice(2)

@@ -109,6 +109,29 @@ describe('toolbox:共用工具區之機械檢查', function () {
         assert(tb.check(tb.snapshot()).issues.some((x) => /共 3 檔,超過上限 2/.test(x)))
     })
 
+    it('checkIndex 拋錯 ⇒ 列為問題(訊息取前 200 字)、不還原;檔數之上限未給 = 200(恰 200 檔不列, 201 檔列)', () => {
+        let msg = Array.from({ length: 250 }, (v, i) => String.fromCharCode(0x4e00 + i)).join('')
+        let tb = createToolbox({
+            dir,
+            indexSeed: 'x',
+            checkIndex: () => {
+                throw new Error(msg)
+            },
+        })
+        tb.ensure()
+        let r = tb.check(tb.snapshot())
+        assert.deepEqual([r.issues, r.reverted], [[`索引檢查失敗: ${msg.slice(0, 200)}`], []])
+        //索引 1 檔 + 工具 199 檔 = 200 檔
+        let tb2 = createToolbox({ dir })
+        for (let i = 0; i < 199; i++) {
+            put(`snippets/f${i}.mjs`, '1')
+        }
+        let over = () => tb2.check(tb2.snapshot()).issues.filter((x) => x.includes('超過上限'))
+        assert.deepEqual(over(), [])
+        put('snippets/last.mjs', '1')
+        assert.deepEqual(over(), ['共用工具區共 201 檔,超過上限 200(請整併)'])
+    })
+
     it('inspect:唯讀之自檢 —— 以同一套規則檢查現有之全部檔與索引,不還原、不改任何檔', () => {
         //toolbox.mjs 檔頭: inspect() 供擴建者於交付前自行確認(g_toolbox.mjs); 與 check 之逐檔規則相同, 但及於全部檔且不還原
         let tb = createToolbox({ dir, indexSeed: 'snippets/ok.mjs snippets/bad.mjs', maxFileBytes: 20, checkFile: ({ rel, src }) => (/BAD/.test(src) ? [`${rel} 內容不合`] : []) })

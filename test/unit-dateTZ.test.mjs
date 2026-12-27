@@ -11,7 +11,7 @@ import { archiveFeedback } from '../src/domain/archiveDocs.mjs'
 
 //本套件寫入或渲染之「日期」(規則 R-PKG-14): 一律台北日期, 不依執行主機之時區
 //  規格: ①dayTWOfMs / dayTWOfStored / todayTW 之換算與邊界(台北日期 = IANA Asia/Taipei, 含歷史偏移; 已存時刻之小數秒恰三位) ②節點文件之主控補記三列與做夢文件之迴圈註記以台北日期渲染
-//    ③指引文件抽出檔之檔名與檔頭之日期取台北日期 ④以上在不同主機時區(子行程之 env.TZ)之結果相同; 時間字串之檢查(timeMsOf / isLocalTimeStr)與期間長度之寫法亦不隨主機時區而變
+//    ③指引文件抽出檔之檔名與檔頭之日期取台北日期 ④以上在不同主機時區(子行程之 env.TZ)之結果相同; 時間字串之檢查(timeMsOf、設定檔期間所用之 wsemi istime)與期間長度之寫法亦不隨主機時區而變
 //  注入時刻 EARLY = 2026-12-03T16:30:00Z = 台北 2026-12-04 00:30(UTC 日期與多數主機之本機日期為 12-03)
 const EARLY = '2026-12-03T16:30:00.000Z'
 const SRC = pathToFileURL(path.join(FD_ROOT, 'src')).href
@@ -151,7 +151,8 @@ let SRC = ${JSON.stringify(SRC)}
 let { archiveExperience, archiveFeedback } = await import(SRC + '/domain/archiveDocs.mjs')
 let { renderNodeMd, renderDreamMd } = await import(SRC + '/arsi/records.mjs')
 let { todayTW, dayTWOfStored } = await import(SRC + '/arsi/dayTW.mjs')
-let { timeMsOf, isLocalTimeStr, tms, isoOf } = await import(SRC + '/cfg.mjs')
+let { timeMsOf, tms, isoOf } = await import(SRC + '/cfg.mjs')
+let { default: istime } = await import('wsemi/src/istime.mjs')
 let { periodLenText } = await import(SRC + '/domain/factsText.mjs')
 let dir = process.argv[2]
 let sec = (i) => ['## 節' + i, '', i + '. **〔通用〕標題' + i + '**: ' + 'x'.repeat(200), ''].join('\\n')
@@ -185,7 +186,7 @@ let out = {
     md,
     dm,
     time: ['2026-02-30T00:00:00Z', '2025-02-29T00:00:00', '2024-02-29T00:00:00+08:00', '2026-03-08T02:30:00Z', '0000-02-29T00:00:00Z', '2026-11-23T24:00:00Z'].map((v) => timeMsOf(v)),
-    local: ['2026-02-30T00:00:00', '2024-02-29T00:00:00', '2026-03-08T02:30:00', '0099-12-31T23:59:59.5'].map((v) => isLocalTimeStr(v)),
+    local: ['2026-02-30T00:00:00', '2024-02-29T00:00:00', '2026-03-08T02:30:00', '0099-12-31T23:59:59.5'].map((v) => istime(v)),
     gap: isoOf(tms('2026-03-08T02:30:00')),
     //末一案跨紐約夏令切換: 以本機時間解析者得 11 小時而成「約 0 日」
     len: [periodLenText('2026-03-01T00:00:00', '2026-06-01T00:00:00'), periodLenText('2026-03-08T00:00:00', '2026-03-09T00:00:00'), periodLenText('2026-03-08T00:00:00', '2026-03-08T12:00:00')],
@@ -245,7 +246,7 @@ console.log('OUT ' + JSON.stringify(out))
         it('時間字串之檢查與期間長度之寫法不隨主機時區而變(帶時區者、無時區之設定時刻、日光節約空窗之時刻)', () => {
             let ref = results.UTC
             assert.deepEqual(ref.time, [null, null, Date.parse('2024-02-28T16:00:00Z'), Date.parse('2026-03-08T02:30:00Z'), Date.parse('0000-02-29T00:00:00Z'), null])
-            assert.deepEqual(ref.local, [false, true, true, true])
+            assert.deepEqual(ref.local, [false, true, true, false], '帶小數秒者不收')
             assert.strictEqual(ref.gap, '2026-03-08T02:30:00')
             assert.deepEqual(ref.len, ['約 3 個月', '約 1 日', '約 1 日'])
             for (let [zone, offset] of ZONES) {

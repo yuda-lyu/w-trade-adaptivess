@@ -50,6 +50,7 @@ describe('影響評估之數字給了而無效即拒絕(規則 R-EV-44 ④之二
             }
             assert.deepEqual([cfgNumOf(7, 0, 'x', 'posNum'), cfgNumOf('7', 0, 'x', 'posNum'), cfgNumOf(' 7 ', 0, 'x', 'posNum'), cfgNumOf('1e1', 0, 'x', 'posNum'), cfgNumOf(0.5, 0, 'x', 'posNum'), cfgNumOf('0.5', 0, 'x', 'posNum')], [7, 7, 7, 10, 0.5, 0.5])
             assert.deepEqual([cfgNumOf(0, 9, 'x', 'nonNegNum'), cfgNumOf('0', 9, 'x', 'nonNegNum'), cfgNumOf(0, 9, 'x', 'nonNegInt'), cfgNumOf(1, 9, 'x', 'posInt'), cfgNumOf(Number.MAX_SAFE_INTEGER, 9, 'x', 'nonNegInt')], [0, 0, 0, 1, Number.MAX_SAFE_INTEGER])
+            assert.deepEqual([cfgNumOf(1, 9, 'x', 'binCount'), cfgNumOf('1', 9, 'x', 'binCount'), cfgNumOf(256, 9, 'x', 'binCount')], [1, 1, 256], '分層數之兩端(1 與 256)皆合法')
             //數字逐位不變(含負零之外之一般浮點)
             for (let v of [180, 0.1 + 0.2, 1e-7, 123456789.125]) {
                 assert(Object.is(cfgNumOf(v, 0, 'x', 'nonNegNum'), v), String(v))

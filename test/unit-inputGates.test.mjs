@@ -305,7 +305,7 @@ describe('安全閘與會使操作與意圖相反者之輸入之檢測(R-EV-54 �
                 assert.doesNotThrow(() => backtestCfg({ backtest: { rule: v, grade: v } }))
             }
         })
-        it('合法輸入之輸出不變: 布林 true / false 之 2 × 2 × 2 組合; 預設 = 啟用、分級啟用、matchSides true; grade 之鍵序為 enabled、pAbove、pBelow、pStrong、splits、matchSides、其餘; 未知之鍵照舊展開', () => {
+        it('合法輸入之輸出不變: 布林 true / false 之 2 × 2 × 2 組合; 預設 = 啟用、分級啟用、matchSides true; grade 之鍵序為 enabled、pAbove、pBelow、pStrong、splits、matchSides; [紅] 不認得之鍵 ⇒ 拒絕(規則 R-EV-65)', () => {
             let want = (e, ge, ms) => ({ enabled: e, grade: { enabled: ge, matchSides: ms } })
             for (let e of [true, false]) {
                 for (let ge of [true, false]) {
@@ -322,10 +322,11 @@ describe('安全閘與會使操作與意圖相反者之輸入之檢測(R-EV-54 �
             assert.strictEqual(d.grade.enabled, true)
             assert.strictEqual(d.grade.matchSides, true)
             assert.deepEqual(Object.keys(d.grade), ['enabled', 'pAbove', 'pBelow', 'pStrong', 'splits', 'matchSides'])
-            let x = backtestCfg({ backtest: { grade: { enabled: false, foo: 1, matchSides: false }, rule: { bar: 2 } } })
-            assert.deepEqual(Object.keys(x.grade), ['enabled', 'pAbove', 'pBelow', 'pStrong', 'splits', 'matchSides', 'foo'])
-            assert.strictEqual(x.grade.foo, 1)
-            assert.deepEqual(Object.keys(x.rule), ['meanMin', 'worstPhaseMin', 'bar'])
+            let x = backtestCfg({ backtest: { grade: { matchSides: false, enabled: false }, rule: { worstPhaseMin: 1 } } })
+            assert.deepEqual(Object.keys(x.grade), ['enabled', 'pAbove', 'pBelow', 'pStrong', 'splits', 'matchSides'], '輸入之鍵序不影響')
+            assert.deepEqual(Object.keys(x.rule), ['meanMin', 'worstPhaseMin'])
+            throwsMsg(() => backtestCfg({ backtest: { grade: { enabled: false, foo: 1 } } }), 'invalid backtest.grade: must only have keys enabled, pAbove, pBelow, pStrong, splits, matchSides', 'grade')
+            throwsMsg(() => backtestCfg({ backtest: { rule: { bar: 2 } } }), 'invalid backtest.rule: must only have keys meanMin, worstPhaseMin', 'rule')
         })
         it('settings.backtest 本身給了而不是一般物件(false、字串、數字、陣列)⇒ 拋 invalid backtest: must be an object(原: `|| {}` 靜默視為空物件而回測期旗標照常啟用, 與寫 false 以求關閉之意圖相反); 路徑欄 privateRoot、ledgerDir、resultDir 給了而非非空字串(空字串、false、0、數字、物件、陣列)⇒ 拋 invalid backtest.<鍵>: must be a non-empty string(原: 空字串等靜默取預設、其餘為原生 TypeError); 未給(undefined、null)= 預設', () => {
             for (let v of [false, true, 'false', 'x', 0, 5, [], [1], () => 1]) {

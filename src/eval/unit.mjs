@@ -1,10 +1,11 @@
 import isenum from 'wsemi/src/isenum.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+import { sectOf } from './cfgNum.mjs'
 
 
 //下單之基礎單位(規則 R-EV-43; 選配): 每張單 = 交易所之最小可下單數量(基礎單位)之整數倍, 單一策略之一張單 = 1 單位
 //  設定 unit = { rule: { stepSize, minQty, minNotional, asOf?, source? }, buffer = 0.1, uIni }(交易規則、名義門檻之緩衝、研究用本金)
-//  本檔只含設定之檢查與比對(只匯入 wsemi 之判斷函數, 不匯入回測套件; 評估器、載入器、命令列只用本檔);
+//  本檔只含設定之檢查與比對(只匯入 wsemi 之判斷函數與同夾之 cfgNum.mjs, 不匯入回測套件; 評估器、載入器、命令列只用本檔);
 //    每根棒之名義(回測套件之 calcBaseUnitQuantity)在 ./unitNotional.mjs, 只由 buildLedger 於給了 unit 時才動態匯入 ⇒ 未給設定之路徑不依賴回測套件之該函數
 //  未給(undefined / null)⇒ 不啟用: 帳本、評估器與命令列之輸出與未加入本功能時逐位相同(每單 1 單位)
 //  不寫死任何標的之數值: 交易規則一律由使用端之設定(或其他標的之帳本自帶之 meta.unit)給
@@ -16,7 +17,7 @@ let numOf = (v, opt) => (isenum(v, opt) ? Number(v) + 0 : null)
 /**
  * 檢查並正規化基礎單位之設定: 未給(undefined / null)回 null(不啟用); 給了而不合即拋錯(不靜默當成未給)
  * 數值收數字與數字字串(通過即轉為數值, 回傳與其後之使用皆為轉換後之數值; 非數字、非有限、不合範圍者拋錯); rule 之 asOf、source 為選配之字串(記錄用, 不入計算與帳本鍵)
- * u 與 rule 只收一般物件(Map、Date、類別實例等拋錯); 每個欄位只讀取一次(檢查之值即使用之值); 錯誤訊息依 invalid <位置>: must be …(不帶輸入值)
+ * u 與 rule 只收一般物件(Map、Date、類別實例等拋錯), 有不認得之鍵者拋 invalid <位置>: must only have keys …(規則 R-EV-65); 每個欄位只讀取一次(檢查之值即使用之值); 錯誤訊息依 invalid <位置>: must be …(不帶輸入值)
  *
  * @param {*} u 輸入設定物件 { rule: { stepSize, minQty, minNotional, asOf?, source? }, buffer?, uIni }
  * @param {String} [where='unit'] 輸入錯誤訊息所用之位置名稱,預設'unit'
@@ -32,10 +33,12 @@ let normUnit = (u, where = 'unit') => {
     if (!isPlainObj(u)) {
         throw new Error(`invalid ${where}: must be an object { rule, buffer, uIni } or null`)
     }
+    sectOf(u, where, ['rule', 'buffer', 'uIni'])
     let rule = u.rule
     if (!isPlainObj(rule)) {
         throw new Error(`invalid ${where}.rule: must be an object { stepSize, minQty, minNotional }`)
     }
+    sectOf(rule, `${where}.rule`, ['stepSize', 'minQty', 'minNotional', 'asOf', 'source'])
     let r = {}
     for (let k of ['stepSize', 'minQty', 'minNotional']) {
         let v = numOf(rule[k], { gt: 0 })

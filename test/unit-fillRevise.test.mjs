@@ -953,6 +953,18 @@ describe('附算與補算之採信條件與邊界', function () {
         assert(r.lines.some((l) => l.startsWith('**附算之狀態檔未寫成**') && l.includes('本次已算 3 個成品')), JSON.stringify(r.lines))
         assert(!fs.existsSync(path.join(st.rsi.root, 'fill_state.json')))
         assert(!fs.readdirSync(st.rsi.root).some((f) => f.startsWith('fill_state.json.tmp-')), '無殘留之暫存檔')
+        //錯誤沒有訊息者亦記為失敗(回傳帶 stateError; 命令列據此以離開碼 5 結束), 不得成空字串而當成已寫入
+        let ioE = {
+            writeFileSync: io.writeFileSync,
+            renameSync: (a, b) => {
+                if (path.basename(b) === 'fill_state.json') {
+                    throw new Error('')
+                }
+                fs.renameSync(a, b)
+            },
+        }
+        let Pe = makeProject(st, { dispatch: dreamDispatchOf(st), gate: null, catalogFile: path.join(t.dir, 'proj', 'catSN.json'), runEval, io: ioE })
+        assert.equal((await Pe.fill({ runEval })).stateError, 'Error')
         let e = await P.extFill({ names: ['dA'], force: true, runEval })
         assert(e.stateError.includes('EPERM: simulated state file'), JSON.stringify(e))
         let P2 = makeProject(st, { dispatch: dreamDispatchOf(st), gate: null, catalogFile: path.join(t.dir, 'proj', 'catSE.json'), runEval, io })

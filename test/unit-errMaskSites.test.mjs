@@ -228,7 +228,7 @@ module.exports = {
     opencodeGoUsage: async () => ({ ok: true, limited: false, usage: LOW }),
     getQuotaClaude: async () => {
         if (${claudeThrows}) {
-            throw new Error('claude usage failed: token ' + ${JSON.stringify(K2)} + ' then ' + ${JSON.stringify(K1)})
+            throw new Error('claude usage failed: token ' + ${JSON.stringify(K2)} + ' then ' + ${JSON.stringify(K1)} + ' ' + 'z'.repeat(200))
         }
         return { ok: true, windows: [] }
     },
@@ -263,7 +263,7 @@ describe('命令列之輸出經遮罩(tools/quota.mjs、g_rsi.mjs --mode round;�
         let dream = r.out.find((l) => l.startsWith('dream('))
         assert.ok(dream && dream.includes(`${NOTE_HEAD}claude usage failed: token *** then ***`), `dream 之 note: ${dream}`)
         let all = r.out.find((l) => l.startsWith('Claude 訂閱之全部視窗: 查詢失敗('))
-        assert.equal(all, 'Claude 訂閱之全部視窗: 查詢失敗(claude usage failed: token *** then ***)')
+        assert.equal(all, `Claude 訂閱之全部視窗: 查詢失敗(${`claude usage failed: token *** then *** ${'z'.repeat(200)}`.slice(0, 120)})`, '先遮、再取前 120 字')
     })
 
     it('g_rsi.mjs --mode round: 額度查詢拋錯之印出、輪次失敗之事件 run-failed、狀態檔與日誌皆不含金鑰; 狀態根之全部檔不含金鑰(修前: 事件、狀態檔、日誌原樣記入)', () => {
@@ -304,19 +304,19 @@ describe('遮罩函數只一處定義、新增未遮之 .message 輸出即紅(�
     //  不在此三檔之 err.message 輸出(領域之計算、評估器之錯誤訊息等)不在金鑰之資料路徑上(金鑰只由派工器與額度查詢讀取、只傳給派工套件之子行程), 不盤點
     let FILES = {
         'src/arsi/dispatchers.mjs': [
-            { has: "error: `派工例外: ${String((err && err.message) || err)}`", why: '併入 r.error 後於記入 errs 之處經 errTextOf(unit-errMask 之派工例外案)' },
+            { has: "error: `派工例外: ${getErrorMessage(err)}`", why: '併入 r.error 後於記入 errs 之處經 errTextOf(unit-errMask 之派工例外案)' },
             { has: 'let wdaMsgOf = (err) => (err && err.message === WDA_PURE_MSG ? WDA_PURE_MSG : null)', why: '只與版本不足之固定訊息比對, 回該常數或 null(R-RUN-18); 不輸出 err 之內容' },
         ],
         'src/cli/rsi.mjs': [
-            { has: "console.log(`未執行: ${String((err && err.message) || err).split('\\n')[0]}`)", why: 'P.extFill / P.fillPlanOf / P.fill 之錯誤(領域對自有資料之計算; 不經派工器與額度查詢)' },
+            { has: "console.log(`未執行: ${getErrorMessage(err).split('\\n')[0]}`)", why: 'P.extFill / P.fillPlanOf / P.fill 之錯誤(領域對自有資料之計算; 不經派工器與額度查詢)' },
             { has: 'console.log(`未結案: ${err.message}`)', why: '前緣之結案錯誤(BASE_AMBIGUOUS; 本庫自組之固定文字、不含輸入值)' },
         ],
         'src/tools/quota.mjs': [],
     }
-    let COUNT = { 'src/arsi/dispatchers.mjs': { masked: 1, allowed: 2 },'src/cli/rsi.mjs': { masked: 6, allowed: 5 }, 'src/tools/quota.mjs': { masked: 1, allowed: 0 } }
+    let COUNT = { 'src/arsi/dispatchers.mjs': { masked: 1, allowed: 2 }, 'src/cli/rsi.mjs': { masked: 6, allowed: 5 }, 'src/tools/quota.mjs': { masked: 1, allowed: 0 } }
 
     for (let [rel, allow] of Object.entries(FILES)) {
-        it(`${rel}: 每一處錯誤文字之取得(.message、.stack、String(err)、\${err})皆經 errText / errTextOf 或列於允許表(附理由); 允許表無失效之項; 已遮 ${COUNT[rel].masked} 處、允許 ${COUNT[rel].allowed} 處`, () => {
+        it(`${rel}: 每一處錯誤文字之取得(getErrorMessage(、.message、.stack、String(err)、\${err})皆經 errText / errTextOf 或列於允許表(附理由); 允許表無失效之項; 已遮 ${COUNT[rel].masked} 處、允許 ${COUNT[rel].allowed} 處`, () => {
             let src = read(...rel.split('/'))
             let un = unmaskedOf(src, allow)
             assert.deepEqual(un.map((s) => `${s.n}: ${s.t.slice(0, 120)}`), [], '未遮且不在允許表之錯誤文字輸出(新增者須經 errText / errTextOf, 或於本表附理由)')
@@ -357,12 +357,15 @@ describe('遮罩函數只一處定義、新增未遮之 .message 輸出即紅(�
     })
 
     it('盤點器自身之鑑別力(合成原始碼): 新增未遮之輸出、遮罩括號外之 .message、註解內之寫法', () => {
-        let ok = ['console.log(errText(String((err && err.message) || err), { max: 160 }))', 'row.note = errTextOf(err.message, secrets, { max: 120 })', 'P.setStatus({ error: errText(String((err && err.stack) || err), { max: 2000 }) })']
+        let ok = ['console.log(errText(getErrorMessage(err), { max: 160 }))', 'console.log(errText(String((err && err.message) || err), { max: 160 }))', 'row.note = errTextOf(err.message, secrets, { max: 120 })', 'P.setStatus({ error: errText(String((err && err.stack) || err), { max: 2000 }) })']
         for (let s of ok) {
             assert.equal(messageSitesOf(s).length, 1)
             assert.equal(messageSitesOf(s)[0].masked, true, s)
         }
         let bad = [
+            'console.log(getErrorMessage(err))',
+            'console.log(`未執行: ${getErrorMessage(err).split("\\n")[0]}`)',
+            'console.log(errText(x) + getErrorMessage(err))', //遮罩之括號外
             'console.log(err.message)',
             'console.log(`x ${String((err && err.message) || err)}`)',
             'console.log(errText(x) + err.message)', //遮罩之括號外
@@ -375,6 +378,8 @@ describe('遮罩函數只一處定義、新增未遮之 .message 輸出即紅(�
         for (let s of bad) {
             assert.equal(unmaskedOf(s).length, 1, s)
         }
+        //匯入之列不是取得
+        assert.equal(messageSitesOf('import getErrorMessage from \'wsemi/src/getErrorMessage.mjs\'').length, 0)
         //整列之註解不計
         assert.equal(messageSitesOf('    //console.log(err.message)\n    /* err.message */\n * err.message').length, 0)
         //允許表: 所列之字出現於該列者放行; 對不到者列為失效

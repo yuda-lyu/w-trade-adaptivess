@@ -1,5 +1,7 @@
 import fs from 'fs'
 import path from 'path'
+import fsReadJson from 'wsemi/src/fsReadJson.mjs'
+import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { checkNodeAgentPart, checkDreamAgentPart, tallyDream, roundName, FORMS } from './records.mjs'
 import { objReq, objAnyReq, strReq, fnReq, fnOpt, badInput } from './inputs.mjs'
 
@@ -31,13 +33,10 @@ import { objReq, objAnyReq, strReq, fnReq, fnOpt, badInput } from './inputs.mjs'
 //              —— 共用工具之擴建由做夢 agent 統籌並親手完成, 迴圈只檢查、不代寫
 let nowIso = () => new Date().toISOString()
 
+//readJson, 讀 JSON 檔(檔首之 BOM 略過); 讀不到或不合者 null
 let readJson = (fp) => {
-    try {
-        return JSON.parse(fs.readFileSync(fp, 'utf8').replace(/^\uFEFF/, ''))
-    }
-    catch (err) {
-        return null
-    }
+    let r = fsReadJson(fp)
+    return r.error ? null : r.success
 }
 
 /**
@@ -98,7 +97,7 @@ let createArsi = (opt) => {
             await gate(x)
         }
         catch (err) {
-            log(`派工前之閘失敗(照常派工): ${String((err && err.message) || err)}`)
+            log(`派工前之閘失敗(照常派工): ${getErrorMessage(err)}`)
         }
     }
 
@@ -110,7 +109,7 @@ let createArsi = (opt) => {
                 return await hooks[name](...a)
             }
             catch (err) {
-                log(`hook ${name} 失敗: ${String((err && err.message) || err)}`)
+                log(`hook ${name} 失敗: ${getErrorMessage(err)}`)
             }
         }
         return null
@@ -231,7 +230,7 @@ let createArsi = (opt) => {
                 task.prepare(wd)
             }
             catch (err) {
-                log(`節點 ${nodeId.slice(0, 8)} 之工作夾準備失敗: ${String((err && err.message) || err).slice(0, 200)}`)
+                log(`節點 ${nodeId.slice(0, 8)} 之工作夾準備失敗: ${getErrorMessage(err).slice(0, 200)}`)
             }
         }
         let ctx = { nodeId, spec, round, attempt, task, rework, workDir: wd, prevDoc: prev }
@@ -354,7 +353,7 @@ let createArsi = (opt) => {
                 snap = toolbox.snapshot()
             }
             catch (err) {
-                log(`共用工具區之快照失敗(本輪不檢查): ${String((err && err.message) || err)}`)
+                log(`共用工具區之快照失敗(本輪不檢查): ${getErrorMessage(err)}`)
             }
         }
         let startedAt = nowIso()
@@ -371,7 +370,7 @@ let createArsi = (opt) => {
                 tb = toolbox.check(snap)
             }
             catch (err) {
-                tb = { ok: false, changed: { added: [], changed: [], removed: [] }, reverted: [], issues: [`共用工具區之檢查失敗: ${String((err && err.message) || err).slice(0, 200)}`] }
+                tb = { ok: false, changed: { added: [], changed: [], removed: [] }, reverted: [], issues: [`共用工具區之檢查失敗: ${getErrorMessage(err).slice(0, 200)}`] }
             }
             let exp = part && Array.isArray(part.expansion) ? part.expansion.filter((x) => x && typeof x === 'object') : []
             let norm = (s) => String(s).replace(/\\/g, '/')
@@ -428,7 +427,7 @@ let createArsi = (opt) => {
             }
             catch (err) {
                 //讀不成者不寫回(不覆寫), 其餘節點照常處置
-                applied.skipped.push({ nodeId: a.nodeId, why: `節點文件讀不成: ${String((err && err.message) || err).slice(0, 200)}` })
+                applied.skipped.push({ nodeId: a.nodeId, why: `節點文件讀不成: ${getErrorMessage(err).slice(0, 200)}` })
                 continue
             }
             if (!nd) {
