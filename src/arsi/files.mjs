@@ -15,7 +15,7 @@ import isPlainObj from 'wsemi/src/isPlainObj.mjs'
  * @param {String} fp 輸入檔案路徑,上層資料夾不存在時自動建立
  * @param {String} text 輸入文字內容
  * @param {String} msg 輸入失敗時之固定訊息
- * @returns {undefined} 無回傳值;失敗拋 Error(msg),系統錯誤者帶 code(目標為資料夾或連結者無)
+ * @returns {undefined} 無回傳值;失敗拋 Error(msg),並帶 code(目標為資料夾者 EISDIR,為連結者 EINVAL)
  * @example
  * writeTextReq('./data/a.json', '{}', 'can not write json file')
  */

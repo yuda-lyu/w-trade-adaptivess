@@ -314,7 +314,7 @@ process.on('exit', () => {
     })
 
     describe('正本:寫到一半失敗 ⇒ 原檔內容不變、不留暫存檔、拋固定訊息', () => {
-        it('cfg.writeJson(狀態檔 arsi_state.json、ROUND.json 經此);目標為資料夾者同訊息而無 code', () => {
+        it('cfg.writeJson(狀態檔 arsi_state.json、ROUND.json 經此);目標為資料夾者同訊息,code 為 EISDIR', () => {
             let d = dirOf()
             let fp = path.join(d, 'sub', 'a.json')
             writeJson(fp, { pendingReaudit: ['n1'] })
@@ -331,7 +331,7 @@ process.on('exit', () => {
             catch (e) {
                 err = e
             }
-            assert.deepEqual([err.message, err.code], ['can not write json file', undefined])
+            assert.deepEqual([err.message, err.code], ['can not write json file', 'EISDIR'])
         })
 
         it('節點與做夢文件之 JSON', () => {
@@ -467,7 +467,7 @@ process.on('exit', () => {
                 R.putNodeDoc({ nodeId: 'n1', round: 1 })
                 R.putDreamDoc({ round: 1 })
                 assert.deepEqual([R.getNodeDoc('n1').round, R.getDreamDoc(1).round], [1, 1])
-                assert.deepEqual(told, log === 'fn' ? ['文件之 Markdown 寫入失敗,已略過: n1.md', '文件之 Markdown 寫入失敗,已略過: r001.md'] : [])
+                assert.deepEqual(told, log === 'fn' ? ['文件之 Markdown 寫入失敗,已略過: n1.md(EISDIR)', '文件之 Markdown 寫入失敗,已略過: r001.md(EISDIR)'] : [])
             }
         })
 
@@ -515,7 +515,7 @@ process.on('exit', () => {
             assert.deepEqual([Object.keys(b), b.boardFailed], [['nNodes', 'untried', 'boardFailed'], true])
             assert(fs.existsSync(path.join(root, 'rsi', 'SEARCH_MAP.md')))
             for (let f of ['STATUS.json', 'ARMS_BOARD.md']) {
-                assert(logOf().includes(`] ${f} 寫入失敗,已略過\n`), f)
+                assert(logOf().includes(`] ${f} 寫入失敗,已略過(EISDIR)\n`), f)
             }
             assert.strictEqual(P.isBoardFailed(), true)
             fs.rmdirSync(path.join(root, 'rsi', 'ARMS_BOARD.md'))
