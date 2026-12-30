@@ -27,7 +27,7 @@ let RSI_NUM_KINDS = {
     timerMs: ['a positive number of milliseconds that is at most 2147483647', { gt: 0, max: 2147483647 }, false],
     //等待之間隔之秒數(tools/waitEvent.mjs 之 --poll-sec): 正數, 且不超過 2147483(同上之理由)
     timerSec: ['a positive number of seconds that is at most 2147483', { gt: 0, max: 2147483 }, false],
-    //最長等待之秒數 / 分鐘數(settings.resources.evalMaxWaitSec、maxWaitMin; 資源閘之等待上限): 非負數(0 = 不等待、逾時立即放行; 同改前之行為), 且不超過 2147483 秒 / 35791 分(同上之理由; 跨套件規格 §3.7)
+    //最長等待之秒數 / 分鐘數(settings.resources.evalMaxWaitSec、maxWaitMin; 資源閘之等待上限): 非負數(0 = 不等待: 最近之取樣在門檻之外或無可用之近期取樣者立即放行, 不為取樣而等; 規則 R-RUN-21 ②), 且不超過 2147483 秒 / 35791 分(同上之理由; 跨套件規格 §3.7)
     waitSec: ['a non-negative number of seconds that is at most 2147483', { min: 0, max: 2147483 }, false],
     waitMin: ['a non-negative number of minutes that is at most 35791', { min: 0, max: 35791 }, false],
 }

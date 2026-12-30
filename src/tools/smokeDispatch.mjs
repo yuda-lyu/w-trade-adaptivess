@@ -1,6 +1,7 @@
 // 派工器之最小探測(讀 + 寫 + 跑指令): 節點角色(Go 版 deepseek)與做夢角色(opus5.5)各一次; 用法: node tools/smokeDispatch.mjs [node|dream|both|deny]
 import fs from 'fs'
 import path from 'path'
+import strTruncate from 'wsemi/src/strTruncate.mjs'
 import { settingsOrExit, FD_ROOT, P, cliGuard } from '../cfg.mjs'
 import { makeDispatch, wdaMsgOf } from '../arsi/dispatchers.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
@@ -43,7 +44,7 @@ let one = async (role) => {
     let fp = P(out)
     let body = fs.existsSync(fp) ? fs.readFileSync(fp, 'utf8') : null
     console.log(`[${role}] ok ${r.ok} ${((Date.now() - t0) / 1000).toFixed(1)}s agent ${JSON.stringify(r.agent)} error ${r.error || '-'}`)
-    console.log(`[${role}] stdout 末段: ${String(r.stdout || '').trim().slice(-300)}`)
+    console.log(`[${role}] stdout 末段: ${strTruncate(String(r.stdout || '').trim(), 300, { ellipsis: '', from: 'end' })}`)
     console.log(`[${role}] 產物: ${body === null ? '未建立' : JSON.stringify(body)}`)
 }
 //deny: 節點角色於「寫檔路徑落在專案夾外而被拒」之後是否續做(規則 R-RUN-7; opencode 升版後重驗)

@@ -15,6 +15,7 @@ import { settingsKeysCheck } from '../cfgKeys.mjs'
 import { cliGuard } from '../cfg.mjs'
 import { isMainModule } from '../engineProtocol.mjs'
 import { optOf, rdOf, strOpt, boolOpt } from '../arsi/inputs.mjs'
+import { writeTextReq } from '../arsi/files.mjs'
 
 
 //把本套件接到一個專案根: 建立或更新進入檔與參考檔(安裝或升版後執行一次)
@@ -233,6 +234,9 @@ let refSettingsOf = (text, h) => {
 //  原: 讀不到即當成沒有設定 ⇒ 以每根 4 小時產出合約與進入檔, 與設定檔原意不符而無任何提示
 let SETTINGS_MSG = 'invalid settings.json: must be a readable JSON file with an object (fix or remove settings.json in the project root)'
 let projStOf = (fp) => {
+    if (!fs.existsSync(fp)) {
+        return null
+    }
     let r = fsReadJson(fp)
     if (r.error && r.error.code === 'ENOENT') {
         return null
@@ -247,6 +251,15 @@ let projStOf = (fp) => {
 
 //lfOf, 換行統一為 LF(比較既有之檔與將寫入之內容前; 只有換行格式不同者, 如版控檢出為 CRLF, 視為相同而不改寫)
 let lfOf = (s) => s.replace(/\r\n/g, '\n')
+
+//hasFile, 檔是否已存在: 0 位元組之檔視為沒有該檔(例: 前一次寫到一半而中止), 重新產生(規則 R-PKG-17); settings.json 除外(空檔照規則 R-EV-65 拒收, 見 projStOf)
+let hasFile = (fp) => {
+    if (!fs.existsSync(fp)) {
+        return false
+    }
+    let s = fs.statSync(fp)
+    return !(s.isFile() && s.size === 0)
+}
 
 /**
  * 把本套件接到一個專案根: 建立或更新進入檔與參考檔(安裝或升版後執行一次)
@@ -300,7 +313,7 @@ let initProject = (opt = {}) => {
     let skipped = []
     let put = (rel, text, { onlyIfAbsent = false, needMark = false } = {}) => {
         let fp = path.join(fdRoot, rel)
-        if (fs.existsSync(fp)) {
+        if (hasFile(fp)) {
             if (onlyIfAbsent) {
                 kept.push(rel)
                 return
@@ -316,8 +329,7 @@ let initProject = (opt = {}) => {
             }
         }
         if (!dry) {
-            fs.mkdirSync(path.dirname(fp), { recursive: true })
-            fs.writeFileSync(fp, text, 'utf8')
+            writeTextReq(fp, text, `can not write ${rel}`)
         }
         written.push(rel)
     }
@@ -335,7 +347,7 @@ let initProject = (opt = {}) => {
         let ref = refContract
         let fpC = path.join(fdRoot, 'docs', 'pick-contract.md')
         let fpSide = path.join(fdRoot, 'docs', 'pick-contract.pkg.md')
-        if (!fs.existsSync(fpC)) {
+        if (!hasFile(fpC)) {
             put('docs/pick-contract.md', ref)
         }
         else if (lfOf(fs.readFileSync(fpC, 'utf8')) === lfOf(ref)) {

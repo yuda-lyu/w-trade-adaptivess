@@ -169,7 +169,7 @@ describe('派工:結果之 error 欄經本庫之秘密清單遮罩(R-RUN-8 ⑧;�
         let src = fs.readFileSync(path.join(FD_ROOT, 'src', 'arsi', 'dispatchers.mjs'), 'utf8')
         assert.equal((src.match(/errs\.push\(/g) || []).length, 1, '記入 errs 之處只有一處')
         assert.ok(/errs\.push\(\{ model: info\.model, error: errTextOf\(r\.error, secrets\)/.test(src))
-        assert.ok(/let errTextOf = \(e, secrets, opt\) => \{\s*let \{ max = 300, firstLine = false \} = isPlain\(opt\) \? opt : \{\}\s*let s = maskDiagText\(String\(e \|\| ''\), secrets\)\s*return \(firstLine \? s\.split\('\\n'\)\[0\] : s\)\.slice\(0, max\)/.test(src), '先遮(maskDiagText)再截(.slice)')
+        assert.ok(/let errTextOf = \(e, secrets, opt\) => \{\s*let \{ max = 300, firstLine = false \} = isPlain\(opt\) \? opt : \{\}\s*let s = maskDiagText\(String\(e \|\| ''\), secrets\)\s*s = firstLine \? s\.split\('\\n'\)\[0\] : s\s*(?:\/\/.*\s*)*return iseint\(max, \{ use: 'count' \}\) \? cutText\(s, max\) : s\.slice\(0, max\)/.test(src), '先遮(maskDiagText)再截(cutText;長度無效者 .slice)')
         assert.ok(!/String\(r\.error \|\| ''\)\.slice\(0, 300\)/.test(src), '舊寫法(先截,不遮)不再出現')
     })
 })

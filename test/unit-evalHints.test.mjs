@@ -412,6 +412,18 @@ describe('迴圈檢查之兩條機械提示:單峰交付、選集與他節點相
         }
         let id8 = (x, k) => x.ids[k].slice(0, 8)
 
+        it('做夢之審計範圍表之自報 S:數字與數字字串照列;未填或不是數值者為「未報」(規則 R-REC-58)', async () => {
+            let x = mk({ del: 5 })
+            let S2 = x.docOf(2).results.claimed.S
+            for (let [k, S] of [[2, String(S2)], [3, 'abc'], [4, null]]) {
+                let d = x.docOf(k)
+                x.P.records.putNodeDoc({ ...d, results: { ...d.results, claimed: { S } } })
+            }
+            await x.P.domain.hooks.afterRound({ round: 2, nodes: N.filter((n) => n.round === 2).map((n) => x.P.rsi.store.getNode(x.ids[n.k])) })
+            let cellOf = (k) => x.briefs[0].split('\n').find((l) => l.startsWith(`| \`${x.ids[k]}\` |`)).split(' | ')[8]
+            assert.deepEqual([2, 3, 4].map(cellOf), [String(S2), '未報', '未報'])
+        })
+
         it('輪末鉤子:派做夢之前重產本輪之節點(做夢之審計範圍表之迴圈檢查欄帶之);處置之後再重產(被刪除之對方之提示移除);較早之輪之節點不在輪末重寫', async () => {
             let x = mk({ del: 5 })
             let before1 = x.jsonText(1)

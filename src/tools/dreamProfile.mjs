@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { settingsOrExit, cliGuard } from '../cfg.mjs'
 import { rsiNumOf } from '../arsi/rsiNums.mjs'
+import { cutText } from '../arsi/cutText.mjs'
 
 //命令列只認一個位置引數(輪次; TOOL_FLAGS.dreamProfile): 任何旗標、多餘之位置引數一律拒收(離開碼 2; 於讀設定之前; 訊息固定、不帶輸入值)
 cliGuard('dreamProfile')
@@ -109,5 +110,5 @@ for (let e of evs) {
     }
     seen.add(b)
     let s = typeof e.input.command === 'string' ? e.input.command : String(e.input.file_path || e.input.filePath || e.input.pattern || '')
-    console.log(`  +${b * 5} 分 ${kindOf(e)}: ${s.replace(/\s+/g, ' ').slice(0, 140)}`)
+    console.log(`  +${b * 5} 分 ${kindOf(e)}: ${cutText(s.replace(/\s+/g, ' '), 140)}`)
 }

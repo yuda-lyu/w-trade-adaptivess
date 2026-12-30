@@ -1,5 +1,5 @@
 import { settingsOrExit, cliGuard } from '../cfg.mjs'
-import { takeRoundLockOrExit } from '../arsi/roundLock.mjs'
+import { takeRoundLockOrExit, shownOf } from '../arsi/roundLock.mjs'
 import { buildPickStore } from '../domain/pickStore.mjs'
 import { P as PI, isIntegrityError } from '../eval/intrinsics.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
@@ -20,7 +20,7 @@ cliGuard('pickStore')
 let crossNote = (c) => (!c ? '' : (c.invalid ? ';其他標的之正負號檔之形狀不合(未列)' : `;已有其他標的正負號者 ${c.signed} 個${c.ignored ? `(檔內不是正負號而忽略之值 ${c.ignored} 個)` : ''}`))
 let st = settingsOrExit()
 takeRoundLockOrExit(st.rsi.root, (lock) => {
-    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)
+    console.error(`輪次進行中(pid ${shownOf(lock.pid)}): 請於輪次結束後再執行`)
 })
 let r
 try {

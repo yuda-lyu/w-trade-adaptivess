@@ -15,6 +15,7 @@ import { writeJson } from '../engineProtocol.mjs'
 import { makeProjectOrExit, rankKeyOf, contentOf } from '../domain/domain.mjs'
 import { decideArgsOf } from '../domain/armCatalog.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
+import { cutText } from '../arsi/cutText.mjs'
 
 //agent(ARSI_AGENT_ROLE = node / dream)⇒ 拒跑(離開碼 2; 於任何寫入之前; 規則 R-RUN-11)
 guardEntry('fakeRound')
@@ -556,7 +557,7 @@ console.log('做夢方向之處置:', JSON.stringify((Pj.records.getDreamDoc(rou
             else {
                 //有該診斷之檔、第一個節點有其值而不是正常之結果: 為錯誤(診斷載入失敗或執行拋錯; 帶 error), 或非 undefined 之假值(null、0、false 等; 評估器不產生, 同改前視為失敗)
                 //  ⇒ 不是略過 —— 為失敗(離開碼 15; 同改前); 文字對 null 等值安全(假值不取 .error)
-                info = { valueError: `該節點之值為錯誤: ${(orig && orig.error ? String(orig.error).split('\n')[0] : `非診斷之結果(${JSON.stringify(orig)})`).slice(0, 120)}` }
+                info = { valueError: `該節點之值為錯誤: ${cutText(orig && orig.error ? String(orig.error).split('\n')[0] : `非診斷之結果(${JSON.stringify(orig)})`, 120)}` }
             }
             //②之二 自備之假診斷(不依賴使用端之共用工具區; 名稱為中性之 fakeProbe): 於假共用工具區放一個診斷檔(使迴圈端認得此診斷名), 補算之評估(原為 g_eval.mjs 之子行程;
             //  其載入之共用工具區為專案之正式者)以替身 runEval 取代 —— 替身回「正本之選集指紋 + 假診斷之值」之結果檔; 只驗補算之接線(extFill → fill → 併入樹與節點文件 → 補算檔):

@@ -15,6 +15,7 @@ import { postfitInfoOf, memberInfoOf, FILL_DIR } from './fillPlan.mjs'
 import { pickHashOf, evaluatorFpOf, readFill } from './fillKeys.mjs'
 import { recentDiagOf } from './diagRead.mjs'
 import { phaseCountOf, phaseText, phaseCountOfAll } from './factsText.mjs'
+import { cutText } from '../arsi/cutText.mjs'
 
 //共同儲存「自適應挑選策略」區(規則 R-REC-25): <狀態根>/picks/
 //  目的: 各節點(探索與驗證皆含)交付之挑選模組統一歸檔 —— 程式碼之逐位複本 + 由迴圈以同一評估器重跑所得之回測期績效與必要之欄位,
@@ -169,7 +170,7 @@ let crossOf = (file) => {
 }
 
 let num = (v, d = 2) => (typeof v === 'number' && Number.isFinite(v) ? Number(v.toFixed(d)) : null)
-let clip = (s, n) => (typeof s === 'string' && s.trim() ? s.trim().replace(/\s+/g, ' ').slice(0, n) : null)
+let clip = (s, n) => (typeof s === 'string' && s.trim() ? cutText(s.trim().replace(/\s+/g, ' '), n) : null)
 let WRITE_MSG = 'can not write shared store file'
 
 //writeStore, 寫入共同儲存區之一檔(write 為實際之寫入): 寫不成 ⇒ 先印一列檔名(拋出者為固定訊息, 看不出是哪一檔; 只印檔名與節點, 不印路徑)再拋原錯誤

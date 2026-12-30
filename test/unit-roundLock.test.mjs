@@ -30,8 +30,8 @@ let ENTRIES = [
     { name: 'tools/exposure.mjs', rel: ['src', 'tools', 'exposure.mjs'], args: () => ['--node', 'zzzzzz', '--why', '測試'], code: 2, writes: false, msg: 'tool' },
     { name: 'tools/formSet.mjs', rel: ['src', 'tools', 'formSet.mjs'], args: () => ['--node', 'zzzzzz', '--form', 'none', '--why', '測試'], code: 2, writes: false, msg: 'tool' },
     //armDecide: 持有者審定 P001(寫入後於結束時暫停); 持有期間之第二次呼叫審定另一筆待審之 P002(同一筆已被審定者於取鎖之前即以離開碼 2 拒絕, 不是鎖之效果)
-    { name: 'tools/armDecide.mjs(通過)', rel: ['src', 'tools', 'armDecide.mjs'], args: () => ['--id', 'P001', '--accept', '--why', '測試'], args2: () => ['--id', 'P002', '--accept', '--why', '測試'], seed: true, code: 0, writes: true, msg: 'tool' },
-    { name: 'tools/armDecide.mjs(不採)', rel: ['src', 'tools', 'armDecide.mjs'], args: () => ['--id', 'P001', '--reject', '--why', '測試'], args2: () => ['--id', 'P002', '--reject', '--why', '測試'], seed: true, code: 0, writes: true, msg: 'tool' },
+    { name: 'tools/armDecide.mjs(通過)', rel: ['src', 'tools', 'armDecide.mjs'], args: () => ['--id', 'P001', '--accept', '--why', '測試'], args2: () => ['--id', 'P002', '--accept', '--why', '測試'], seed: true, code: 0, writes: true, msg: 'tool', busy: '請於輪次結束後再通過' },
+    { name: 'tools/armDecide.mjs(不採)', rel: ['src', 'tools', 'armDecide.mjs'], args: () => ['--id', 'P001', '--reject', '--why', '測試'], args2: () => ['--id', 'P002', '--reject', '--why', '測試'], seed: true, code: 0, writes: true, msg: 'tool', busy: '請於輪次結束後再不採' },
     //排程第 655 項 ①: 共同儲存區(<狀態根>/picks/)與搜尋地圖(<狀態根>/SEARCH_MAP.md)之重產; 無引數 / --quiet, 執行成功(離開碼 0)
     { name: 'tools/pickStore.mjs', rel: ['src', 'tools', 'pickStore.mjs'], args: () => [], code: 0, writes: true, msg: 'tool' },
     { name: 'tools/searchMap.mjs', rel: ['src', 'tools', 'searchMap.mjs'], args: () => ['--quiet'], code: 0, writes: true, msg: 'tool' },
@@ -67,11 +67,75 @@ describe('寫入型入口取輪次鎖(R-RUN-15;排程第 622 項 ②)', function
     }
     let busyOk = (e, r, pid) => {
         let text = e.msg === 'rsi' ? r.out.join('\n') : r.err
-        let re = e.msg === 'rsi' ? /未執行: 有輪次或另一次重算執行中\(pid (\d+);自 \S+\);等它結束再\S+/ : /輪次進行中\(pid (\d+)\): /
+        let re = e.msg === 'rsi' ? /未執行: 有輪次或另一次重算執行中\(pid (\d+);自 \d{4}-\S+\);等它結束再\S+/ : /輪次進行中\(pid (\d+)\): /
         let m = re.exec(text)
         assert.ok(m, `被擋之訊息(${e.msg}): ${text.slice(0, 300)}`)
         assert.equal(Number(m[1]), pid, '訊息所列之 pid 為持有者')
+        assert.ok(!e.busy || text.includes(e.busy), `${e.name}: ${text.slice(0, 300)}`)
     }
+
+    it('鎖檔剛建立而尚無內容(沒有持有者之資料)⇒ 各入口照樣不執行(離開碼 3), 訊息寫「pid 未知」', () => {
+        let { root, lockFp } = mk({ args: () => [], seed: true })
+        fs.mkdirSync(path.dirname(lockFp), { recursive: true })
+        fs.writeFileSync(lockFp, '')
+        //修改時刻在將來 ⇒ 檢查期間皆視為建立中
+        let at = new Date(Date.now() + 3600000)
+        fs.utimesSync(lockFp, at, at)
+        let W = '未執行: 有輪次或另一次重算執行中(pid 未知;自 未知);'
+        let rsi = ['src', 'cli', 'rsi.mjs']
+        let cases = [
+            [rsi, ['--mode', 'board'], W],
+            [rsi, ['--mode', 'round'], '本次不啟動: 已有輪次執行中(pid 未知;自 未知)'],
+            [rsi, ['--mode', 'reverify', '--why', '測試'], W],
+            [rsi, ['--mode', 'extfill'], W],
+            [rsi, ['--mode', 'fill'], W],
+            [rsi, ['--mode', 'frontier', '--close', 'A01_nt', '--why', '測試'], '未執行: 有輪次或重算執行中(pid 未知);等它結束再結案\n'],
+            ...ENTRIES.filter((e) => e.msg === 'tool' && !e.fresh).map((e) => [e.rel, e.args(root), '輪次進行中(pid 未知): ']),
+        ]
+        for (let [rel, args, msg] of cases) {
+            let r = runEntry(root, rel, args)
+            let text = `${r.out.join('\n')}\n${r.err}`
+            assert.equal(r.status, 3, `${rel[2]} ${args.join(' ')}: ${text.slice(0, 300)}`)
+            assert.ok(text.includes(msg), `${rel[2]} ${args.join(' ')}: ${text.slice(0, 300)}`)
+        }
+        assert.equal(fs.statSync(lockFp).size, 0, '他人之鎖檔不動')
+    })
+
+    it('鎖之持有者仍在而心跳已逾時 ⇒ 起輪不執行(離開碼 3), 訊息列持有者之 pid、起始時刻與最後心跳;鎖檔不動', () => {
+        let { root, lockFp } = mk({ args: () => [], seed: true })
+        fs.mkdirSync(path.dirname(lockFp), { recursive: true })
+        let old = new Date(Date.now() - 25200000).toISOString()
+        let text = JSON.stringify({ pid: process.pid, token: 'x', startedAt: 's', beatAt: old })
+        fs.writeFileSync(lockFp, text)
+        let r = runEntry(root, ['src', 'cli', 'rsi.mjs'], ['--mode', 'round'])
+        assert.equal(r.status, 3, `${r.out.join('\n')}\n${r.err}`.slice(0, 300))
+        assert.ok(r.out.join('\n').includes(`本次不啟動: 鎖檔之行程(pid ${process.pid};自 s)仍在而心跳已逾時(最後 ${old}),疑似卡住`), r.out.join('\n').slice(0, 300))
+        assert.equal(fs.readFileSync(lockFp, 'utf8'), text)
+    })
+
+    it('鎖之持有者仍在執行(心跳未逾時)⇒ 起輪、重算、補算、結案、改掛皆不執行(離開碼 3), 訊息列持有者之 pid 與起始時刻;鎖檔不動', () => {
+        let { root, lockFp } = mk({ args: () => [], seed: true })
+        fs.mkdirSync(path.dirname(lockFp), { recursive: true })
+        let text = JSON.stringify({ pid: process.pid, token: 'x', startedAt: 's', beatAt: new Date().toISOString() })
+        fs.writeFileSync(lockFp, text)
+        let W = `未執行: 有輪次或另一次重算執行中(pid ${process.pid};自 s);等它結束再`
+        let WF = `未執行: 有輪次或重算執行中(pid ${process.pid});等它結束再`
+        let cases = [
+            [['--mode', 'round'], `本次不啟動: 已有輪次執行中(pid ${process.pid};自 s)`],
+            [['--mode', 'reverify', '--why', '測試'], `${W}重算`],
+            [['--mode', 'extfill'], `${W}補算`],
+            [['--mode', 'fill'], `${W}補算`],
+            [['--mode', 'frontier', '--close', 'A01_nt', '--why', '測試'], `${WF}結案`],
+            [['--mode', 'frontier', '--rearm', 'A01_nt', '--to', 'A02_ntPit', '--why', '測試'], `${WF}改掛`],
+            [['--mode', 'frontier', '--close', 'A04_act', '--rearm', 'A01_nt', '--to', 'A02_ntPit', '--why', '測試'], `${WF}結案與改掛`],
+        ]
+        for (let [args, msg] of cases) {
+            let r = runEntry(root, ['src', 'cli', 'rsi.mjs'], args)
+            assert.equal(r.status, 3, `${args.join(' ')}: ${r.out.join('\n')}\n${r.err}`.slice(0, 300))
+            assert.ok(r.out.includes(msg), `${args.join(' ')}: ${r.out.join('\n').slice(0, 300)}`)
+        }
+        assert.equal(fs.readFileSync(lockFp, 'utf8'), text)
+    })
 
     for (let e of ENTRIES) {
         it(`${e.name}: 持有至結束、首次寫入前已取得;持有期間再起同一入口 ⇒ 離開碼 3、不寫檔;持有者結束後鎖檔不殘留、可再執行`, async () => {
@@ -197,7 +261,7 @@ describe('寫入型入口取輪次鎖(R-RUN-15;排程第 622 項 ②)', function
         for (let f of ['armDecide', 'armInactive', 'exposure', 'formSet', 'pickStore', 'searchMap']) {
             //註解內提到 peekRunLock(說明「原」之行為)不計: 只看程式碼
             let s = read('src', 'tools', `${f}.mjs`)
-            assert.ok(/import \{ takeRoundLockOrExit \} from '\.\.\/arsi\/roundLock\.mjs'/.test(s), `${f}: 匯入`)
+            assert.ok(/import \{ takeRoundLockOrExit, shownOf \} from '\.\.\/arsi\/roundLock\.mjs'/.test(s), `${f}: 匯入`)
             assert.equal((s.match(/takeRoundLockOrExit\(/g) || []).length, 1, `${f}: 取鎖一處`)
             assert.ok(!/peekRunLock/.test(s.replace(/\/\/.*$/gm, '')), `${f}: 不再只 peekRunLock`)
         }

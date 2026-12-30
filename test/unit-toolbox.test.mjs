@@ -1,11 +1,13 @@
 import assert from 'assert/strict'
 import fs from 'fs'
 import path from 'path'
-import { createToolbox } from '../src/arsi/toolbox.mjs'
+import * as TB from '../src/arsi/toolbox.mjs'
 import { makeToolboxRules, TB_TRIGGER } from '../src/domain/toolboxRules.mjs'
 import { makeTmp } from './tools/synthLedger.mjs'
 
 
+//以命名空間取得(修前之複本無 listsFile 時, 本檔仍可載入)
+let { createToolbox, listsFile } = TB
 //共用工具區之機械檢查(src/arsi/toolbox.mjs 檔頭之規則 ①~④; R-TB-1): 快照、差異、逐檔檢查與還原、索引一致性
 describe('toolbox:共用工具區之機械檢查', function () {
     let t
@@ -58,6 +60,32 @@ describe('toolbox:共用工具區之機械檢查', function () {
         assert.deepEqual([r.ok, r.reverted, r.issues, r.changed.added], [false, [], ['索引未列 snippets/a.mjs'], ['snippets/a.mjs']])
         put('README.md', '# 索引\nsnippets/a.mjs\n')
         assert.equal(tb.check(snap).ok, true)
+    })
+
+    it('索引是否列有該檔以整個檔名為準(R-TB-7):只列出名稱包含它之他檔者不算;./ 與上層資料夾之寫法算;兩處共用同一判定', () => {
+        //規則: 前一字元為英數、底線、連字號、點者不算; 後一字元為英數、底線、連字號者不算
+        let rel = 'diag/a.mjs'
+        let OK = ['diag/a.mjs', '`diag/a.mjs`', '| x | diag/a.mjs |', './diag/a.mjs', 'rsi/toolbox/diag/a.mjs', '用diag/a.mjs。', '(diag/a.mjs)', 'diag/a.mjs, diag/b.mjs', '用 diag/a.mjs.', 'x-diag/a.mjs 與 diag/a.mjs']
+        let NG = ['', 'my-diag/a.mjs', 'xdiag/a.mjs', '_diag/a.mjs', '9diag/a.mjs', '.diag/a.mjs', 'diag/a.mjsx', 'diag/a.mjs2', 'diag/a.mjs_old', 'diag/a.mjs-old', 'diag/a_mjs', 'diag/aXmjs', 'Diag/a.mjs']
+        for (let s of OK) {
+            assert.equal(listsFile(s, rel), true, s)
+        }
+        for (let s of NG) {
+            assert.equal(listsFile(s, rel), false, s)
+        }
+        assert.equal(listsFile('diag/a+(1)[2].mjs', 'diag/a+(1)[2].mjs'), true, '檔名含正規式之特殊字元')
+        //接線: 工具區之索引一致性與「依情境找工具」一節
+        let { checkIndex } = makeToolboxRules({ privateRoot: path.join(t.dir, 'private') })
+        let tb = createToolbox({ dir, indexSeed: 'i' })
+        put('diag/a.mjs', '1')
+        put('diag/data.mjs', '1')
+        let idx = (s) => `# 索引\n\n${TB_TRIGGER}\n\n- ${s}\n`
+        put('README.md', idx('my-diag/a.mjs、diag/data.mjs'))
+        assert.deepEqual(tb.inspect().issues, ['索引未列 diag/a.mjs'])
+        assert.deepEqual(checkIndex({ text: idx('my-diag/a.mjs、diag/data.mjs'), files: ['diag/a.mjs', 'diag/data.mjs'] }), ['「依情境找工具」一節未涵蓋 1 個檔: diag/a.mjs'])
+        put('README.md', idx('./diag/a.mjs、rsi/toolbox/diag/data.mjs'))
+        assert.deepEqual(tb.inspect().issues, [])
+        assert.deepEqual(checkIndex({ text: idx('./diag/a.mjs、rsi/toolbox/diag/data.mjs'), files: ['diag/a.mjs', 'diag/data.mjs'] }), [])
     })
 
     it('check:副檔名不合、超過大小、專案注入之 checkFile 不過 ⇒ 該檔還原(新增者刪除、修改者回到快照之內容),其餘照留', () => {

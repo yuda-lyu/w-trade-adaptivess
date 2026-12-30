@@ -1,5 +1,6 @@
 import { settingsOrExit, argStrOf, cliGuard } from '../cfg.mjs'
-import { takeRoundLockOrExit } from '../arsi/roundLock.mjs'
+import { takeRoundLockOrExit, shownOf } from '../arsi/roundLock.mjs'
+import { cutText } from '../arsi/cutText.mjs'
 import { makeProjectOrExit } from '../domain/domain.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 
@@ -45,7 +46,7 @@ if (!P.exposureOn) {
     process.exit(2)
 }
 takeRoundLockOrExit(st.rsi.root, (lock) => {
-    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)
+    console.error(`輪次進行中(pid ${shownOf(lock.pid)}): 請於輪次結束後再執行`)
 })
 let hits = executed().filter((n) => n.id.startsWith(key))
 if (hits.length !== 1) {
@@ -68,9 +69,9 @@ if (!undo && !sel) {
     console.error(`節點 ${n.id.slice(0, 8)} 無選集指紋: 放行無從綁定`)
     process.exit(2)
 }
-let rec = undo ? null : { selHash: sel, why: why.trim().slice(0, 300), at: new Date().toISOString() }
+let rec = undo ? null : { selHash: sel, why: cutText(why.trim(), 300), at: new Date().toISOString() }
 let before = { S: n.score ? n.score.S : null, ladder: n.score ? n.score.ladder : null }
-let after = P.rsi.setEvidence(n.id, { exposureRelease: rec }, { ref: '主控(tools/exposure.mjs)', note: why.trim().slice(0, 300) })
+let after = P.rsi.setEvidence(n.id, { exposureRelease: rec }, { ref: '主控(tools/exposure.mjs)', note: cutText(why.trim(), 300) })
 if ((after.score ? after.score.S : null) !== before.S || (after.score ? after.score.ladder : null) !== before.ladder) {
     console.error(`**分數變了**(S ${before.S} → ${after.score ? after.score.S : null};階梯 ${before.ladder} → ${after.score ? after.score.ladder : null}): 放行不應影響計分, 請查 domain.score`)
     process.exit(1)

@@ -4,6 +4,7 @@ import { settingsOrExit, argStrOf, cliGuard } from '../cfg.mjs'
 import { loadLedger } from '../eval/ledger.mjs'
 import { trainFromBarOf, checkEvalSettings, periodAt, configMsgOf } from '../eval/barGrid.mjs'
 import { libReportOf, libTextOf, LIB_DIR_HI, LIB_DIR_LO } from '../domain/libStats.mjs'
+import { cutText } from '../arsi/cutText.mjs'
 
 //agent(ARSI_AGENT_ROLE = node / dream)⇒ 一律拒跑(離開碼 2; 於讀設定之前): 本工具之輸出含評估期內全庫之統計(事後資訊), 只供主控(規則 R-RUN-11、R-EV-48)
 guardEntry('libCheck')
@@ -41,7 +42,7 @@ try {
     L = loadLedger(st.eval.ledgerDir)
 }
 catch (err) {
-    console.log(`ERROR 無法載入評估帳本(settings.eval.ledgerDir;${getErrorMessage(err).split('\n')[0].slice(0, 200)});請先建帳本: node g_build.mjs`)
+    console.log(`ERROR 無法載入評估帳本(settings.eval.ledgerDir;${cutText(getErrorMessage(err).split('\n')[0], 200)});請先建帳本: node g_build.mjs`)
     process.exit(2)
 }
 let barMs = L.meta.barHours * 3600000

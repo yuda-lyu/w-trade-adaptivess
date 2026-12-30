@@ -1,8 +1,9 @@
 import { settingsOrExit, argStrOf, cliGuard } from '../cfg.mjs'
-import { takeRoundLockOrExit } from '../arsi/roundLock.mjs'
+import { takeRoundLockOrExit, shownOf } from '../arsi/roundLock.mjs'
 import { makeProjectOrExit } from '../domain/domain.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 import { FORMS, formLabelOf } from '../arsi/records.mjs'
+import { cutText } from '../arsi/cutText.mjs'
 
 //agent(ARSI_AGENT_ROLE = node / dream)⇒ 帶任何引數(補記、清除)者拒跑(離開碼 2; 於組裝專案與任何寫入之前; 規則 R-RUN-11); 無引數之列出照常
 guardEntry('formSet')
@@ -46,7 +47,7 @@ if (typeof key !== 'string' || typeof formArg !== 'string' || typeof why !== 'st
     process.exit(2)
 }
 takeRoundLockOrExit(st.rsi.root, (lock) => {
-    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)
+    console.error(`輪次進行中(pid ${shownOf(lock.pid)}): 請於輪次結束後再執行`)
 })
 let hits = executed().filter((n) => n.id.startsWith(key))
 if (hits.length !== 1) {
@@ -58,7 +59,7 @@ let n = hits[0]
 //--form 之值已由 cliGuard 核對(mechanism / clue / none; 去頭尾空白後比對); none = 清除
 let fv = formArg.trim() === 'none' ? null : formArg.trim()
 let before = { S: n.score ? n.score.S : null, ladder: n.score ? n.score.ladder : null, form: P.formOf(n) }
-let after = P.rsi.setEvidence(n.id, { form: fv }, { ref: '主控(tools/formSet.mjs)', note: why.trim().slice(0, 300) })
+let after = P.rsi.setEvidence(n.id, { form: fv }, { ref: '主控(tools/formSet.mjs)', note: cutText(why.trim(), 300) })
 if ((after.score ? after.score.S : null) !== before.S || (after.score ? after.score.ladder : null) !== before.ladder) {
     console.error(`**分數變了**(S ${before.S} → ${after.score ? after.score.S : null};階梯 ${before.ladder} → ${after.score ? after.score.ladder : null}): 形式不應影響計分, 請查 domain.score`)
     process.exit(1)
@@ -66,7 +67,7 @@ if ((after.score ? after.score.S : null) !== before.S || (after.score ? after.sc
 //節點文件同步(渲染於「審計」一節之末; 審計當時所定者照留, 以本列為準)
 let doc = P.records.getNodeDoc(n.id)
 if (doc) {
-    doc.control = { ...(doc.control || {}), form: { form: fv, why: why.trim().slice(0, 300), at: new Date().toISOString() } }
+    doc.control = { ...(doc.control || {}), form: { form: fv, why: cutText(why.trim(), 300), at: new Date().toISOString() } }
     P.records.putNodeDoc(doc)
 }
 let b = P.writeBoard()

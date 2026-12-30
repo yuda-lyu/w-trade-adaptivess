@@ -450,6 +450,8 @@ describe('w-dispatch-ai 版本不足:命令列與工具之入口(X1、X2)', func
         let fpSt = path.join(root, 'settings.json')
         let stText = fs.readFileSync(fpSt, 'utf8')
         let envText = fs.readFileSync(path.join(root, '.env'), 'utf8')
+        //派工之標準輸出 450 字(各 3 字皆不同): 末段為最後 300 字, 不加省略記號
+        let stdout = Array.from({ length: 150 }, (_, i) => String(i).padStart(3, '0')).join('')
         let run = (quotaMaxPercent) => {
             let st = JSON.parse(stText)
             st.rsi.preflight = { quotaMaxPercent }
@@ -468,7 +470,7 @@ describe('w-dispatch-ai 版本不足:命令列與工具之入口(X1、X2)', func
                 '    providers: [{ id: \'ocgo:opencode-go/deepseek-v4.1-flash\', provider: \'opencode-go\', envVar: \'OPENCODE_GO_KEYS\', model: \'m\' }],',
                 '    readEnvFile: (fp) => ({ OPENCODE_GO_KEYS: fs.readFileSync(fp, \'utf8\') }),',
                 '    opencodeGoUsage: async () => ({ ok: true, usage: { monthly: { percent: 60, resetsAt: \'2026-01-01T00:00:00Z\' } } }),',
-                '    dispatchOpencode: async (prompt, opts) => { rec({ key: opts.key, cwd: opts.cwd }); return { ok: true, stdout: \'done\' } },',
+                `    dispatchOpencode: async (prompt, opts) => { rec({ key: opts.key, cwd: opts.cwd }); return { ok: true, stdout: '${stdout}' } },`,
                 '}',
                 '',
             ].join('\n'), 'utf8')
@@ -476,10 +478,12 @@ describe('w-dispatch-ai 版本不足:命令列與工具之入口(X1、X2)', func
             assert.equal(low.r.status, 0, low.r.err.slice(0, 400))
             assert.deepEqual(low.calls, [], '用量 60% 達門檻 50% ⇒ 不派')
             assert.ok(low.line.startsWith('[node] ok false ') && low.line.includes('用量已達 50%'), low.line)
+            assert.ok(low.r.out.map((x) => x.trim()).includes('[node] stdout 末段:'), `沒有標準輸出者末段為空: ${low.r.out.join('|').slice(0, 400)}`)
             let high = run(70)
             assert.equal(high.r.status, 0, high.r.err.slice(0, 400))
             assert.deepEqual(high.calls.map((c) => [c.key, path.resolve(c.cwd).toLowerCase()]), [['k-smoke', path.resolve(root).toLowerCase()]])
             assert.ok(high.line.startsWith('[node] ok true '), high.line)
+            assert.ok(high.r.out.includes(`[node] stdout 末段: ${stdout.slice(-300)}`), high.r.out.join('|').slice(0, 800))
         }
         finally {
             fs.writeFileSync(fpSt, stText, 'utf8')

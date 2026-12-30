@@ -3,6 +3,8 @@ import { spawnSync } from 'child_process'
 import mdGetSections from 'wsemi/src/mdGetSections.mjs'
 import { scanPick, scanSnippet, stripComments } from '../eval/pickLoader.mjs'
 import { contentHits } from './verify.mjs'
+import { listsFile } from '../arsi/toolbox.mjs'
+import { cutText } from '../arsi/cutText.mjs'
 import { FD_ROOT } from '../cfg.mjs'
 
 
@@ -109,7 +111,7 @@ let makeToolboxRules = ({ privateRoot }) => {
             e.push(`檔須放在 ${TB_DIRS.map((d) => `${d}/`).join('、')} 之一`)
             return e
         }
-        let hits = contentHits(src, privateRoot)
+        let hits = contentHits(src, privateRoot, true, FD_ROOT)
         if (hits.length) {
             e.push(`含禁區字樣: ${hits.join('、')}`)
         }
@@ -118,7 +120,7 @@ let makeToolboxRules = ({ privateRoot }) => {
         }
         let ck = spawnSync(process.execPath, ['--check', path.resolve(abs)], { windowsHide: true, timeout: 30000, encoding: 'utf8' })
         if (ck.status !== 0) {
-            e.push(`語法錯誤: ${String(ck.stderr || ck.error || '').split('\n').filter((l) => /Error/.test(l))[0] || '(node --check 未通過)'}`.slice(0, 200))
+            e.push(cutText(`語法錯誤: ${String(ck.stderr || ck.error || '').split('\n').filter((l) => /Error/.test(l))[0] || '(node --check 未通過)'}`, 200))
         }
         if (top === 'snippets') {
             let s = scanSnippet(src)
@@ -145,7 +147,7 @@ let makeToolboxRules = ({ privateRoot }) => {
                 let t = spawnSync(process.execPath, [path.join(FD_ROOT, 'g_eval.mjs'), '--pick', path.join(FD_ROOT, 'examples', 'pick_example.mjs'), '--ext-test', path.resolve(abs), '--no-log'], { cwd: FD_ROOT, windowsHide: true, timeout: 300000, encoding: 'utf8', env: { ...process.env, ARSI_HARNESS: '1' } })
                 let line = String(t.stdout || '').split('\n').filter((l) => /^EXT_(OK|FAIL)/.test(l)).slice(-1)[0] || ''
                 if (t.status !== 0 || !/^EXT_OK/.test(line)) {
-                    e.push(`擴充診斷試跑未過: ${line || (t.error ? `逾時或無法執行(${String(t.error.message || t.error).slice(0, 80)})` : `離開碼 ${t.status}`)}`.slice(0, 300))
+                    e.push(cutText(`擴充診斷試跑未過: ${line || (t.error ? `逾時或無法執行(${cutText(String(t.error.message || t.error), 80)})` : `離開碼 ${t.status}`)}`, 300))
                 }
             }
         }
@@ -166,7 +168,7 @@ let makeToolboxRules = ({ privateRoot }) => {
         if (!sec) {
             return [`索引缺「${TB_TRIGGER}」一節(一列一個情境:遇到什麼情況 → 用哪個檔)`]
         }
-        let miss = files.filter((f) => !sec.text.includes(f))
+        let miss = files.filter((f) => !listsFile(sec.text, f))
         return miss.length ? [`「依情境找工具」一節未涵蓋 ${miss.length} 個檔: ${miss.slice(0, 6).join('、')}${miss.length > 6 ? ' …' : ''}`] : []
     }
     //codeOf, 已發布之檔之改寫之比對內容(只比對 .mjs; 文件、資料檔與 metrics/ 第一層之擴充診斷不比對)

@@ -8,6 +8,7 @@ import { cfgNumOf, cfgKeyOf, cfgListOf, evalRunNumsOf, sectOf } from './cfgNum.m
 import { isProfile } from './profile.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
+import strTruncate from 'wsemi/src/strTruncate.mjs'
 import { timeStatOf, sideTimeOf, DAY_COLS } from './timeStat.mjs'
 
 const { ObjectFreeze, ObjectSeal, ObjectHasOwn, ReflectApply, ArrayIsArray, ArrayPrototypeJoin, ArrayBufferIsView, NumberCtor, NumberIsInteger, NumberIsFinite, MathFloor, MathRound, MathMax, MathMin, MathImul, StringCtor, JSONStringify, StructuredClone, ErrorCtor, MapPrototypeGet, MapPrototypeSet, MapPrototypeHas, MapPrototypeDelete, MapPrototypeKeys, MapIteratorNext, SetPrototypeGetSize, SetPrototypeValues, SetIteratorNext, TypedArrayPrototypeGetLength, TypedArrayPrototypeGetToStringTag, Int8ArrayCtor, Uint8ArrayCtor, Uint16ArrayCtor, Int32ArrayCtor, Uint32ArrayCtor, Float32ArrayCtor, Float64ArrayCtor } = P
@@ -972,7 +973,33 @@ let makeEvaluator = (L, cfg = {}) => {
     //    col 再帶 grp(Float64Array(N_GROUP * 4): 各子帳之 [單數, 損益, 已結單數, 獲利單數])時, 另把每張單歸到其策略所屬之子帳(未分帳者皆歸子帳 0; 規則 R-EV-33)
     //  ordKey(選配)= 同一進場棒之訊號先後所依之各策略次序(Uint32Array(n); 預設 = tie; 見 ordTieOf); 只影響逐訊號模擬之排序
     //  day(選配)= { slot, acc }(dayBufOf 所建; 時間誤差用; 規則 R-EV-64): 給定時把每張已下單之單依其**進場日**累加至 acc 之 [做多單數, 做多損益, 做空單數, 做空損益](第 d 日起於第 d * DAY_COLS 格; 損益之定義同 side: 只計已結之單); 不影響任何數字
-    let tagKeyOf = (t) => (t === null || t === undefined ? null : (typeof t === 'string' ? t : JSON.stringify(t)).slice(0, 40))
+    //tagKeyOf, tag 之歸類鍵: 字串原樣、其餘為其 JSON 文字(不截短: 截短會使不同之 tag 併為一類; 規則 R-EV-66 ①); 未給者 null
+    let tagKeyOf = (t) => (t === null || t === undefined ? null : (typeof t === 'string' ? t : JSON.stringify(t)))
+    //tagNamesOf, 各歸類鍵之輸出名稱(Map: 鍵 → 名稱; 規則 R-EV-66 ①): 120 字元以內者原樣; 更長者 = 前 100 字元(不切開代理對)+「…」+ 內容雜湊之前 8 碼, 與他名相同者加長雜湊(不同之鍵, 名稱必不同)
+    let tagNamesOf = (keys) => {
+        let names = new Map()
+        let used = new Set()
+        for (let k of keys) {
+            if (k.length <= 120) {
+                names.set(k, k)
+                used.add(k)
+            }
+        }
+        for (let k of keys) {
+            if (k.length > 120) {
+                let head = strTruncate(k, 100, { ellipsis: '' })
+                //以 UTF-16 之位元組雜湊: 不成對之代理碼元轉為 UTF-8 時會成為同一個字元
+                let h = crypto.createHash('sha1').update(k, 'utf16le').digest('hex')
+                let n = 8
+                while (used.has(`${head}…${h.slice(0, n)}`)) {
+                    n += 8
+                }
+                names.set(k, `${head}…${h.slice(0, n)}`)
+                used.add(names.get(k))
+            }
+        }
+        return names
+    }
     //inSim, 逐訊號模擬(有 accept 者)進行中: 不得重入 —— 模擬共用 closeL / closeS / closeP 等暫存, 擴充診斷之執行規則內再呼叫 simulate / replaceNull 會改到外層模擬之計數
     let inSim = false
     const REENTRY_MSG = '逐訊號模擬不得於執行規則(accept)之內再呼叫(simulate / replaceNull 之重入)'
@@ -2136,7 +2163,7 @@ let makeEvaluator = (L, cfg = {}) => {
 
     //sizeDistOf, 各決策之選集大小之分佈與 tag 之決策比例(席次型 / 關側型機制之作用頻率可直接核對, 不必由平均值反推)
     //  sizeDist { p10, p50, p90 }、emptyRate(空選集之決策比例)、
-    //  tags [{ tag(字串化, 至多 40 字), share }](依比例由高至低, **全部列出**; 逾 TAG_MAX(64)種者其餘併為末筆 { tag: '(其餘 N 種)', share, rest: true }; 全無 tag 則為空陣列)、
+    //  tags [{ tag(以完整內容歸類; 名稱之長度見 tagNamesOf), share }](依比例由高至低, **全部列出**; 逾 TAG_MAX(64)種者其餘併為末筆 { tag: '(其餘 N 種)', share, rest: true }; 全無 tag 則為空陣列)、
     //  tagKinds(相異 tag 之種數; 有 tag 才給)、
     //  tagStats { n, mean, p10, p50, p90 }(只在**全部** tag 皆為有限數值(數字, 或可解析為數字之字串)時給; 以決策為單位: n = 帶 tag 之決策數; 數值 tag 作診斷量時不必由所列之比例反推)
     //  只增輸出: 不影響選集、selHash 與任何績效數字
@@ -2153,7 +2180,7 @@ let makeEvaluator = (L, cfg = {}) => {
                 if (t === null || t === undefined) {
                     continue
                 }
-                let k = (typeof t === 'string' ? t : JSON.stringify(t)).slice(0, 40)
+                let k = tagKeyOf(t)
                 cnt.set(k, (cnt.get(k) || 0) + 1)
                 nTag++
                 if (allNum) {
@@ -2169,7 +2196,8 @@ let makeEvaluator = (L, cfg = {}) => {
         }
         let nDec = Math.max(1, sizes.length)
         let sorted = [...cnt.entries()].sort((a, b) => b[1] - a[1])
-        let tags = sorted.slice(0, TAG_MAX).map(([tag, c]) => ({ tag, share: r4(c / nDec) }))
+        let names = tagNamesOf([...cnt.keys()])
+        let tags = sorted.slice(0, TAG_MAX).map(([k, c]) => ({ tag: names.get(k), share: r4(c / nDec) }))
         if (sorted.length > TAG_MAX) {
             let rest = sorted.slice(TAG_MAX)
             tags.push({ tag: `(其餘 ${rest.length} 種)`, share: r4(rest.reduce((a, [, c]) => a + c, 0) / nDec), rest: true })
@@ -3175,7 +3203,7 @@ let makeEvaluator = (L, cfg = {}) => {
                 }
                 //第二段: 已比對內建物件
                 if (errText !== null) {
-                    ext[x.name] = { error: errText.split('\n')[0].slice(0, 300), ms: Date.now() - te }
+                    ext[x.name] = { error: strTruncate(errText.split('\n')[0], 300, { ellipsis: '' }), ms: Date.now() - te }
                     continue
                 }
                 try {
@@ -3186,7 +3214,7 @@ let makeEvaluator = (L, cfg = {}) => {
                     ext[x.name] = o2 && typeof o2 === 'object' && !Array.isArray(o2) ? { ...o2, ms: Date.now() - te } : { value: o2, ms: Date.now() - te }
                 }
                 catch (err) {
-                    ext[x.name] = { error: (getErrorMessage(err) || 'Error').split('\n')[0].slice(0, 300), ms: Date.now() - te }
+                    ext[x.name] = { error: strTruncate((getErrorMessage(err) || 'Error').split('\n')[0], 300, { ellipsis: '' }), ms: Date.now() - te }
                 }
             }
         }
@@ -3211,9 +3239,10 @@ let makeEvaluator = (L, cfg = {}) => {
                 }
             }
         }
-        let tagPerf = [...tagDec].sort((a, b) => b[1] - a[1]).map(([tag, c]) => {
-            let a = col.tags.get(tag) || { orders: 0, pnl: 0 }
-            return { tag, decisions: r4(c / nPh), orders: r4(a.orders / nPh), pnl: r4(a.pnl / nPh), pnlPerOrder: a.orders > 0 ? r4(a.pnl / a.orders) : 0 }
+        let tagNames = tagNamesOf([...tagDec.keys()])
+        let tagPerf = [...tagDec].sort((a, b) => b[1] - a[1]).map(([k, c]) => {
+            let a = col.tags.get(k) || { orders: 0, pnl: 0 }
+            return { tag: tagNames.get(k), decisions: r4(c / nPh), orders: r4(a.orders / nPh), pnl: r4(a.pnl / nPh), pnlPerOrder: a.orders > 0 ? r4(a.pnl / a.orders) : 0 }
         })
         if (tagPerf.length > TAG_MAX) {
             let rest = tagPerf.slice(TAG_MAX)

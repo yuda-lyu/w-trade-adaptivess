@@ -4,6 +4,12 @@ import crypto from 'crypto'
 import fsReadJson from 'wsemi/src/fsReadJson.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { objReq, strReq, rdOf, strOpt, numReq, fnOpt, badInput } from './inputs.mjs'
+import { cutText } from './cutText.mjs'
+
+
+//listsFile, 文字內是否列有該檔(相對路徑 rel): 前後須為邊界 —— 前一字元為英數、底線、連字號或點者、後一字元為英數、底線或連字號者, 是另一個檔名之一部分, 不算
+//  寫成 ./<rel> 或前加上層資料夾(…/<rel>)者算列有; 索引一致性(下之規則 ④)與專案規則之「依情境找工具」一節共用
+let listsFile = (text, rel) => new RegExp(`(?<![A-Za-z0-9_.-])${String(rel).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`).test(text)
 
 
 //共用工具區(toolbox): 節點與做夢共用之工具集 = 一個資料夾 + 一份索引; **由做夢 agent 統籌擴建**(收集節點自報之可共用輔助、整併、驗證、寫入、維護索引)
@@ -193,7 +199,7 @@ let createToolbox = (opt) => {
                 }
             }
             catch (err) {
-                probs.push(`檢查失敗: ${getErrorMessage(err).slice(0, 200)}`)
+                probs.push(`檢查失敗: ${cutText(getErrorMessage(err), 200)}`)
             }
         }
         return probs
@@ -210,7 +216,7 @@ let createToolbox = (opt) => {
         else {
             let idx = fs.readFileSync(fpIndex, 'utf8')
             for (let f of files) {
-                if (f.rel !== indexFile && !idx.includes(f.rel)) {
+                if (f.rel !== indexFile && !listsFile(idx, f.rel)) {
                     issues.push(`索引未列 ${f.rel}`)
                 }
             }
@@ -222,7 +228,7 @@ let createToolbox = (opt) => {
                     }
                 }
                 catch (err) {
-                    issues.push(`索引檢查失敗: ${getErrorMessage(err).slice(0, 200)}`)
+                    issues.push(`索引檢查失敗: ${cutText(getErrorMessage(err), 200)}`)
                 }
             }
         }
@@ -256,7 +262,7 @@ let createToolbox = (opt) => {
             let probs = fileProblems(rel)
             if (probs.length) {
                 restoreFile(snap, rel)
-                reverted.push({ rel, why: probs.join(';').slice(0, 400) })
+                reverted.push({ rel, why: cutText(probs.join(';'), 400) })
             }
         }
         //索引一致性(以還原後之現況為準)
@@ -288,5 +294,5 @@ let createToolbox = (opt) => {
 }
 
 
-export { createToolbox }
+export { createToolbox, listsFile }
 export default createToolbox

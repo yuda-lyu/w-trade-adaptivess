@@ -5,8 +5,10 @@ import { createRequire } from 'module'
 import genDiagStreamMasker from 'wsemi/src/genDiagStreamMasker.mjs'
 import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
 import { agentEnvOf } from './agentRole.mjs'
 import { entryLabelOf } from './agentLog.mjs'
+import { cutText } from './cutText.mjs'
 import { rsiNumOf } from './rsiNums.mjs'
 import { isPlain, objReq, strReq, rdOf, strOpt, boolOpt, agentsCheck } from './inputs.mjs'
 
@@ -61,7 +63,9 @@ let secretsOfWda = (wda, env) => secretsOf(env, [...new Set(['OPENCODE_GO_KEYS',
 let errTextOf = (e, secrets, opt) => {
     let { max = 300, firstLine = false } = isPlain(opt) ? opt : {}
     let s = maskDiagText(String(e || ''), secrets)
-    return (firstLine ? s.split('\n')[0] : s).slice(0, max)
+    s = firstLine ? s.split('\n')[0] : s
+    //max 為 Infinity(不截)或其他非長度之值者照字串之 slice(本函數永不拋)
+    return iseint(max, { use: 'count' }) ? cutText(s, max) : s.slice(0, max)
 }
 
 //makeErrText, 取得 errTextOf 之包裝供無派工器在手之呼叫端(g_rsi.mjs、tools/quota.mjs): 秘密清單同 makeDispatch(金鑰檔所列之全部金鑰), 只有失敗之路徑會呼叫, 呼叫時才讀

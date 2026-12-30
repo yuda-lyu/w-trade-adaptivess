@@ -5,6 +5,7 @@ import fs from 'fs'
 import path from 'path'
 import { pathToFileURL } from 'url'
 import { readJson, writeJson } from '../src/cfg.mjs'
+import * as filesMod from '../src/arsi/files.mjs'
 import { appendEvent } from '../src/events.mjs'
 import { readEvents, trailingFailures } from '../src/arsi/runner.mjs'
 import { createFileRecords } from '../src/arsi/records.mjs'
@@ -865,6 +866,38 @@ process.on('exit', () => {
             fixD()
             let r2 = run()
             assert.deepEqual([r2.out.length, r2.err], [4, ''], '兩輪皆列')
+        })
+
+        it('improveTrend:人工分類檔讀不成或內容不是物件 ⇒ 於標準錯誤列檔名,其餘照列;沒有該檔者不提示;完好者照套用', () => {
+            let { root, fixD } = mk('legacy')
+            fixD()
+            let fp = path.join(root, 'rsi', 'records', 'improveLegacy.json')
+            let run = () => {
+                let r = runEntry(root, ['src', 'tools', 'improveTrend.mjs'], ['--json'])
+                assert.equal(r.status, 0, r.err)
+                return { rows: JSON.parse(r.out.join('\n')), err: r.err.trim() }
+            }
+            let none = run()
+            assert.deepEqual([none.rows.map((x) => x.name), none.err], [['r001', 'r002'], ''])
+            for (let text of ['{"r001": ["sco', '[]', 'null', '']) {
+                fs.writeFileSync(fp, text)
+                assert.deepEqual(run(), { rows: none.rows, err: '文件讀不到或非 JSON,已略過: improveLegacy.json' }, JSON.stringify(text))
+                assert.equal(read(fp), text)
+            }
+            fs.writeFileSync(fp, JSON.stringify({ extra: { r001: ['external'] } }))
+            let ok = run()
+            assert.deepEqual([ok.rows[0].improvements.total, ok.err], [none.rows[0].improvements.total + 1, ''])
+        })
+
+        it('readJson 為單一定義:設定檔模組所匯出者即檔案讀寫模組者(規則 R-PKG-16)', () => {
+            assert.equal(readJson, filesMod.readJson)
+            let dir = dirOf()
+            let fp = path.join(dir, 'a.json')
+            assert.deepEqual([readJson(fp), readJson(fp, 7)], [null, 7])
+            fs.writeFileSync(fp, `${BOM}{"a":1}`)
+            assert.deepEqual(readJson(fp), { a: 1 })
+            fs.writeFileSync(fp, '{"a":')
+            assert.deepEqual([readJson(fp), readJson(fp, {})], [null, {}])
         })
 
         it('內容為陣列之文件:improveTrend 列檔名、只有其餘各輪;--mode annotate 不註記、不另寫檔;--mode validate 只略過該份;文件皆不動', () => {

@@ -59,6 +59,13 @@ describe('套件:發布面與依賴', function () {
         assert(!gi.some((l) => /sgud|^src|^test$/.test(l)), '.gitignore 不得排除 sgud / src / test')
     })
 
+    it('README 之測試檔一覽(§6):表列者 = test/ 內之全部測試檔,各列一次', () => {
+        let listed = [...read('README.md').matchAll(/^\| `([\w-]+\.test\.mjs)` \| \d+ \|/gm)].map((m) => m[1])
+        let files = fs.readdirSync(path.join(FD_ROOT, 'test')).filter((f) => f.endsWith('.test.mjs'))
+        assert.ok(files.length > 100, '測試檔之列舉不合')
+        assert.deepEqual([...listed].sort(), files.sort())
+    })
+
     it('src 實際 import 之 npm 套件 = dependencies;自有套件以 src 深層路徑引用;node 內建模組不帶 node: 前綴', () => {
         //R-PKG-2
         let bare = new Map()

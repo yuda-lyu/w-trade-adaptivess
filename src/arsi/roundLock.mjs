@@ -18,6 +18,16 @@ import { acquireRunLock } from './runner.mjs'
  */
 let roundLockPathOf = (stateRoot) => path.join(stateRoot, 'logs', 'round.lock')
 
+/**
+ * 鎖檔之一欄供印出之文字:鎖檔讀不到或剛建立而尚無內容者,持有者之各欄為 null,印「未知」
+ *
+ * @param {*} v 輸入 acquireRunLock 或 peekRunLock 之未取得結果之一欄(pid、startedAt、beatAt)
+ * @returns {*} 回傳原值;null 或 undefined 者回「未知」
+ * @example
+ * shownOf(null) // => '未知'
+ */
+let shownOf = (v) => (v === null || v === undefined ? '未知' : v)
+
 //takeRoundLockOrExit, 取輪次鎖; 取不到 ⇒ 由 onBusy(lock) 印出訊息(各入口維持其既有之用字與輸出串流)後以離開碼 3 結束
 /**
  * 寫入前取輪次鎖(取得後持有至行程結束);取不到時呼叫 onBusy(lock)(lock 為 acquireRunLock 之未取得結果:{ ok: false, why, pid, startedAt, beatAt })印訊息,再以離開碼 3 結束行程
@@ -26,7 +36,7 @@ let roundLockPathOf = (stateRoot) => path.join(stateRoot, 'logs', 'round.lock')
  * @param {Function} onBusy 輸入取不到鎖時印訊息之函數 (lock) → void
  * @returns {Object} 回傳 acquireRunLock 取得之鎖 { ok: true, release, beat }
  * @example
- * let lock = takeRoundLockOrExit(root, (lk) => console.error(`輪次進行中(pid ${lk.pid})`))
+ * let lock = takeRoundLockOrExit(root, (lk) => console.error(`輪次進行中(pid ${shownOf(lk.pid)})`))
  */
 let takeRoundLockOrExit = (stateRoot, onBusy) => {
     let lock = acquireRunLock(roundLockPathOf(stateRoot))
@@ -38,4 +48,4 @@ let takeRoundLockOrExit = (stateRoot, onBusy) => {
     return lock
 }
 
-export { roundLockPathOf, takeRoundLockOrExit }
+export { roundLockPathOf, takeRoundLockOrExit, shownOf }

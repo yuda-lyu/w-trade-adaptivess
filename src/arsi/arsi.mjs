@@ -1,9 +1,12 @@
 import fs from 'fs'
 import path from 'path'
-import fsReadJson from 'wsemi/src/fsReadJson.mjs'
+import isenum from 'wsemi/src/isenum.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { checkNodeAgentPart, checkDreamAgentPart, tallyDream, roundName, FORMS } from './records.mjs'
 import { objReq, objAnyReq, strReq, fnReq, fnOpt, badInput } from './inputs.mjs'
+import { readJson } from './files.mjs'
+import { cutText } from './cutText.mjs'
 
 
 //代理式 rsi 之通用流程件(不含領域用語; 一律依賴注入):
@@ -33,10 +36,45 @@ import { objReq, objAnyReq, strReq, fnReq, fnOpt, badInput } from './inputs.mjs'
 //              —— 共用工具之擴建由做夢 agent 統籌並親手完成, 迴圈只檢查、不代寫
 let nowIso = () => new Date().toISOString()
 
-//readJson, 讀 JSON 檔(檔首之 BOM 略過); 讀不到或不合者 null
-let readJson = (fp) => {
-    let r = fsReadJson(fp)
-    return r.error ? null : r.success
+//typeNameOf, 值之型別名稱(陣列與 null 另列)
+let typeNameOf = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v)
+
+/**
+ * 自報值作為數值之讀法(規則 R-REC-58):數字原樣,十進位之數字字串轉為數值
+ *
+ * @param {*} v 輸入自報值
+ * @returns {Number|null} 回傳數值;其餘(未填、其他型別、不能轉為有限數之字串)回 null
+ * @example
+ * claimNumOf('10.5') // => 10.5
+ */
+let claimNumOf = (v) => (isenum(v) ? Number(v) : null)
+
+/**
+ * 自報值與迴圈重跑值之比對(規則 R-REC-58):重跑值為數字者,自報之數字與數字字串依容差比對;重跑值為字串者須相等;型別不同或字串不能轉為數值者亦為問題
+ *
+ * 自報為 null、undefined、空字串者為未填,不比對;重跑值不是數字或字串者(如沒有該值之 null)無從比對。
+ *
+ * @param {Object} s 輸入重跑結果之一項 { key, label, value, tol },tol 未給者取 max(0.05, |value| × 0.0001)
+ * @param {*} c 輸入同鍵之自報值
+ * @returns {String} 回傳問題之說明;相符或不比對者回空字串
+ * @example
+ * claimIssueOf({ key: 'S', label: '分數', value: 10 }, '10.2') // => '自報 分數 10.2 與重跑 10 不符'
+ */
+let claimIssueOf = (s, c) => {
+    let v = s.value
+    let label = s.label || s.key
+    if (c === null || c === undefined || c === '' || (typeof v !== 'number' && typeof v !== 'string')) {
+        return ''
+    }
+    let x = typeof v === 'number' ? claimNumOf(c) : (typeof c === 'string' ? c : null)
+    if (x === null) {
+        return `自報 ${label} 之型別不符(自報 ${typeNameOf(c)}、重跑 ${typeNameOf(v)})`
+    }
+    if (typeof v === 'number') {
+        let tol = typeof s.tol === 'number' ? s.tol : Math.max(0.05, Math.abs(v) * 1e-4)
+        return Math.abs(x - v) > tol ? `自報 ${label} ${x} 與重跑 ${v} 不符` : ''
+    }
+    return x !== v ? `自報 ${label} ${x} 與重跑 ${v} 不符(成品於自報後有改, 或結果不可重現)` : ''
 }
 
 /**
@@ -230,7 +268,7 @@ let createArsi = (opt) => {
                 task.prepare(wd)
             }
             catch (err) {
-                log(`節點 ${nodeId.slice(0, 8)} 之工作夾準備失敗: ${getErrorMessage(err).slice(0, 200)}`)
+                log(`節點 ${nodeId.slice(0, 8)} 之工作夾準備失敗: ${cutText(getErrorMessage(err), 200)}`)
             }
         }
         let ctx = { nodeId, spec, round, attempt, task, rework, workDir: wd, prevDoc: prev }
@@ -246,7 +284,7 @@ let createArsi = (opt) => {
         let t0 = Date.now()
         log(`節點 ${nodeId.slice(0, 8)} 第 ${attempt} 次派工(${spec.arms ? spec.arms.join('+') : ''})`)
         let r = await dispatch('node', { prompt: texts.nodePrompt(ctx), tag: `${roundName(round)}_${nodeId.slice(0, 8)}_a${attempt}`, logFile: path.join(wd, `agent_a${attempt}.log`), ...(slotOn ? { slot } : {}) })
-        let agent = { role: 'node', ...(r.agent || {}), ...(slotOn ? { slot } : {}), startedAt, endedAt: nowIso(), durationSec: Math.round((Date.now() - t0) / 1000), ok: r.ok === true, error: r.ok === true ? null : String(r.error || '').slice(0, 500) }
+        let agent = { role: 'node', ...(r.agent || {}), ...(slotOn ? { slot } : {}), startedAt, endedAt: nowIso(), durationSec: Math.round((Date.now() - t0) / 1000), ok: r.ok === true, error: r.ok === true ? null : cutText(String(r.error || ''), 500) }
         //額度用盡而未完成(派工結果 quota: true; 規則 R-RUN-8): agent 未跑完, 工作夾內只有半成品(範本原樣之文件、草稿)⇒ 不重跑驗證、不當成交付,
         //  節點文件記 failed、呼叫 onNodeDone 後拋錯(錯誤物件帶 quota: true、transient: true 與 doc); 引擎把該提案留在前緣(不計 retries、另記 transients), 額度恢復後之輪次重試
         //  其他原因之派工失敗(逾時、離開碼非零…)維持既有行為: 照常讀 node.json 並重跑驗證
@@ -273,7 +311,7 @@ let createArsi = (opt) => {
             log(`節點 ${nodeId.slice(0, 8)} 失敗: ${why}(agent ${agent.durationSec}s)`)
             //transient: true(Gitea #157; w-recursi 1.0.12 起): 額度用盡不是候選本身之問題 ⇒ 引擎前緣結案不計 retries、另記 transients(同程序與子程序兩種評估模式皆依拋出之值之 transient === true 判定);
             //  評估器(domain.mjs 之 evaluator.evaluate)不攔截此錯誤、原物件逕拋給引擎, 欄位不會被重包而遺失
-            throw Object.assign(new Error(`${why}: ${String(r.error || '').slice(0, 300)}`), { doc, quota: true, transient: true })
+            throw Object.assign(new Error(`${why}: ${cutText(String(r.error || ''), 300)}`), { doc, quota: true, transient: true })
         }
         let part = readJson(path.join(wd, 'node.json'))
         let docIssues = part ? checkNodeAgentPart(part) : ['未交付 node.json 或其內容不是合法 JSON']
@@ -281,22 +319,16 @@ let createArsi = (opt) => {
         await passGate({ role: 'verify', id: nodeId, round })
         let v = await verify({ nodeId, spec, workDir: wd, round, attempt })
         let issues = [...docIssues.map((x) => `文件: ${x}`), ...(v.issues || [])]
-        let claimed = part && part.results && part.results.claimed ? part.results.claimed : null
+        let claimed = part && isPlainObj(part.results) && isPlainObj(part.results.claimed) ? part.results.claimed : null //不是物件者視為未自報, 不逐項比對(R-REC-58)
         if (v.ok && claimed) {
-            //自報與正本逐項比對(同鍵者): 數字依容差, 字串須相等
+            //自報與正本逐項比對(同鍵者; 見 claimIssueOf)
             for (let s of Array.isArray(v.summary) ? v.summary : []) {
                 if (!s || !(s.key in claimed)) {
                     continue
                 }
-                let c = claimed[s.key]
-                if (typeof s.value === 'number' && typeof c === 'number') {
-                    let tol = typeof s.tol === 'number' ? s.tol : Math.max(0.05, Math.abs(s.value) * 1e-4)
-                    if (Math.abs(c - s.value) > tol) {
-                        issues.push(`自報 ${s.label || s.key} ${c} 與重跑 ${s.value} 不符`)
-                    }
-                }
-                else if (typeof s.value === 'string' && typeof c === 'string' && c !== '' && c !== s.value) {
-                    issues.push(`自報 ${s.label || s.key} ${c} 與重跑 ${s.value} 不符(成品於自報後有改, 或結果不可重現)`)
+                let issue = claimIssueOf(s, claimed[s.key])
+                if (issue !== '') {
+                    issues.push(issue)
                 }
             }
         }
@@ -316,15 +348,15 @@ let createArsi = (opt) => {
             code: part && part.code ? part.code : null,
             results: part && part.results ? part.results : null,
             conclusion: part && part.conclusion ? part.conclusion : null,
-            harness: { ok: v.ok === true, summary: v.summary || [], notes: v.notes || [], score: v.score || null, fingerprint: v.fingerprint || null, checks: { issues, ...(v.checks || {}) }, validation: v.validation || null, raw: v.raw || null, evalJson: v.evalJson || null, error: v.ok ? null : String(v.error || '').slice(0, 800) },
+            harness: { ok: v.ok === true, summary: v.summary || [], notes: v.notes || [], score: v.score || null, fingerprint: v.fingerprint || null, checks: { issues, ...(v.checks || {}) }, validation: v.validation || null, raw: v.raw || null, evalJson: v.evalJson || null, error: v.ok ? null : cutText(String(v.error || ''), 800) },
             audit: null,
             history: [...((prev && prev.history) || []), ...(prev ? [{ attempt: prev.attempt || 1, S: prev.harness && prev.harness.score ? prev.harness.score.S : null, fingerprint: prev.harness ? (prev.harness.fingerprint || null) : null, audit: prev.audit || null }] : [])],
         }
         doc = records.putNodeDoc(doc)
         await call('onNodeDone', doc)
-        log(`節點 ${nodeId.slice(0, 8)} ${v.ok ? `完成: S ${v.score.S} 階梯 ${v.score.ladder}${v.validation ? `; 驗證 ${v.validation.name} ${v.validation.flag || `未得(${String(v.validation.error || '').slice(0, 60)})`}` : ''}` : `失敗: ${String(v.error || '').slice(0, 120)}`}(agent ${agent.durationSec}s${issues.length ? `; 檢查 ${issues.length} 項` : ''})`)
+        log(`節點 ${nodeId.slice(0, 8)} ${v.ok ? `完成: S ${v.score.S} 階梯 ${v.score.ladder}${v.validation ? `; 驗證 ${v.validation.name} ${v.validation.flag || `未得(${cutText(String(v.validation.error || ''), 60)})`}` : ''}` : `失敗: ${cutText(String(v.error || ''), 120)}`}(agent ${agent.durationSec}s${issues.length ? `; 檢查 ${issues.length} 項` : ''})`)
         if (!v.ok) {
-            throw Object.assign(new Error(`節點未交付可評估之成品: ${String(v.error || '').slice(0, 300)}`), { doc })
+            throw Object.assign(new Error(`節點未交付可評估之成品: ${cutText(String(v.error || ''), 300)}`), { doc })
         }
         //入樹之 raw = 專案之完整結果 + 通用欄(第幾次交付、agent、文件是否合格、問題、自報、獨立驗證之旗標)
         return { doc, raw: { ...(v.raw || {}), attempt, agent: { kind: agent.kind, model: agent.model, durationSec: agent.durationSec, ok: agent.ok }, docOk: docIssues.length === 0, issues, claimed, validation: v.validation ? { name: v.validation.name, flag: v.validation.flag } : null } }
@@ -360,7 +392,7 @@ let createArsi = (opt) => {
         let t0 = Date.now()
         log(`做夢 ${roundName(round)}: 審計 ${nodeIds.length} 個節點`)
         let r = await dispatch('dream', { prompt: texts.dreamPrompt(ctx), tag: `${roundName(round)}_dream`, logFile: path.join(wd, 'agent.log') })
-        let agent = { role: 'dream', ...(r.agent || {}), startedAt, endedAt: nowIso(), durationSec: Math.round((Date.now() - t0) / 1000), ok: r.ok === true, error: r.ok === true ? null : String(r.error || '').slice(0, 500) }
+        let agent = { role: 'dream', ...(r.agent || {}), startedAt, endedAt: nowIso(), durationSec: Math.round((Date.now() - t0) / 1000), ok: r.ok === true, error: r.ok === true ? null : cutText(String(r.error || ''), 500) }
         let part = readJson(path.join(wd, 'dream.json'))
         let issues = part ? checkDreamAgentPart(part, nodeIds) : ['未交付 dream.json 或其內容不是合法 JSON']
         //共用工具區之機械檢查(不合之檔逐檔還原)與 expansion 之對照
@@ -370,7 +402,7 @@ let createArsi = (opt) => {
                 tb = toolbox.check(snap)
             }
             catch (err) {
-                tb = { ok: false, changed: { added: [], changed: [], removed: [] }, reverted: [], issues: [`共用工具區之檢查失敗: ${getErrorMessage(err).slice(0, 200)}`] }
+                tb = { ok: false, changed: { added: [], changed: [], removed: [] }, reverted: [], issues: [`共用工具區之檢查失敗: ${cutText(getErrorMessage(err), 200)}`] }
             }
             let exp = part && Array.isArray(part.expansion) ? part.expansion.filter((x) => x && typeof x === 'object') : []
             let norm = (s) => String(s).replace(/\\/g, '/')
@@ -427,7 +459,7 @@ let createArsi = (opt) => {
             }
             catch (err) {
                 //讀不成者不寫回(不覆寫), 其餘節點照常處置
-                applied.skipped.push({ nodeId: a.nodeId, why: `節點文件讀不成: ${getErrorMessage(err).slice(0, 200)}` })
+                applied.skipped.push({ nodeId: a.nodeId, why: `節點文件讀不成: ${cutText(getErrorMessage(err), 200)}` })
                 continue
             }
             if (!nd) {
@@ -470,5 +502,5 @@ let createArsi = (opt) => {
 }
 
 
-export { createArsi }
+export { createArsi, claimIssueOf, claimNumOf }
 export default createArsi

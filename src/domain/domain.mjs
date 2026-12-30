@@ -23,7 +23,7 @@ import { RECENT_DIAG, recentDiagOf, neutralDeltaOf } from './diagRead.mjs'
 import { planFill, postfitRowOf, postfitLineOf, fillDocOf, fillLinesOf, postfitOfFill, memberOfFill, memberLineOf, memberKeyOf, fillBacklogSecOf, autoFillOf, fillSigSrcOf, FILL_DIR, POSTFIT_HEAD, MEMBER_HEAD, FILL_NO_RETRY_KINDS } from './fillPlan.mjs'
 import { pickHashOf, evaluatorFpOf, diagsOf, readFill, fillFileOf, postfitFileOf } from './fillKeys.mjs'
 import { EVAL_VERSION } from './evalVersion.mjs'
-import { createArsi } from '../arsi/arsi.mjs'
+import { createArsi, claimNumOf } from '../arsi/arsi.mjs'
 import { createToolbox } from '../arsi/toolbox.mjs'
 import { agentsCheck } from '../arsi/inputs.mjs'
 import { writeTextReq, tryWriteText, readJsonState, readDocOrNull } from '../arsi/files.mjs'
@@ -40,11 +40,12 @@ import { exposureCfgOf, exposureOf, isExposureHint, exposureHintOf } from './ver
 import { memberCfgOfSt, memberRecentCapableOf, memberSigOf, memberTagsOf, memberEligibleOf, memberRowOf, isMemberHint, memberHintOf, memberRowOfTree } from './verifyMember.mjs'
 import { sideReadCfgOf, sideReadOf, sideReadTextOf } from './sideRead.mjs'
 import { makeToolboxRules, TB_BASELINE } from './toolboxRules.mjs'
-import { archiveExperience, archiveFeedback } from './archiveDocs.mjs'
+import { archiveExperience, archiveFeedback, noSectionNoteOf } from './archiveDocs.mjs'
 import { activeTrial, assignTrial, variantFallback } from './briefTrials.mjs'
 import { makeBacktest, FULL_LEDGER_MSG } from './backtest.mjs'
 import { backtestCfg } from './backtestCfg.mjs'
 import { gradeLabel } from './backtestGrade.mjs'
+import { cutText } from '../arsi/cutText.mjs'
 
 
 //本專案之領域接線: 把「代理式節點(寫挑選模組)+ 代理式做夢(審計與彙整)」接到 w-recursi 之樹、臂目錄、策略與輪次
@@ -192,7 +193,7 @@ let unproposedNoteOf = (proposals) => {
     if (!miss.length) {
         return []
     }
-    let one = ({ x, k }) => `方向未入前緣:方向 ${k + 1}(${(Array.isArray(x.arms) ? x.arms : []).join(' + ')};${x.base ? `起點 ${String(x.base).slice(0, 8)}` : '起點 無'}):${String(x.note || '').slice(0, 160)}`
+    let one = ({ x, k }) => `方向未入前緣:方向 ${k + 1}(${(Array.isArray(x.arms) ? x.arms : []).join(' + ')};${x.base ? `起點 ${String(x.base).slice(0, 8)}` : '起點 無'}):${cutText(String(x.note || ''), 160)}`
     return [`**方向未入前緣 ${miss.length} 條**(各條不會另成節點;原因見下列各行,待主控核對)`, ...miss.map(one)]
 }
 
@@ -211,7 +212,7 @@ let rebasedNoteOf = (proposals) => {
 //  帶鍵之方向(規則 R-REC-24 之主張鍵; 探索類之區分用之鍵 —— Gitea #154)另以鍵區分: 驗證類附主張之開頭, 探索類附依據之開頭(依方向之類型, 不依有無 claim 欄:
 //  探索類之方向可能殘留多餘之 claim 欄), 供做夢辨認同臂同起點之數條方向
 let prevDirectionOf = (r, x, ck = null) => {
-    let head = (v) => String(v || '').trim().slice(0, 120)
+    let head = (v) => cutText(String(v || '').trim(), 120)
     return { round: r, arms: x.arms, base: x.base || null, ...(ck ? { claimKey: ck, ...(x.type === 'verify' ? { claim: head(x.claim) } : { rationale: head(x.rationale) }) } : {}) }
 }
 
@@ -1378,13 +1379,13 @@ let makeProject = (st = getSettings(), inject = {}) => {
             writeCatalogFile()
         }
         catch (err) {
-            log(`${rel(fpCatalogOut)} 產生失敗: ${getErrorMessage(err).slice(0, 200)}`)
+            log(`${rel(fpCatalogOut)} 產生失敗: ${cutText(getErrorMessage(err), 200)}`)
         }
         try {
             writeSearchMap()
         }
         catch (err) {
-            log(`搜尋地圖產生失敗: ${getErrorMessage(err).slice(0, 200)}`)
+            log(`搜尋地圖產生失敗: ${cutText(getErrorMessage(err), 200)}`)
         }
         boardFailed = !isBoardOk
         return { nNodes: nodes.length, untried: untried.length, ...(isBoardOk ? {} : { boardFailed: true }) }
@@ -1431,11 +1432,12 @@ let makeProject = (st = getSettings(), inject = {}) => {
             best = (xs) => xs.filter((n) => sOf(n) !== null).sort(byContent(kvOf))[0] || null
         }
         let keyHits = 0
-        let byKeyOf = (n, xs) => {
-            let hit = !!n && n !== bestS(xs)
+        let keyHitOf = (n, nS) => {
+            let hit = !!n && n !== nS
             keyHits += hit ? 1 : 0
             return hit
         }
+        let byKeyOf = (n, xs) => keyHitOf(n, bestS(xs))
         let keyMark = (n) => `〔依排序鍵 ${f1(kvOf(n))}〕`
         if (byC) {
             keyMark = (n) => (contentValOf(n) === null ? `〔依挑選內容:${noValueWhy(n)},排序鍵 ${f1(kvOf(n))}〕` : `〔依挑選內容 ${f1(contentValOf(n))}〕`)
@@ -1457,9 +1459,29 @@ let makeProject = (st = getSettings(), inject = {}) => {
         //rsi.formGate 開啟者(規則 R-REC-54): 量尺以外之「最高」(本輪最高 S、「有內容」之最高 S、各層有內容者之最高 S)次序不變, 於節點之後註明形式(fTag); 關閉者無註記
         let fTag = (n) => (formGate ? ` ${formLabelOf(formOf(n))}` : '')
         let tag = (n) => (n ? `${f1(sOf(n))}(\`${n.id.slice(0, 8)}\`${fTag(n)})` : '—')
-        let tagOf = (xs) => {
-            let n = best(xs)
-            return byKeyOf(n, xs) ? `${f1(sOf(n))}${keyMark(n)}(\`${n.id.slice(0, 8)}\`${fTag(n)})` : tag(n)
+        let tagTopOf = (n, nS) => (keyHitOf(n, nS) ? `${f1(sOf(n))}${keyMark(n)}(\`${n.id.slice(0, 8)}\`${fTag(n)})` : tag(n))
+        let tagOf = (xs) => tagTopOf(best(xs), bestS(xs))
+        //makeTops, 逐一加入節點而隨時可取其內之最高者(規則 R-REC-57): best、bestS 與上兩者同義、topC = 挑選內容最高者({ n, c }); 同值者取樹上次序(i)在先者 = 對全部候選作穩定排序之首
+        //  逐輪趨勢之「截至該輪」以此累積: 各輪只加入該輪新增之節點, 不自全部節點重選
+        let makeTops = () => {
+            let tops = { best: null, bestS: null, topC: null }
+            let put = (key, x, cmp) => {
+                let d = tops[key] === null ? -1 : cmp(x, tops[key])
+                if (d < 0 || (d === 0 && x.i < tops[key].i)) {
+                    tops[key] = x
+                }
+            }
+            let add = (n, i, withC) => {
+                if (sOf(n) !== null) {
+                    put('best', { n, i }, (a, b) => (byC ? byContent(kvOf)(a.n, b.n) : kvOf(b.n) - kvOf(a.n)))
+                    put('bestS', { n, i }, (a, b) => sOf(b.n) - sOf(a.n))
+                }
+                let c = withC ? contentOf(n) : null
+                if (c) {
+                    put('topC', { n, i, c }, (a, b) => b.c.v - a.c.v)
+                }
+            }
+            return { add, best: () => tops.best && tops.best.n, bestS: () => tops.bestS && tops.bestS.n, topC: () => tops.topC }
         }
         //contentOf(挑選內容之超額)為模組層之單一定義(看板與輪末摘要之並列、選配之主鍵共用; 規則 R-REC-49)
         let L = []
@@ -1484,9 +1506,35 @@ let makeProject = (st = getSettings(), inject = {}) => {
             ...(formGate ? ['〔線索〕之最高(供趨勢參考;「有內容且可信」之〔線索〕與未歸類者)'] : []),
         ]
         let seenArms = new Set()
+        //依輪次之索引: byRound = 各輪之節點(樹上次序); queue = 全部節點依輪次升冪, 逐輪取出「截至該輪」新增者加入三個累積器(「有內容」、量尺之候選、〔線索〕之候選)
+        let byRound = new Map(rounds.map((r) => [r, []]))
+        for (let n of nodes) {
+            if (byRound.has(n.round)) {
+                byRound.get(n.round).push(n)
+            }
+        }
+        let queue = nodes.map((n, i) => ({ n, i, r: Number(n.round) })).filter((x) => !Number.isNaN(x.r)).sort((a, b) => a.r - b.r)
+        let iq = 0
+        let topsContent = makeTops()
+        let topsCand = makeTops()
+        let topsClue = makeTops()
+        let addUpTo = (r) => {
+            for (; iq < queue.length && queue[iq].r <= r; iq++) {
+                let { n, i } = queue[iq]
+                if (vetoedOf(n) || trustOf(n) === 'untrusted' || !hasContent(n)) {
+                    continue
+                }
+                topsContent.add(n, i, false)
+                if (trustOf(n) === 'trusted') {
+                    let isCand = !formGate || isMech(n)
+                    let tops = isCand ? topsCand : topsClue
+                    tops.add(n, i, true)
+                }
+            }
+        }
         L.push(mdTable(headsRound, rounds.map((r) => {
-            let ns = nodes.filter((n) => n.round === r)
-            let upTo = nodes.filter((n) => n.round <= r && !vetoedOf(n) && trustOf(n) !== 'untrusted')
+            let ns = byRound.get(r)
+            addUpTo(r)
             let nV = ns.filter((n) => typeOfNode(n) === 'verify').length
             let newArms = [...new Set(ns.flatMap((n) => n.spec.arms))].filter((a) => !seenArms.has(a))
             for (let a of ns.flatMap((n) => n.spec.arms)) {
@@ -1498,26 +1546,25 @@ let makeProject = (st = getSettings(), inject = {}) => {
             let pd = d && d.harness && d.harness.tally && d.harness.tally.prevDirections
             let ov = d && d.harness && d.harness.tally && d.harness.tally.overview
             let lab = (v) => OVERVIEW_LABELS[v] || '—'
-            //gaugeCellOf, 量尺之格(一組候選之最高者; 規則 R-REC-14、R-REC-40、R-REC-49): rsi.formGate 開啟者以之求〔機制〕之量尺與〔線索〕之最高兩格(規則 R-REC-54)
-            let gaugeCellOf = (cand, none) => {
-                let top = best(cand)
+            //gaugeCellOf, 量尺之格(一組候選之最高者; tops = 其累積器; 規則 R-REC-14、R-REC-40、R-REC-49): rsi.formGate 開啟者以之求〔機制〕之量尺與〔線索〕之最高兩格(規則 R-REC-54)
+            let gaugeCellOf = (tops, none) => {
+                let top = tops.best()
                 let gauge = none
                 if (top) {
                     let m = top.raw.metrics
                     let c = compOf(top)
                     let ct = contentOf(top)
-                    gauge = `\`${top.id.slice(0, 8)}\`${xMark(top)}:${f1(sOf(top))}${byKeyOf(top, cand) ? keyMark(top) : ''} / ${f1(m.op.eqYr.min)} / ${f1(m.op.eqYr.mean)} / ${f1(c.excess)} / ${f1(c.mean)}${ct ? `;挑選內容 ${f1(ct.v)}(${ct.kind};${ct.n} 抽之均)` : ''}${memberMark(top, false)}`
+                    gauge = `\`${top.id.slice(0, 8)}\`${xMark(top)}:${f1(sOf(top))}${keyHitOf(top, tops.bestS()) ? keyMark(top) : ''} / ${f1(m.op.eqYr.min)} / ${f1(m.op.eqYr.mean)} / ${f1(c.excess)} / ${f1(c.mean)}${ct ? `;挑選內容 ${f1(ct.v)}(${ct.kind};${ct.n} 抽之均)` : ''}${memberMark(top, false)}`
                     //挑選內容(超額之均)最高者不等於 S 最高者時並列(S 之升幅可能只是組成之水準)
-                    let topC = cand.map((n) => ({ n, c: contentOf(n) })).filter((x) => x.c).sort((a, b) => b.c.v - a.c.v)[0]
+                    let topC = tops.topC()
                     if (topC && topC.n.id !== top.id) {
                         gauge += `;**挑選內容最高** \`${topC.n.id.slice(0, 8)}\`${xMark(topC.n)}:${f1(topC.c.v)}(${topC.c.kind};${topC.c.n} 抽之均;S ${f1(sOf(topC.n))})`
                     }
                 }
                 return gauge
             }
-            let cand = upTo.filter((n) => hasContent(n) && trustOf(n) === 'trusted' && (!formGate || isMech(n)))
-            let gauge = gaugeCellOf(cand, formGate ? '—(尚無〔機制〕之成品)' : '—')
-            let clueCell = formGate ? [gaugeCellOf(upTo.filter((n) => hasContent(n) && trustOf(n) === 'trusted' && !isMech(n)), '—')] : []
+            let gauge = gaugeCellOf(topsCand, formGate ? '—(尚無〔機制〕之成品)' : '—')
+            let clueCell = formGate ? [gaugeCellOf(topsClue, '—')] : []
             let exps = dirs.filter((x) => x.type !== 'verify')
             let hasFam = dirs.some((x) => typeof x.newFamily === 'boolean')
             return [
@@ -1526,7 +1573,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 newArms.length,
                 tagOf(ns),
                 gauge,
-                tagOf(upTo.filter(hasContent)),
+                tagTopOf(topsContent.best(), topsContent.bestS()),
                 d ? `${dirs.length - nOut} / ${nOut};${hasFam ? `${exps.filter((x) => x.newFamily === true).length} / ${exps.length}` : '未標'}` : '—',
                 pd && pd.total ? `${pd.confirmed || 0} / ${pd.refuted || 0} / ${pd.total - (pd.confirmed || 0) - (pd.refuted || 0)}` : '—',
                 ov ? `${lab(ov.coverage)} / ${lab(ov.progress)} / ${lab(ov.localOptimum)}` : '—',
@@ -1732,7 +1779,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         let lines = []
         let state = getState()
         let executed = (nodes || []).filter((n) => n.status === 'executed')
-        let failed = (nodes || []).filter((n) => n.status !== 'executed').map((n) => ({ nodeId: n.id, arms: n.spec.arms, error: String((n.notes && (n.notes.error || n.notes.why)) || '').split('\n')[0].slice(0, 160) }))
+        let failed = (nodes || []).filter((n) => n.status !== 'executed').map((n) => ({ nodeId: n.id, arms: n.spec.arms, error: cutText(String((n.notes && (n.notes.error || n.notes.why)) || '').split('\n')[0], 160) }))
         let reaudit = pendingReauditIds().filter((id) => !executed.some((e) => e.id === id))
         let nodeIds = [...executed.map((n) => n.id), ...reaudit]
         //  request.dreamOnly: 本輪確為 0 個可審計之節點(有節點時要求之文字仍列於任務書, 但不是只做夢輪次)
@@ -1743,7 +1790,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             return { lines, dream: null }
         }
         if (request) {
-            lines.push(`${request.dreamOnly ? '只做夢輪次(主控要求;本輪無節點、審計 0)' : '主控對本輪做夢之要求'}:${request.why.split(/\r?\n/)[0].slice(0, 160)}`)
+            lines.push(`${request.dreamOnly ? '只做夢輪次(主控要求;本輪無節點、審計 0)' : '主控對本輪做夢之要求'}:${cutText(request.why.split(/\r?\n/)[0], 160)}`)
         }
         //附算之派做夢之前之一次(規則 R-REC-51; R-REC-34 ④ 之時點): 本輪之節點與待重審者之求解窗後段與成員穩健性(合格者)—— 做夢只審本輪之節點, 做夢之後才算者其值到不了該節點之審計
         //  擴充診斷之補算、重做者、待重試者與一併處理待補算仍在做夢之後(做夢可能改寫共用工具區之診斷); 計畫無待算者不執行(摘要、狀態檔皆不變); settings.rsi.autoFill === false 關閉
@@ -1758,9 +1805,9 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 }
             }
             catch (err) {
-                log(`附算(派做夢之前)未能執行(不影響輪次;做夢之後之附算照常): ${getErrorMessage(err).slice(0, 200)}`)
-                lines.push(`附算(派做夢之前;求解窗後段與成員穩健性):**未能執行**(${getErrorMessage(err).split('\n')[0].slice(0, 200)});做夢之後之附算照常`)
-                preFill = { error: (getErrorMessage(err) || 'Error').split('\n')[0].slice(0, 200) }
+                log(`附算(派做夢之前)未能執行(不影響輪次;做夢之後之附算照常): ${cutText(getErrorMessage(err), 200)}`)
+                lines.push(`附算(派做夢之前;求解窗後段與成員穩健性):**未能執行**(${cutText(getErrorMessage(err).split('\n')[0], 200)});做夢之後之附算照常`)
+                preFill = { error: cutText((getErrorMessage(err) || 'Error').split('\n')[0], 200) }
             }
         }
         //memberSumOf, 成員穩健性之作為之摘要(鉤子之回傳與 round-done 事件之 fill.member; 派做夢之前與之後兩次合計; 有作為或有待補算者才帶): { n, failed, hint, backlog }
@@ -1776,7 +1823,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             refreshEvalHints(nodeIds)
         }
         catch (err) {
-            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(派做夢之前;不影響輪次): ${getErrorMessage(err).slice(0, 200)}`)
+            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(派做夢之前;不影響輪次): ${cutText(getErrorMessage(err), 200)}`)
         }
         setStatus({ round, stage: 'dream', dreamNodes: nodeIds })
         let before = mtimes()
@@ -1799,7 +1846,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 nEvals: d && d.harness && d.harness.checks && typeof d.harness.checks.nEvals === 'number' ? d.harness.checks.nEvals : null,
                 nFull: d && d.harness && d.harness.checks && typeof d.harness.checks.nFull === 'number' ? d.harness.checks.nFull : null,
                 nFullSel: d && d.harness && d.harness.checks && typeof d.harness.checks.nFullSel === 'number' ? d.harness.checks.nFullSel : null,
-                claimedS: d && d.results && d.results.claimed && typeof d.results.claimed.S === 'number' ? d.results.claimed.S : null,
+                claimedS: d && d.results && d.results.claimed ? claimNumOf(d.results.claimed.S) : null,
                 //成品每次完整評估之挑選耗時(秒; 迴圈重跑所量): 節點之評估次數與一輪之時長受其限制; 偏高者多出自共用片段之計算量, 由做夢於擴建時改寫
                 pickSec: n.raw && n.raw.metrics && n.raw.metrics.ms && typeof n.raw.metrics.ms.pick === 'number' ? Math.round(n.raw.metrics.ms.pick / 1000) : null,
                 issues: (d && d.harness && d.harness.checks && d.harness.checks.issues) || [],
@@ -1812,7 +1859,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 inactiveArms: (d && d.code && Array.isArray(d.code.inactiveArms) ? d.code.inactiveArms : []).filter((a) => n.spec.arms.includes(a)),
                 //節點自判之主張判定(選配; 做夢範本之 prevDirections 據以預填)
                 claimVerdict: d && d.conclusion && CLAIM_VERDICTS.includes(d.conclusion.claimVerdict) ? d.conclusion.claimVerdict : null,
-                claimNote: d && d.conclusion && typeof d.conclusion.claimNote === 'string' ? d.conclusion.claimNote.trim().slice(0, 300) : null,
+                claimNote: d && d.conclusion && typeof d.conclusion.claimNote === 'string' ? cutText(d.conclusion.claimNote.trim(), 300) : null,
                 //節點自標之成品之形式(conclusion.form; 做夢範本之 audits[].form 據以預填, 由做夢覆核; 無自標或不在值域 ⇒ null; 規則 R-REC-53)
                 form: d && d.conclusion && FORMS.includes(d.conclusion.form) ? d.conclusion.form : null,
                 docMd: rel(records.paths.nodeMd(id)),
@@ -1878,7 +1925,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 let off = Array.isArray(audit.inactiveArms) ? audit.inactiveArms.filter((a) => an && an.spec && Array.isArray(an.spec.arms) && an.spec.arms.includes(a)) : null
                 //form(規則 R-REC-53): 採納而做夢有給(值域內)者寫入樹之 evidence.form; 未給者不寫(不以節點自標代替; 既有之值不動)
                 let fm = audit.action === 'accept' && FORMS.includes(audit.form) ? { form: audit.form } : {}
-                rsi.setEvidence(nodeId, { trust: audit.trust, auditRound: audit.round, auditAction: audit.action, ...(off ? { inactiveArms: off } : {}), ...fm }, { ref: rel(records.paths.dreamJson(round)), note: (audit.issues || []).join(';').slice(0, 300) })
+                rsi.setEvidence(nodeId, { trust: audit.trust, auditRound: audit.round, auditAction: audit.action, ...(off ? { inactiveArms: off } : {}), ...fm }, { ref: rel(records.paths.dreamJson(round)), note: cutText((audit.issues || []).join(';'), 300) })
             },
             remove: async (nodeId, audit) => {
                 rsi.invalidate([nodeId], `做夢 ${roundName(round)} 判刪除:${audit.deleteWhy}`)
@@ -1908,7 +1955,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                     return { ok: true, S: node.score.S, ladder: node.score.ladder }
                 }
                 catch (err) {
-                    return { ok: false, note: (getErrorMessage(err) || 'Error').slice(0, 300) }
+                    return { ok: false, note: cutText(getErrorMessage(err) || 'Error', 300) }
                 }
                 finally {
                     setStatus({ reworking: null })
@@ -1924,7 +1971,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             refreshEvalHints([...nodeIds, ...pending])
         }
         catch (err) {
-            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(做夢之處置之後;不影響輪次): ${getErrorMessage(err).slice(0, 200)}`)
+            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(做夢之處置之後;不影響輪次): ${cutText(getErrorMessage(err), 200)}`)
         }
         //做夢 agent 之操作稽核(與節點同一套禁區掃描): 結果記入做夢文件之 harness.trace; 觸及禁區者另列於輪次摘要供主代理處置
         //  做夢 agent 所寫之程式檔內含禁區字樣者只列為待核對(fileNotes): 其自寫之稽核腳本以禁區字樣為搜尋目標(此類為常見之誤報), 工具呼叫之輸入仍照常列為問題
@@ -1937,7 +1984,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         //「操作稽核未涵蓋」(UNTRACED_HEAD)不計為觸及禁區(另列於輪次摘要; 見下): 此處之日誌只計其餘者
         if (dtr.issues.some((s) => !String(s).startsWith(UNTRACED_HEAD))) {
             let hit = dtr.issues.filter((s) => !String(s).startsWith(UNTRACED_HEAD))
-            log(`做夢 ${roundName(round)} 之操作觸及禁區 ${hit.length} 項: ${hit.join(';').slice(0, 400)}`)
+            log(`做夢 ${roundName(round)} 之操作觸及禁區 ${hit.length} 項: ${cutText(hit.join(';'), 400)}`)
         }
         //附算(規則 R-REC-34): 本輪審計之節點(含重做者)與前次附算失敗而待重試者之求解窗後段之值、所缺或已過時之擴充診斷(做夢於本輪新增或改寫 metrics/ 者亦在其內)、合格者之成員穩健性(規則 R-REC-51)
         //  本輪之節點之求解窗後段與成員穩健性已於派做夢之前執行(上方之 preFill; 此處不再執行同一項, 重做者除外)
@@ -1962,9 +2009,9 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 fillSum = active || preSum ? { n: fr.results.length, failed: nBad, retry: fr.retry.length, backlog: { postfit: fr.backlog.postfit.length, ext: Object.values(fr.backlog.ext).reduce((s, v) => s + v.length, 0) }, sec: Math.round(fr.sec), ...(fr.stateError ? { stateError: fr.stateError } : {}), ...(preSum ? { preDream: preSum } : {}), ...(ms ? { member: ms } : {}) } : null
             }
             catch (err) {
-                log(`附算未能執行(不影響輪次): ${getErrorMessage(err).slice(0, 200)}`)
-                lines.push(`附算(求解窗後段與擴充診斷):**未能執行**(${getErrorMessage(err).split('\n')[0].slice(0, 200)});下一次輪末重試`)
-                fillSum = { error: (getErrorMessage(err) || 'Error').split('\n')[0].slice(0, 200), ...(preSum ? { preDream: preSum } : {}) }
+                log(`附算未能執行(不影響輪次): ${cutText(getErrorMessage(err), 200)}`)
+                lines.push(`附算(求解窗後段與擴充診斷):**未能執行**(${cutText(getErrorMessage(err).split('\n')[0], 200)});下一次輪末重試`)
+                fillSum = { error: cutText((getErrorMessage(err) || 'Error').split('\n')[0], 200), ...(preSum ? { preDream: preSum } : {}) }
             }
         }
         let board = writeBoard()
@@ -1986,7 +2033,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             }
         }
         catch (err) {
-            log(`量尺之並列 / 側別讀數未能產生(不影響輪次): ${getErrorMessage(err).slice(0, 200)}`)
+            log(`量尺之並列 / 側別讀數未能產生(不影響輪次): ${cutText(getErrorMessage(err), 200)}`)
         }
         //共同儲存「自適應挑選策略」區(規則 R-REC-25): 輪末重產 —— 本輪節點之成品(逐位複本)與迴圈重跑之回測期數字、審計結果入區, 供下一輪之節點與做夢查閱;
         //  同輪之節點看不到彼此(輪末才產生); 保留期之正負號由主控之檢定另行補入(_holdout.json; 本模組只讀); 產生失敗不中斷輪次
@@ -1995,7 +2042,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             lines.push(`共同儲存區:${ps.n} 個策略(本輪新增或更新 ${ps.copied} 個;尚無保留期正負號者 ${ps.n - ps.holdoutSigned} 個)→ ${rel(ps.dir)}/INDEX.md`)
         }
         catch (err) {
-            log(`共同儲存區產生失敗: ${getErrorMessage(err).slice(0, 200)}`)
+            log(`共同儲存區產生失敗: ${cutText(getErrorMessage(err), 200)}`)
         }
         let after = mtimes()
         let sgud = Object.fromEntries(sgudFiles.map((f) => [f, after[f] > before[f]]))
@@ -2009,7 +2056,12 @@ let makeProject = (st = getSettings(), inject = {}) => {
         if (st.rsi.docLimits !== false) {
             let lim = docLimitsOf(st.rsi) //maxBytes、keepBytes、keepRows: 數字字串轉為數值、無效者為 undefined ⇒ 用整理函數之預設(K3、K4、K7; 與 tools/archiveDocs.mjs 同一取值)
             try {
-                let a1 = archiveExperience({ fp: path.join(FD_ROOT, 'sgud', 'exp', 'experience.md'), maxBytes: lim.maxBytes, keepBytes: lim.keepBytes })
+                let fpExp = path.join(FD_ROOT, 'sgud', 'exp', 'experience.md')
+                let a1 = archiveExperience({ fp: fpExp, maxBytes: lim.maxBytes, keepBytes: lim.keepBytes })
+                let noSec = a1 ? '' : noSectionNoteOf({ fp: fpExp, maxBytes: lim.maxBytes })
+                if (noSec) {
+                    lines.push(`專案文件整理:${noSec}`)
+                }
                 let a2 = archiveFeedback({ fp: path.join(FD_ROOT, 'sgud', 'feedback', 'feedback.md'), maxBytes: lim.maxBytes, keepRows: lim.keepRows })
                 let kb = (b) => (b / 1024).toFixed(1)
                 if (a1 || a2) {
@@ -2017,7 +2069,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 }
             }
             catch (err) {
-                log(`專案文件整理失敗(不影響輪次): ${getErrorMessage(err).slice(0, 200)}`)
+                log(`專案文件整理失敗(不影響輪次): ${cutText(getErrorMessage(err), 200)}`)
             }
         }
         //寫法守則(做夢自己維護; 規則 R-MON-3): 列兩檔之條目位元組數; 逾上限者標示(任務書只附上限以內之部分)
@@ -2030,7 +2082,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         //操作稽核未涵蓋之段(做夢由 codex / antigravity 執行者; scanTrace 之 UNTRACED_HEAD)另列, 不計入觸及禁區; 無此類者本列與既有相同
         let dtrHit = dtr.issues.filter((s) => !String(s).startsWith(UNTRACED_HEAD))
         let dtrUn = dtr.issues.filter((s) => String(s).startsWith(UNTRACED_HEAD))
-        lines.push(`做夢之操作稽核:${dtrHit.length ? `**觸及禁區 ${dtrHit.length} 項**(${dtrHit.join(';').slice(0, 300)})` : `未觸及禁區${dtr.note ? `(${dtr.note})` : ''}`}${dtrUn.length ? `;**${UNTRACED_HEAD} ${dtrUn.length} 段**(${dtrUn.join(';').slice(0, 300)})` : ''}${dtr.fileNotes && dtr.fileNotes.length ? `;所寫之程式檔內含禁區字樣 ${dtr.fileNotes.length} 處(待主代理核對是否只是搜尋目標):${dtr.fileNotes.join('、').slice(0, 200)}` : ''}${dtr.inlineNotes.length ? `;內嵌腳本之比對式、比對函數之引數或註解內含禁區字樣 ${dtr.inlineNotes.length} 處(待核對,不計為觸及禁區):${dtr.inlineNotes.join('、').slice(0, 300)}` : ''}`)
+        lines.push(`做夢之操作稽核:${dtrHit.length ? `**觸及禁區 ${dtrHit.length} 項**(${cutText(dtrHit.join(';'), 300)})` : `未觸及禁區${dtr.note ? `(${dtr.note})` : ''}`}${dtrUn.length ? `;**${UNTRACED_HEAD} ${dtrUn.length} 段**(${cutText(dtrUn.join(';'), 300)})` : ''}${dtr.fileNotes && dtr.fileNotes.length ? `;所寫之程式檔內含禁區字樣 ${dtr.fileNotes.length} 處(待主代理核對是否只是搜尋目標):${cutText(dtr.fileNotes.join('、'), 200)}` : ''}${dtr.inlineNotes.length ? `;內嵌腳本之比對式、比對函數之引數或註解內含禁區字樣 ${dtr.inlineNotes.length} 處(待核對,不計為觸及禁區):${cutText(dtr.inlineNotes.join('、'), 300)}` : ''}`)
         //改進項之分類筆數與前次方向之回顧(逐輪比較用: 各類筆數下降 = 該層趨於穩定; 方向之判定 = 做夢品質之量測)
         let tally = dr.tally || { improvements: { total: 0 }, prevDirections: { total: 0 } }
         {
@@ -2043,7 +2095,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         {
             let ex = tally.expansion || { total: 0 }
             let tb = dr.toolbox
-            lines.push(`擴建(共用工具;做夢統籌)${ex.total} 項:${EXPAND_DECISIONS.filter((k) => ex[k]).map((k) => `${EXPAND_LABELS[k]} ${ex[k]}`).join('、') || '無'};節點自報可共用 ${tbInfo.shareable.length} 筆;共用工具區${tb ? ` 新增 ${tb.changed.added.length} 檔、修改 ${tb.changed.changed.length} 檔${tb.reverted.length ? `、**還原 ${tb.reverted.length} 檔**(${tb.reverted.map((r) => `${r.rel}:${r.why}`).join(';').slice(0, 300)})` : ''}${tb.issues.length ? `;**問題 ${tb.issues.length} 項**(${tb.issues.join(';').slice(0, 300)})` : ';機械檢查通過'}` : '未檢查'}`)
+            lines.push(`擴建(共用工具;做夢統籌)${ex.total} 項:${EXPAND_DECISIONS.filter((k) => ex[k]).map((k) => `${EXPAND_LABELS[k]} ${ex[k]}`).join('、') || '無'};節點自報可共用 ${tbInfo.shareable.length} 筆;共用工具區${tb ? ` 新增 ${tb.changed.added.length} 檔、修改 ${tb.changed.changed.length} 檔${tb.reverted.length ? `、**還原 ${tb.reverted.length} 檔**(${cutText(tb.reverted.map((r) => `${r.rel}:${r.why}`).join(';'), 300)})` : ''}${tb.issues.length ? `;**問題 ${tb.issues.length} 項**(${cutText(tb.issues.join(';'), 300)})` : ';機械檢查通過'}` : '未檢查'}`)
             let nV = ctxNodes.filter((n) => n.type === 'verify').length
             let dirs = ((dr.doc.guidance && dr.doc.guidance.directions) || []).filter((x) => x && Array.isArray(x.arms))
             //配比(向外探勘 / 向內深掘): 向外 = 探索類、無起點, 且「含至少一個未試之臂(樹上尚無已執行之節點含此臂)」或「做夢自標押新家族(newFamily: true)」; 其餘為向內
@@ -2106,12 +2158,12 @@ let makeProject = (st = getSettings(), inject = {}) => {
             let nPend = g.pending().length
             if (fromDream.length || nodeProposals.length || nPend) {
                 let ap = tally.armProposals || { total: 0 }
-                lines.push(`臂目錄之提案:做夢 ${fromDream.length} 筆${fromDream.length ? `(${ARM_KINDS.filter((k) => ap[k]).map((k) => `${ARM_LABELS[k]} ${ap[k]}`).join('、')}${r1.repeated.length ? `;其中 ${r1.repeated.length} 筆為帳上已有者之再提` : ''})` : ''}、節點 ${nodeProposals.length} 筆${nUnmerged ? `(做夢未彙整而另記 ${nUnmerged} 筆)` : ''};**待主控審 ${nPend} 筆**(${rel(rsi.paths.govProposalsMd)};通過者下一輪加入目錄)${invalid.length ? `;**形不合而未入帳 ${invalid.length} 筆**(${invalid.join(';').slice(0, 300)})` : ''}`)
+                lines.push(`臂目錄之提案:做夢 ${fromDream.length} 筆${fromDream.length ? `(${ARM_KINDS.filter((k) => ap[k]).map((k) => `${ARM_LABELS[k]} ${ap[k]}`).join('、')}${r1.repeated.length ? `;其中 ${r1.repeated.length} 筆為帳上已有者之再提` : ''})` : ''}、節點 ${nodeProposals.length} 筆${nUnmerged ? `(做夢未彙整而另記 ${nUnmerged} 筆)` : ''};**待主控審 ${nPend} 筆**(${rel(rsi.paths.govProposalsMd)};通過者下一輪加入目錄)${invalid.length ? `;**形不合而未入帳 ${invalid.length} 筆**(${cutText(invalid.join(';'), 300)})` : ''}`)
             }
         }
         catch (err) {
-            log(`臂目錄之提案未能入帳: ${getErrorMessage(err).slice(0, 300)}`)
-            lines.push(`臂目錄之提案:**未能入帳**(${getErrorMessage(err).split('\n')[0].slice(0, 200)});提案仍在本輪之做夢文件與節點文件`)
+            log(`臂目錄之提案未能入帳: ${cutText(getErrorMessage(err), 300)}`)
+            lines.push(`臂目錄之提案:**未能入帳**(${cutText(getErrorMessage(err).split('\n')[0], 200)});提案仍在本輪之做夢文件與節點文件`)
         }
         await arsi.roundEnd({ round, applied: a, sgud, board })
         setStatus({ stage: 'round-end', sgud, applied: { accepted: a.accepted.length, rework: a.rework.length, deleted: a.deleted.length, proposals: a.proposals.filter((x) => x.ok).length } })
@@ -2251,7 +2303,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             let v = await verify({ nodeId: n.id, spec: n.spec, workDir: wd, attempt: n.raw.attempt || 1, keepValidation: keep, evalsUntil })
             if (!v.ok) {
                 out.push({ order, nodeId: n.id, ok: false, error: v.error })
-                log(`重跑 ${n.id.slice(0, 8)} 失敗: ${String(v.error).slice(0, 200)}`)
+                log(`重跑 ${n.id.slice(0, 8)} 失敗: ${cutText(String(v.error), 200)}`)
                 return
             }
             let before = n.score ? n.score.S : null
@@ -2304,7 +2356,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             refreshEvalHints(rows.map((r) => r.id))
         }
         catch (err) {
-            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(reverify 之後;重跑之結果已寫入,看板照常重產): ${getErrorMessage(err).slice(0, 200)}`)
+            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(reverify 之後;重跑之結果已寫入,看板照常重產): ${cutText(getErrorMessage(err), 200)}`)
         }
         writeBoard()
         storeFailed = false
@@ -2313,7 +2365,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         }
         catch (err) {
             storeFailed = true
-            log(`重跑後之共同儲存區產生失敗: ${getErrorMessage(err).slice(0, 200)}`)
+            log(`重跑後之共同儲存區產生失敗: ${cutText(getErrorMessage(err), 200)}`)
         }
         return out.map(({ order, ...x }) => x)
     }
@@ -2504,7 +2556,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         let d = records.getNodeDoc(nodeId, { strict: true })
         if (d && d.harness) {
             let lineOf = (nm) => {
-                let e = got[nm]; return `擴充診斷 ${nm}: ${e.error ? `未算(${e.error})` : (typeof e.text === 'string' ? e.text.slice(0, 600) : JSON.stringify(e).slice(0, 300))}`
+                let e = got[nm]; return `擴充診斷 ${nm}: ${e.error ? `未算(${e.error})` : (typeof e.text === 'string' ? cutText(e.text, 600) : cutText(JSON.stringify(e), 300))}`
             }
             let sum0 = Array.isArray(d.harness.summary) ? d.harness.summary.filter((s) => !filled.some((nm) => String(s).startsWith(`擴充診斷 ${nm}:`))) : null
             d.harness = {
@@ -2713,7 +2765,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                     rmQuiet(fpOut)
                     res.postfit = 'failed'
                     kinds.push(failKindOf(rr, o))
-                    errs.push(`求解窗後段:${String(why || (o && o.error) || (rr && rr.error) || (err && err.message) || `離開碼 ${rr ? rr.code : '—'}`).split('\n')[0].slice(0, 200)}`)
+                    errs.push(`求解窗後段:${cutText(String(why || (o && o.error) || (rr && rr.error) || (err && err.message) || `離開碼 ${rr ? rr.code : '—'}`).split('\n')[0], 200)}`)
                 }
             }
             let got = {}
@@ -2737,7 +2789,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 rmQuiet(fpOut)
                 if ((rr && rr.timeout) || !rr || rr.code !== 0 || !fresh || !o || o.ok !== true || !isObjF(o.metrics)) {
                     kinds.push(failKindOf(rr, o))
-                    errs.push(`${head}:${rr && rr.timeout ? '逾時' : String((o && o.error) || (rr && rr.error) || (rr && rr.code !== 0 ? `離開碼 ${rr.code}` : (!fresh ? '結果檔不是本次之輸出(未寫出或早於本次之起算)' : `離開碼 ${rr ? rr.code : '—'}`))).split('\n')[0].slice(0, 200)}`)
+                    errs.push(`${head}:${rr && rr.timeout ? '逾時' : cutText(String((o && o.error) || (rr && rr.error) || (rr && rr.code !== 0 ? `離開碼 ${rr.code}` : (!fresh ? '結果檔不是本次之輸出(未寫出或早於本次之起算)' : `離開碼 ${rr ? rr.code : '—'}`))).split('\n')[0], 200)}`)
                 }
                 else if (o.metrics.selHash !== canonSel.get(id)) {
                     kinds.push('reverify')
@@ -2754,7 +2806,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                             got[nm] = v
                         }
                         else if (isObjF(v)) {
-                            errNames.push(`${nm}(${String(v.error).split('\n')[0].slice(0, 80)})`)
+                            errNames.push(`${nm}(${cutText(String(v.error).split('\n')[0], 80)})`)
                         }
                         else {
                             missNames.push(nm)
@@ -2828,7 +2880,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                     }
                     if (why) {
                         kinds.push(failKindOf(rr, o))
-                        errs.push(`成員穩健性(${tag}):${why.split('\n')[0].slice(0, 200)}`)
+                        errs.push(`成員穩健性(${tag}):${cutText(why.split('\n')[0], 200)}`)
                         break
                     }
                     halves.push({ tag, n: o.member.n, metrics: o.metrics })
@@ -2880,7 +2932,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 await oneBody(task, res, errs, kinds)
             }
             catch (err) {
-                errs.push(`執行中斷:${getErrorMessage(err).split('\n')[0].slice(0, 200)}`)
+                errs.push(`執行中斷:${cutText(getErrorMessage(err).split('\n')[0], 200)}`)
                 kinds.push('transient')
                 //中斷之處可能在寫入補算檔之前 ⇒ 該成品之各項一律記為失敗(保守; 已寫入而仍現行者, 待重試之重算計畫會將之移除)
                 if (task.postfit) {
@@ -2898,7 +2950,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             res.error = errs.length ? errs.join(';') : null
             //kind: 有暫時性之失敗者 'transient'(入待重試); 只有重跑結果相同之失敗或須重驗者為其類(不入待重試); 無失敗為 null
             res.kind = kinds.includes('transient') ? 'transient' : (FILL_NO_RETRY_KINDS.find((k) => kinds.includes(k)) || null)
-            log(`附算 ${id.slice(0, 8)}: ${[task.postfit ? `求解窗後段 ${res.postfit === 'ok' ? '成功' : '失敗'}` : null, task.ext.length ? `擴充診斷 補入 ${res.ext.ok.join('、') || '無'}${res.ext.failed.length ? `、失敗 ${res.ext.failed.join('、')}` : ''}` : null, task.time ? `時間誤差 ${res.time === 'ok' ? `補入${res.timeNote ? `(${res.timeNote})` : ''}` : '失敗'}` : null, task.member ? `成員穩健性 ${res.member === 'ok' ? `成功${res.memberHit ? '(命中成員依賴之提示)' : ''}` : '失敗'}` : null].filter(Boolean).join(';')}${res.error ? `(${res.error.slice(0, 200)})` : ''}`)
+            log(`附算 ${id.slice(0, 8)}: ${[task.postfit ? `求解窗後段 ${res.postfit === 'ok' ? '成功' : '失敗'}` : null, task.ext.length ? `擴充診斷 補入 ${res.ext.ok.join('、') || '無'}${res.ext.failed.length ? `、失敗 ${res.ext.failed.join('、')}` : ''}` : null, task.time ? `時間誤差 ${res.time === 'ok' ? `補入${res.timeNote ? `(${res.timeNote})` : ''}` : '失敗'}` : null, task.member ? `成員穩健性 ${res.member === 'ok' ? `成功${res.memberHit ? '(命中成員依賴之提示)' : ''}` : '失敗'}` : null].filter(Boolean).join(';')}${res.error ? `(${cutText(res.error, 200)})` : ''}`)
             results.push(res)
         }
         //併行數: 依 fillParOf(跨套件規格 K3、K4、K7: 無效用預設、數字字串轉型、上限 8)
@@ -2975,7 +3027,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             }
         }
         catch (err) {
-            log(`附算之節點文件之補回失敗(不影響附算): ${getErrorMessage(err).slice(0, 200)}`)
+            log(`附算之節點文件之補回失敗(不影響附算): ${cutText(getErrorMessage(err), 200)}`)
         }
         //成員穩健性之值之補回(規則 R-REC-51; 同上): 補算檔有現行之值(鍵與現況相同、所記之正本之選集指紋相容)而節點文件之 harness.member 不同或迴圈判讀無其列、或樹之 raw.member 不同者 ⇒ 只重寫(不評估、不動補算檔);
         //  重驗(reverify)以新之迴圈判讀重寫節點文件而未帶此列、重做之成品與前次逐位相同而樹為新節點者皆由此補回; 成員穩健性關閉者不核; 失敗不影響附算
@@ -3001,7 +3053,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 }
             }
             catch (err) {
-                log(`附算之成員穩健性之補回失敗(不影響附算): ${getErrorMessage(err).slice(0, 200)}`)
+                log(`附算之成員穩健性之補回失敗(不影響附算): ${cutText(getErrorMessage(err), 200)}`)
             }
         }
         //同一輪之兩次(規則 R-REC-51): 派做夢之前之一次(stage 'preDream')不更新待重試與不重試之失敗之紀錄(其結果不計入 ⇒ 紀錄只依前次);
@@ -3110,7 +3162,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             pendingIds = new Set([...p2.tasks.filter((x) => x.postfit || x.ext.length > 0 || memberDue(x) || timeDue(x)).map((x) => x.nodeId), ...memberOff])
         }
         catch (err) {
-            log(`附算之待重試之重算失敗(照留候選): ${getErrorMessage(err).slice(0, 200)}`)
+            log(`附算之待重試之重算失敗(照留候選): ${cutText(getErrorMessage(err), 200)}`)
         }
         let retryInfo = cand.filter((id) => pendingIds === null || pendingIds.has(id)).sort().map((id) => {
             let f = failT.get(id)
@@ -3145,7 +3197,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 }
             }
             catch (err) {
-                log(`附算之不重試之失敗之紀錄之重算失敗(照留): ${getErrorMessage(err).slice(0, 200)}`)
+                log(`附算之不重試之失敗之紀錄之重算失敗(照留): ${cutText(getErrorMessage(err), 200)}`)
             }
         }
         let blockedInfo = [...blMap.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
@@ -3161,7 +3213,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 writeJsonAtomic(fpFillState, { schema: 'arsi.fillState/1', updatedAt: new Date().toISOString(), evaluator, registry: plan.registry, retry: retryInfo, ...(blockedInfo.length ? { blocked: blockedInfo } : {}) })
             }
             catch (err) {
-                stateError = (getErrorMessage(err) || 'Error').split('\n')[0].slice(0, 200)
+                stateError = cutText((getErrorMessage(err) || 'Error').split('\n')[0], 200)
                 log(`附算之狀態檔未寫成: ${stateError}`)
             }
         }
@@ -3211,7 +3263,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 out.store = { ok: true, n: ps.n, ...(b.boardFailed ? { boardFailed: true } : {}) }
             }
             catch (err) {
-                out.store = { ok: false, error: (getErrorMessage(err) || 'Error').split('\n')[0].slice(0, 200) }
+                out.store = { ok: false, error: cutText((getErrorMessage(err) || 'Error').split('\n')[0], 200) }
                 log(`附算後之共同儲存區產生失敗: ${out.store.error}`)
             }
         }
@@ -3337,7 +3389,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             hm = evalHintsAll(records.listNodeDocs(), st.records.workDir)
         }
         catch (err) {
-            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(重掃;既有之兩條提示照留,操作掃描照常): ${getErrorMessage(err).slice(0, 200)}`)
+            log(`迴圈檢查之提示(單峰交付 / 選集與他節點相同)未能產生(重掃;既有之兩條提示照留,操作掃描照常): ${cutText(getErrorMessage(err), 200)}`)
         }
         for (let d of records.listNodeDocs()) {
             let wd = path.join(st.records.workDir, d.nodeId)
@@ -3391,7 +3443,9 @@ let makeProject = (st = getSettings(), inject = {}) => {
     //  閘門(規格之驗證、起點須已執行且未否決等)由引擎以領域之 validateSpec / gates.pre 判; 執行中之輪次於節點之間受理, 暫停中者於接續時受理; 回 { round, file, id }
     //  arms 不合 ⇒ 拋 code RSI_ADD_REJECTED、reason badRequest(與引擎之請求不合同一結果碼; 訊息為固定字樣)
     //  round 未給(undefined、null)= 末輪; 給了者原樣轉交引擎, 非正整數由引擎拒收(code RSI_BAD_ARG ⇒ addFailOf 離開碼 2; 主控裁示 2026-12-12; 原: 視為未給而改投末輪)
-    let addNode = (req, { round = null } = {}) => {
+    //  第 2 引數為 null 者同未給
+    let addNode = (req, opt) => {
+        let { round = null } = opt === null || opt === undefined ? {} : opt
         let arms = req && Array.isArray(req.arms) && req.arms.length && req.arms.every((a) => typeof a === 'string' && a) ? normArms(req.arms) : null
         if (!arms) {
             throw Object.assign(new Error('invalid arms: must be a non-empty array of arm ids'), { code: 'RSI_ADD_REJECTED', reason: 'badRequest' })
@@ -3584,7 +3638,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                 id = idOf(spec)
                 viaKey = `(與既有節點 ${id0.slice(0, 8)} 同臂同起點,規格另帶區分用之鍵)`
             }
-            let added = rsi.store.pushFrontier([{ spec, specHash: specHash(spec), kind: 'arm', reason: `做夢 ${roundName(round)}:${String(d.rationale || '').slice(0, 240)}`, origin: { topic: 'dream', operator: 'dream', round }, priority: 1 }])
+            let added = rsi.store.pushFrontier([{ spec, specHash: specHash(spec), kind: 'arm', reason: `做夢 ${roundName(round)}:${cutText(String(d.rationale || ''), 240)}`, origin: { topic: 'dream', operator: 'dream', round }, priority: 1 }])
             //前緣內已有同規格而該條已結案(blocked: 改掛後之舊項、主控結案、重試用盡)且樹上無此節點 ⇒ 重開, 不當成重複:
             //  做夢常把新機制暫掛於同一組寬臂(例: B15_newKey + C23_recent365), 上一輪改掛後留下之已結案項會使下一輪之同規格方向永遠入不了前緣
             let dup = '前緣已有同規格'
@@ -3603,7 +3657,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
             return { ok: added > 0, note: added > 0 ? `已入前緣${viaKey}` : dup, nodeId: id, ...keyed }
         }
         catch (err) {
-            return { ok: false, note: (getErrorMessage(err) || 'Error').slice(0, 200), ...keyed }
+            return { ok: false, note: cutText(getErrorMessage(err) || 'Error', 200), ...keyed }
         }
     }
     let proposeDirection = (d, round) => {
@@ -3665,7 +3719,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         }
         if (hit.length) {
             rsi.store.markFrontier(hit.map((f) => f.specHash), 'blocked')
-            log(`前緣結案(主代理)${hit.length} 條: ${key}${base ? `←${String(base).slice(0, 8)}` : ''}: ${String(why || '').slice(0, 200)}`)
+            log(`前緣結案(主代理)${hit.length} 條: ${key}${base ? `←${String(base).slice(0, 8)}` : ''}: ${cutText(String(why || ''), 200)}`)
         }
         return hit.length
     }
@@ -3745,10 +3799,10 @@ let makeProject = (st = getSettings(), inject = {}) => {
         if (dir) {
             dir.rearmedFrom = Array.isArray(dir.rearmedFrom) ? dir.rearmedFrom : dir.arms.slice()
             dir.arms = spec.arms.slice()
-            dd.harness = { ...(dd.harness || {}), addendum: [...((dd.harness && dd.harness.addendum) || []), { at: new Date().toISOString(), text: `主控改掛方向之臂:${key} → ${spec.arms.join('+')}(${String(why || '').slice(0, 300)});方向之內容不變。` }] }
+            dd.harness = { ...(dd.harness || {}), addendum: [...((dd.harness && dd.harness.addendum) || []), { at: new Date().toISOString(), text: `主控改掛方向之臂:${key} → ${spec.arms.join('+')}(${cutText(String(why || ''), 300)});方向之內容不變。` }] }
             records.putDreamDoc(dd)
         }
-        log(`前緣改掛(主控): ${key}${spec.base ? `←${String(spec.base).slice(0, 8)}` : ''} → ${spec.arms.join('+')}: ${String(why || '').slice(0, 200)}${dir ? `;已更新做夢 ${roundName(dd.round)} 之方向` : (unread.length ? `;來源方向未更新(做夢文件讀不成: ${unread.join('、')})` : ';無來源方向(非做夢所提)')}`)
+        log(`前緣改掛(主控): ${key}${spec.base ? `←${String(spec.base).slice(0, 8)}` : ''} → ${spec.arms.join('+')}: ${cutText(String(why || ''), 200)}${dir ? `;已更新做夢 ${roundName(dd.round)} 之方向` : (unread.length ? `;來源方向未更新(做夢文件讀不成: ${unread.join('、')})` : ';無來源方向(非做夢所提)')}`)
         return { ok: true, nodeId: id, arms: spec.arms, round: dd && dir ? dd.round : null }
     }
 

@@ -138,12 +138,17 @@ describe('資源監看與資源閘之觀察回調 opt.onTrace(createResourceMoni
     })
 
     it('資源閘: 等待逾最長時間 ⇒ 放行並發 wait-forced(forced: true);其前之取樣事件在', async () => {
+        //最長等待 1 毫秒而每次等待實際經過 10 毫秒 ⇒ 第二次取樣後即逾時
         let tr = tracer()
-        let r = await createResourceMonitor({ cpuMax: 70, ramUsedMaxGB: 110, maxWaitSec: 0, read: fakeRead([{ cpu: 95, ram: 120 }]), sleep: noSleep, onTrace: tr.onTrace }).wait('f')
+        let r = await createResourceMonitor({ cpuMax: 70, ramUsedMaxGB: 110, maxWaitSec: 0.001, read: fakeRead([{ cpu: 95, ram: 120 }]), sleep: () => new Promise((resolve) => setTimeout(resolve, 10)), onTrace: tr.onTrace }).wait('f')
         assert.deepEqual(tr.types(), ['sample', 'sample', 'wait-forced'])
         assertContract(tr.events)
         assert.equal(r.forced, true)
         assert.deepEqual([tr.events[2].tag, tr.events[2].forced, tr.events[2].waitedSec], ['f', true, r.waitedSec])
+        //最長等待為 0 且無近期取樣 ⇒ 不取樣、不等待, 只有放行事件(規則 R-RUN-21 ②)
+        let tr0 = tracer()
+        await createResourceMonitor({ cpuMax: 70, ramUsedMaxGB: 110, maxWaitSec: 0, read: fakeRead([{ cpu: 95, ram: 120 }]), sleep: noSleep, onTrace: tr0.onTrace }).wait('f')
+        assert.deepEqual(tr0.events, [{ type: 'wait-forced', tag: 'f', waitedSec: 0, forced: true }])
     })
 
     it('背景取樣(假時鐘): start ⇒ start 與立即一次取樣;每經 sampleSec 一次取樣;stop ⇒ stop 事件且其後不再取樣;重複 start / stop 不重複發事件;stop 後可再 start', async () => {

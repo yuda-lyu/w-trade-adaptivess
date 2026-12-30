@@ -14,7 +14,7 @@ export let needsDocLimitsOff = (text) => /makeProject\(/.test(text) && /afterRou
 export let hasDocLimitsOff = (text) => /docLimits\s*[:=]\s*false/.test(text)
 
 //CHILD_ISOLATED, 專案建於子行程且以 ARSI_ROOT 指向暫存夾者(其 FD_ROOT 即暫存夾, 自動整理不觸及本庫): 不在此限
-export let CHILD_ISOLATED = ['unit-reworkId.test.mjs']
+export let CHILD_ISOLATED = ['unit-reworkId.test.mjs', 'unit-archiveDocs.test.mjs']
 
 //offendersOf, 掃 testDir 內之 *.test.mjs: scanned = 須關閉者(建專案且走到輪末鉤子), offenders = 其中未關閉且不在 allow 者; self(守門測試自身)不掃
 export let offendersOf = (testDir, { allow = CHILD_ISOLATED, self = 'unit-sgudUntouched.test.mjs' } = {}) => {

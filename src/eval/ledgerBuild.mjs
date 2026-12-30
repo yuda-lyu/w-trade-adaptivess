@@ -14,6 +14,8 @@ import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
 import fsWriteBufferAtomic from 'wsemi/src/fsWriteBufferAtomic.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+import strTruncate from 'wsemi/src/strTruncate.mjs'
 import { normUnit, unitKeyOf } from './unit.mjs'
 import { normBarHours } from './barGrid.mjs'
 import { sectOf } from './cfgNum.mjs'
@@ -120,6 +122,10 @@ let strategyOf = (s, file, barSec, condKeyOk) => {
         let conds = rs.read('conds')
         if (!Array.isArray(conds) || conds.length === 0) {
             throw new Error('invalid conds: must be a non-empty array')
+        }
+        //條件數存於 nkeys.u8(一個位元組): 更多者會被存成除以 256 之餘數(規則 R-EV-66 ③)
+        if (conds.length > 255) {
+            throw new Error('invalid conds: must have at most 255 items')
         }
         conds = conds.map((c, i) => {
             let rc = sectOf(c === undefined || c === null ? NaN : c, `conds[${i}]`)
@@ -252,9 +258,8 @@ let alignSeries = (arr, kpTimeInd, n, stat = null) => {
         if (st) {
             st.matched++
         }
-        //只收數字與非空白之數字字串(Number('') 與 Number('  ') 為 0、Number([]) 為 0、Number(true) 為 1, 皆不得當成數值)
-        let raw = v.value
-        let x = typeof raw === 'number' ? raw : (typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN)
+        //只收數字與十進位之數字字串(同因子與 K 線, 見 dataNum; 十六進位等寫法為無效列; 規則 R-EV-66 ②)
+        let x = dataNum(v.value)
         if (Number.isFinite(x)) {
             if (conf !== null && conf[ind] === 1) {
                 continue
@@ -412,6 +417,9 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     let missAt = new Array(keyNames.length).fill(null)
     for (let i = 0; i < keyNames.length; i++) {
         let arr = readJsonReq(path.join(fdParam, `${keyNames[i]}.json`), `invalid factor file ${keyNames[i]}.json: must be a readable JSON file`)
+        if (!Array.isArray(arr) || !arr.every((v) => isPlainObj(v))) {
+            throw new Error(`invalid factor file ${keyNames[i]}.json: must be an array of { time, param } objects`)
+        }
         let a = new Float64Array(n).fill(NaN)
         for (let v of arr) {
             let ind = kpTimeInd.get(v.time)
@@ -840,7 +848,7 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     chkFsResult(fsWriteTextAtomic(path.join(outDir, 'meta.json'), JSON.stringify(meta, null, 1)), 'failed to write the ledger file meta.json')
     if (chk.skipped > 0) {
         //記錄(只供閱讀, 不入 meta): 附第一個被略過者之檔名與其起點欄(JSON 字串化後截至 40 字; 字串格式與 K 線不同者即由此看出); 全數略過(一隻也未受核對)者以 WARN 起首
-        let tfs = String(JSON.stringify(chk.skippedFirst.t)).slice(0, 40)
+        let tfs = strTruncate(String(JSON.stringify(chk.skippedFirst.t)), 40, { ellipsis: '' })
         log(`${chk.n === 0 ? 'WARN' : '注意:'} ${chk.skipped} 隻策略之求解窗起點(summary.timeOhlcStart)不在本帳本之棒上(帳本起點 ${time0}; 早於帳本起點者即帳本未涵蓋完整之求解窗, 或不在棒之開盤時間), 未納入一致性核對${chk.n === 0 ? '(全數略過 ⇒ 無一隻受核對)' : ''}; 第一個: ${chk.skippedFirst.f} 之 summary.timeOhlcStart = ${tfs}`)
     }
     log(`帳本完成: 策略 ${ns}, 訂單 ${E.length}(未結 ${nUnsettled}), first-touch 表 ${kpFt.size}, 一致性 ${chk.same}/${chk.n}, 鍵 ${key}, ${meta.buildSec}s → ${outDir}`)

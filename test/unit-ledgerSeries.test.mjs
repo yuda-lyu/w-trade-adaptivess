@@ -97,7 +97,7 @@ describe('外部序列之對位(alignSeries)', function () {
         assert.deepEqual(Array.from(alignSeries(null, kp, 2)).map((v) => Number.isNaN(v)), [true, true])
         assert.deepEqual(Array.from(alignSeries({ time: '2024-01-01T00:00:00', value: 1 }, kp, 2)).map((v) => Number.isNaN(v)), [true, true])
         let bad = [undefined, 3, 'x', [], [1], true]
-        let vals = ['', '   ', true, false, [], [5], {}, Infinity, -Infinity, NaN, undefined, null, 'abc', 10n]
+        let vals = ['', '   ', true, false, [], [5], {}, Infinity, -Infinity, NaN, undefined, null, 'abc', 10n, '0x10', '0X1F', '0b11', '0o17', '1e400', 'Infinity']
         let a = alignSeries(bad, kp, 2)
         assert(Number.isNaN(a[0]) && Number.isNaN(a[1]), `非物件之元素不得入帳: ${Array.from(a)}`)
         //每個無效值各自單獨對位(不可與其他值同列: 互相矛盾之值會令該棒取缺值而掩蓋誤收)
@@ -105,6 +105,14 @@ describe('外部序列之對位(alignSeries)', function () {
             let one = alignSeries([{ time: '2024-01-01T00:00:00', value }], kp, 2)
             assert(Number.isNaN(one[0]), `不得把無效值當數值: ${typeof value === 'bigint' ? `${value}n` : JSON.stringify(value)} → ${one[0]}`)
         }
+        //對照: 十進位之數字字串照收(含前後空白、正負號、指數)
+        for (let [value, x] of [['16', 16], [' 2.5 ', 2.5], ['-.5', -0.5], ['+5', 5], ['1e3', 1000]]) {
+            assert.equal(alignSeries([{ time: '2024-01-01T00:00:00', value }], kp, 2)[0], x, value)
+        }
+        //無效之寫法計入無效列
+        let stat = {}
+        alignSeries([{ time: '2024-01-01T00:00:00', value: '0x10' }, { time: '2024-01-01T04:00:00', value: 3 }], kp, 2, stat)
+        assert.deepEqual([stat.rows, stat.invalid], [2, 1])
         //時間欄非字串(如毫秒數)對不到棒
         assert(Number.isNaN(alignSeries([{ time: 0, value: 1 }, { value: 2 }], kp, 2)[0]))
     })

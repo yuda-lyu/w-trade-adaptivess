@@ -7,12 +7,13 @@ import { makeProjectOrExit, addFailOf } from '../domain/domain.mjs'
 import { roundName, armKeyOf } from '../arsi/records.mjs'
 import { appendEvent } from '../events.mjs'
 import { runRounds, acquireRunLock, readEvents, trailingFailures, planGateOf, roundOkOf, stopFileOf, stopFileExists, pauseFileOf, pauseFileExists } from '../arsi/runner.mjs'
-import { takeRoundLockOrExit, roundLockPathOf } from '../arsi/roundLock.mjs'
+import { takeRoundLockOrExit, roundLockPathOf, shownOf } from '../arsi/roundLock.mjs'
 import { readJsonState } from '../arsi/files.mjs'
 import { checkQuota, makeErrText, nodeAgentDescOf } from '../arsi/dispatchers.mjs'
 import { armListMsgOf } from '../domain/armCatalog.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 import { preflightOf, resourceCfgOf } from '../arsi/rsiNums.mjs'
+import { cutText } from '../arsi/cutText.mjs'
 import { phaseCountOfMetrics, phaseCountOfAll, phaseText } from '../domain/factsText.mjs'
 import { fileURLToPath } from 'url'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
@@ -219,7 +220,7 @@ let stopAtStart = () => {
 //  取不到(另有輪次或重算執行中 / 鎖疑似卡住)⇒ 本次不執行、離開碼 3(同 reverify 等之慣例: 訊息印於標準輸出); 取得後持有至行程結束(含 process.exit); 引數之檢查皆須先於本函數(用法之錯不因鎖而改變)
 //  原: 這五個模式不取鎖 ⇒ 輪次進行中可同時改寫樹與節點文件(validate)、做夢文件(annotate、dirtype)、看板與共同儲存區(board、init)
 let lockOrExit = (doing) => takeRoundLockOrExit(st.rsi.root, (lk) => {
-    console.log(`未執行: 有輪次或另一次重算執行中(pid ${lk.pid};自 ${lk.startedAt});等它結束再${doing}`)
+    console.log(`未執行: 有輪次或另一次重算執行中(pid ${shownOf(lk.pid)};自 ${shownOf(lk.startedAt)});等它結束再${doing}`)
 })
 let { rsi } = P
 //endBoard, 補算旗標與重跑之末步(於結果皆已寫入並印出之後呼叫): 其內重產之看板寫不成 ⇒ 離開碼 1(只設 exitCode, 不截斷尚未送出之輸出)
@@ -303,8 +304,8 @@ else if (mode === 'round') {
     let lock = acquireRunLock(roundLockPathOf(st.rsi.root), { staleMs: preNum.lockStaleHours * 3600000 })
     if (!lock.ok) {
         let msg = lock.why === 'stale'
-            ? `本次不啟動: 鎖檔之行程(pid ${lock.pid};自 ${lock.startedAt})仍在而心跳已逾時(最後 ${lock.beatAt}),疑似卡住 —— 須人查明後處理`
-            : `本次不啟動: 已有輪次執行中(pid ${lock.pid};自 ${lock.startedAt})`
+            ? `本次不啟動: 鎖檔之行程(pid ${shownOf(lock.pid)};自 ${shownOf(lock.startedAt)})仍在而心跳已逾時(最後 ${shownOf(lock.beatAt)}),疑似卡住 —— 須人查明後處理`
+            : `本次不啟動: 已有輪次執行中(pid ${shownOf(lock.pid)};自 ${shownOf(lock.startedAt)})`
         console.log(msg)
         ev({ event: 'skipped', reason: lock.why === 'stale' ? 'lock-stale' : 'running', pid: lock.pid, detail: msg })
         process.exit(3)
@@ -478,7 +479,7 @@ else if (mode === 'round') {
             P.log(`===== 補做夢完成: ${roundName(pd.round)}(${wallMin} 分)=====`)
             P.setStatus({ redream: null })
             if (hookFailed) {
-                let why = `補做夢後輪末回調失敗(${((hk && hk.errors) || []).join(';').slice(0, 200)})`
+                let why = `補做夢後輪末回調失敗(${cutText(((hk && hk.errors) || []).join(';'), 200)})`
                 P.setStatus({ stage: 'done', done: true, run: { done: 0, total: roundsPerRun, stopped: why } })
                 ev({ event: 'run-done', rounds: 0, total: roundsPerRun, stopped: why })
                 P.log(`本次執行結束: 已跑 0 / ${roundsPerRun} 輪;提前停止: ${why}`)
@@ -587,7 +588,7 @@ else if (mode === 'round') {
             stagesSec: res.stagesSec,
             planned: (res.items || []).map((it) => ({ id: it.id, arms: it.spec.arms, base: it.spec.base, kindOf: it.kindOf })),
             nodes: (res.nodes || []).map((n) => {
-                let m = n.raw && n.raw.metrics; return { id: n.id, status: n.status, arms: n.spec.arms, S: n.score ? n.score.S : null, ladder: n.score ? n.score.ladder : null, eqYrMean: m && m.op ? m.op.eqYr.mean : null, eqYrMin: m && m.op ? m.op.eqYr.min : null, excess: m && m.null ? m.null.excess : null, nullP: m && m.null ? m.null.p : null, vetoed: !!(n.score && n.score.flags && n.score.flags.vetoed), error: n.status === 'executed' ? null : String((n.notes && (n.notes.error || n.notes.why)) || '').split('\n')[0].slice(0, 200) }
+                let m = n.raw && n.raw.metrics; return { id: n.id, status: n.status, arms: n.spec.arms, S: n.score ? n.score.S : null, ladder: n.score ? n.score.ladder : null, eqYrMean: m && m.op ? m.op.eqYr.mean : null, eqYrMin: m && m.op ? m.op.eqYr.min : null, excess: m && m.null ? m.null.excess : null, nullP: m && m.null ? m.null.p : null, vetoed: !!(n.score && n.score.flags && n.score.flags.vetoed), error: n.status === 'executed' ? null : cutText(String((n.notes && (n.notes.error || n.notes.why)) || '').split('\n')[0], 200) }
             }),
             summary: { nExecuted: sm.nExecuted, nError: sm.nError, nRejected: sm.nRejected, ladders: sm.ladders, period: 'backtest', best },
             hook: res.hook ? { failed: res.hook.failed === true, errors: res.hook.errors || [], lines: res.hook.lines || [], dream: res.hook.dream || null, ...(res.hook.fill ? { fill: res.hook.fill } : {}) } : null,
@@ -638,7 +639,7 @@ else if (mode === 'round') {
             P.log(l)
         }
         P.log(`資源(全機;每 ${resourceCfgOf(st.resources).sampleSec || 5} 秒取樣 ${resources.samples} 次): CPU 平均 ${resources.cpuMean}%、最高 ${resources.cpuPeak}%(上限 ${resources.limits.cpuMax === null ? '未設' : resources.limits.cpuMax});已用記憶體最高 ${resources.ramPeakGB} GB(上限 ${resources.limits.ramUsedMaxGB === null ? '未設' : resources.limits.ramUsedMaxGB});超過上限之取樣 CPU ${resources.overCpu} / 記憶體 ${resources.overRam};資源閘等待 ${resources.waits} 次共 ${resources.waitedSec} 秒;節點評估之等待 ${resources.evalWaits.n} 次共 ${resources.evalWaits.sec} 秒`)
-        return { ...out, halt: out.hook && out.hook.failed ? `輪末回調失敗(${(out.hook.errors || []).join(';').slice(0, 200)})` : null }
+        return { ...out, halt: out.hook && out.hook.failed ? `輪末回調失敗(${cutText((out.hook.errors || []).join(';'), 200)})` : null }
     }
     //stopReason, 不再起新輪之機器可讀原因: 每輪開始前之計畫判斷給 'frontier-empty' / 'dream-only-busy'; 連跑時第 2 輪起之額度檢查擋下給 'quota'(排程第 614 項 ①; 同起跑前 skipped 事件之 reason); 併入事件 run-done 與狀態檔 run 之 reason
     //stopRetryAt, 因額度停止時達門檻之視窗全部重置之時刻(查得到才有; 同 skipped 事件之 retryAt) —— 無人值守之監看端據以決定何時再起, 不必另查額度; 併入事件 run-done 與狀態檔 run 之 retryAt
@@ -740,7 +741,7 @@ else if (mode === 'reverify') {
     //與輪次共用同一把鎖(R-RUN-4): 重算會改寫樹與節點文件, 不得與輪次並行; 排程器於重算期間觸發之起跑亦因此不啟動
     let lockV = acquireRunLock(roundLockPathOf(st.rsi.root))
     if (!lockV.ok) {
-        console.log(`未執行: 有輪次或另一次重算執行中(pid ${lockV.pid};自 ${lockV.startedAt});等它結束再重算`)
+        console.log(`未執行: 有輪次或另一次重算執行中(pid ${shownOf(lockV.pid)};自 ${shownOf(lockV.startedAt)});等它結束再重算`)
         process.exit(3)
     }
     process.on('exit', () => lockV.release())
@@ -769,7 +770,7 @@ else if (mode === 'extfill') {
     //與輪次共用同一把鎖(R-RUN-4): 補算會改寫樹與節點文件, 不得與輪次並行
     let lockV = acquireRunLock(roundLockPathOf(st.rsi.root))
     if (!lockV.ok) {
-        console.log(`未執行: 有輪次或另一次重算執行中(pid ${lockV.pid};自 ${lockV.startedAt});等它結束再補算`)
+        console.log(`未執行: 有輪次或另一次重算執行中(pid ${shownOf(lockV.pid)};自 ${shownOf(lockV.startedAt)});等它結束再補算`)
         process.exit(3)
     }
     process.on('exit', () => lockV.release())
@@ -784,7 +785,7 @@ else if (mode === 'extfill') {
     }
     let okN = r.results.filter((x) => x.ok)
     let bad = r.results.filter((x) => !x.ok)
-    console.log(`補算擴充診斷(${r.names.join('、')}):已執行節點 ${r.nNodes} 個;補入 ${okN.length} 個、失敗 ${bad.length} 個、其餘已有值${bad.length ? `;失敗: ${bad.map((x) => `${x.nodeId.slice(0, 8)} ${x.error}`).join(';').slice(0, 1200)}` : ''}${r.stateError ? `;**附算之狀態檔未寫成**(${r.stateError})` : ''}`)
+    console.log(`補算擴充診斷(${r.names.join('、')}):已執行節點 ${r.nNodes} 個;補入 ${okN.length} 個、失敗 ${bad.length} 個、其餘已有值${bad.length ? `;失敗: ${cutText(bad.map((x) => `${x.nodeId.slice(0, 8)} ${x.error}`).join(';'), 1200)}` : ''}${r.stateError ? `;**附算之狀態檔未寫成**(${r.stateError})` : ''}`)
     //因停止檔提前結束者: 末列寫明(已取者皆做完; 未完成者留為待補算, 否則「其餘已有值」會把未處理者說成已有值)
     for (let l of (r.lines || [])) {
         console.log(l)
@@ -817,7 +818,7 @@ else if (mode === 'fill') {
         try {
             let p = P.fillPlanOf(opt)
             console.log(`${optLine}${memberLine(p.tasks.some((t) => t.member))}`)
-            console.log(`附算之計畫(--dry;未評估、未寫檔):待算 ${p.tasks.length} 個成品(求解窗後段 ${p.tasks.filter((t) => t.postfit).length}、擴充診斷 ${p.tasks.reduce((s, t) => s + t.ext.length, 0)} 項${p.tasks.some((t) => t.time) ? `、時間誤差 ${p.tasks.filter((t) => t.time).length}` : ''}${p.tasks.some((t) => t.member) ? `、成員穩健性 ${p.tasks.filter((t) => t.member).length}` : ''});現行 ${p.nCurrent} 個${p.skipped.length ? `;略過 ${p.skipped.length} 個(${p.skipped.join('、').slice(0, 300)})` : ''}`)
+            console.log(`附算之計畫(--dry;未評估、未寫檔):待算 ${p.tasks.length} 個成品(求解窗後段 ${p.tasks.filter((t) => t.postfit).length}、擴充診斷 ${p.tasks.reduce((s, t) => s + t.ext.length, 0)} 項${p.tasks.some((t) => t.time) ? `、時間誤差 ${p.tasks.filter((t) => t.time).length}` : ''}${p.tasks.some((t) => t.member) ? `、成員穩健性 ${p.tasks.filter((t) => t.member).length}` : ''});現行 ${p.nCurrent} 個${p.skipped.length ? `;略過 ${p.skipped.length} 個(${cutText(p.skipped.join('、'), 300)})` : ''}`)
             for (let t of p.tasks.slice(0, 200)) {
                 console.log(`- ${t.nodeId.slice(0, 8)}:${[t.postfit ? '求解窗後段' : null, t.ext.length ? `擴充診斷 ${t.ext.join('、')}` : null, t.time ? '時間誤差' : null, t.member ? '成員穩健性' : null].filter(Boolean).join(';')}`)
             }
@@ -833,7 +834,7 @@ else if (mode === 'fill') {
     //與輪次共用同一把鎖(R-RUN-4): 附算會改寫樹與節點文件, 不得與輪次並行
     let lockV = acquireRunLock(roundLockPathOf(st.rsi.root))
     if (!lockV.ok) {
-        console.log(`未執行: 有輪次或另一次重算執行中(pid ${lockV.pid};自 ${lockV.startedAt});等它結束再補算`)
+        console.log(`未執行: 有輪次或另一次重算執行中(pid ${shownOf(lockV.pid)};自 ${shownOf(lockV.startedAt)});等它結束再補算`)
         process.exit(3)
     }
     process.on('exit', () => lockV.release())
@@ -903,7 +904,7 @@ else if (mode === 'frontier') {
     if (doClose || doRearm) {
         lockF = acquireRunLock(roundLockPathOf(st.rsi.root))
         if (!lockF.ok) {
-            console.log(`未執行: 有輪次或重算執行中(pid ${lockF.pid});等它結束再${doClose && doRearm ? '結案與改掛' : doClose ? '結案' : '改掛'}`)
+            console.log(`未執行: 有輪次或重算執行中(pid ${shownOf(lockF.pid)});等它結束再${doClose && doRearm ? '結案與改掛' : doClose ? '結案' : '改掛'}`)
             process.exit(3)
         }
         process.on('exit', () => lockF.release())
@@ -963,7 +964,7 @@ else if (mode === 'frontier') {
         lockF.release()
     }
     for (let f of rsi.store.listFrontier()) {
-        console.log(`  ${f.status.padEnd(14)} p${f.priority === undefined ? '-' : f.priority} ${f.spec && f.spec.arms ? f.spec.arms.join('+') : '?'}${f.spec && f.spec.base ? ` ←${String(f.spec.base).slice(0, 8)}` : ''}${f.spec && f.spec.claim ? `〔${P.typeOf(f.spec) === 'verify' ? '主張' : '鍵'} ${f.spec.claim}〕` : ''} | ${String(f.reason || '').slice(0, 80)}`)
+        console.log(`  ${f.status.padEnd(14)} p${f.priority === undefined ? '-' : f.priority} ${f.spec && f.spec.arms ? f.spec.arms.join('+') : '?'}${f.spec && f.spec.base ? ` ←${String(f.spec.base).slice(0, 8)}` : ''}${f.spec && f.spec.claim ? `〔${P.typeOf(f.spec) === 'verify' ? '主張' : '鍵'} ${f.spec.claim}〕` : ''} | ${cutText(String(f.reason || ''), 80)}`)
     }
 }
 else if (mode === 'annotate') {

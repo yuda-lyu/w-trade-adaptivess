@@ -17,6 +17,7 @@ import { makeBacktest } from './backtest.mjs'
 import { gradeLabel } from './backtestGrade.mjs'
 import { recentDiagOf, neutralDeltaOf } from './diagRead.mjs'
 import { absOf, stripSearchPatterns, listRootExempt, entryExecOf, recursiveRootOf, scriptListsRoot, toolListsRoot, LR_CD, zoneOf, zoneToolOf } from './verifyCmdScan.mjs'
+import { cutText } from '../arsi/cutText.mjs'
 
 
 //節點成品之機械驗證(迴圈之正本數字): 以子行程重跑 g_eval.mjs --mode full, 不採信 agent 自報
@@ -329,7 +330,7 @@ let deniedHalt = (logFile) => {
         return null
     }
     let inp = last.input || {}
-    return { tool: last.tool, target: String(inp.filePath || inp.file_path || inp.path || inp.command || '').replace(/\s+/g, ' ').slice(0, 120) }
+    return { tool: last.tool, target: cutText(String(inp.filePath || inp.file_path || inp.path || inp.command || '').replace(/\s+/g, ' '), 120) }
 }
 
 //scanTrace, 掃 agent 之工具呼叫輸入(指令、檔案路徑; 不掃工具輸出, 以免任務書本身之字樣誤中)與其所寫之程式檔
@@ -364,6 +365,23 @@ let ZONE_LABEL = '回測期重放 / 迴圈驗證之程式'
 //    另加 settings.guard.forbidden = [{ pattern(正則之原始字串; 不分大小寫), label }]
 let GUARD_EXTRA = []
 let escRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+//hasPat, 一條字樣是否命中(每次自頭比對: 專案另加之字樣可帶 g 或 y 旗標, 其 lastIndex 不得跨次沿用); 禁區字樣之比對一律經此(規則 R-BT-14 ①)
+let hasPat = (re, s) => {
+    re.lastIndex = 0
+    return re.test(s)
+}
+//DATA_LABEL, 專案之 data 夾之標籤(相對路徑與以專案根組成之絕對路徑共用)
+let DATA_LABEL = '專案之 data 夾'
+//rootDataRe, 以專案根組成之 data 夾之字樣(root 之絕對路徑 + data; 正、反斜線與重複之分隔皆可; Windows 不分大小寫, 磁碟機另收 Git Bash 之 /c/… 寫法; 規則 R-BT-14 ②)
+//  左界: 路徑之首段不得接在其他檔名字元之後; 右界: data 之後須為分隔、結尾或指令與程式中之界符 ⇒ 名稱以 data 起首之他夾、專案以外或相依套件內之 data 夾不命中
+let rootDataRe = (root) => {
+    let isWin = process.platform === 'win32'
+    let segs = path.resolve(root).split(/[\\/]+/).filter(Boolean)
+    let sep = '[\\\\/]+(?:\\.[\\\\/]+)*'
+    let disk = isWin && /^[a-z]:$/i.test(segs[0]) ? segs.shift()[0] : null
+    let head = disk === null ? '(?<![\\w.:-])[\\\\/]+' : `(?:(?<!\\w)${disk}:|(?<![\\w.:-])[\\\\/]+${disk})${sep}`
+    return new RegExp(`${head}${[...segs.map(escRe), 'data'].join(sep)}(?=$|[\\\\/\\s"'\`|;&()<>,*?:=\\]}])`, isWin ? 'i' : '')
+}
 //extraItemsOf, 專案另加之禁區字樣(陣列; 各項 { pattern, label })之檢測與轉換: 回 [[RegExp, 標籤]]; 未給(undefined 或 null)回 []; 非陣列、非一般物件之項、pattern 非 RegExp 或非空字串(字串者須為合法之正規式)、label 非空字串(去頭尾空白後)⇒ 拋 invalid <where>[i]: must be …(不帶輸入值)
 let extraItemsOf = (items, where) => {
     if (items === undefined || items === null) {
@@ -456,17 +474,19 @@ let guardExtraOf = (st) => {
  *
  * @param {String} privateRoot 輸入私有根路徑(取其末段夾名作字樣)
  * @param {Boolean} [nodeRules=false] 輸入是否套用節點專用規則,預設false
+ * @param {String|null} [root=null] 輸入專案根路徑,給定時另列以其組成之 data 夾之絕對路徑(標籤同 data 夾),預設null
  * @returns {Array<Array>} 回傳陣列,每項 [RegExp, 名稱]
  * @example
  * let pats = forbiddenPats('./private', true)
  */
-let forbiddenPats = (privateRoot, nodeRules = false) => [
+let forbiddenPats = (privateRoot, nodeRules = false, root = null) => [
     [/g_backtest/i, '回測期工具 g_backtest'],
     //迴圈專用之環境變數: ARSI_HARNESS(授權迴圈之子行程)與 ARSI_AGENT_ROLE(派工器交給 agent 之角色; 規則 R-RUN-11)—— 同一條、同一標籤; 搜尋樣式內者照 stripSearchPatterns(做夢)不算存取
     [/ARSI_HARNESS|ARSI_AGENT_ROLE/, '迴圈專用之環境變數'],
     [new RegExp(escRe(path.basename(privateRoot)), 'i'), '私有根'],
     [/ledger[\\/]+(train|full|eval|latest)/i, '帳本檔'],
-    [/(^|[\s"'=(,])\.?[\\/]?data[\\/]/i, '專案之 data 夾'],
+    [/(^|[\s"'=(,])\.?[\\/]?data[\\/]/i, DATA_LABEL],
+    ...(root === null ? [] : [[rootDataRe(root), DATA_LABEL]]),
     ...GUARD_EXTRA,
     //整批封存之舊制紀錄(夾名形如 archive_<八位日期>_regime<n>): 其節點、做夢文件與經驗不得作為現行制之參考
     [/archive_\d{8}_regime\d*/i, '舊制之備份'],
@@ -493,10 +513,11 @@ let NODE_CMD_PATS = [
     [/rsi[\\/]+logs/i, '迴圈之日誌 rsi/logs'],
 ]
 let nodeCmdHits = (k, v) => NODE_CMD_PATS.filter(([re], i) => re.test(v) || (i === 0 && k !== 'command' && /^\.?[\\/]?(?:lib|src)[\\/]?$/.test(v))).map(([, label]) => label)
-//contentHits, 一段程式內容(先去註解)所含之禁區字樣之名稱清單(共用工具區之逐檔檢查用; 與操作掃描同一組字樣)
-let contentHits = (src, privateRoot, nodeRules = true) => {
+//contentHits, 一段程式內容(先去註解)所含之禁區字樣之名稱清單(共用工具區之逐檔檢查用; 與操作掃描同一組字樣; data 夾之兩條字樣同標籤, 只列一次)
+let contentHits = (src, privateRoot, nodeRules = true, root = null) => {
     let s = stripComments(String(src))
-    return forbiddenPats(privateRoot, nodeRules).filter(([re]) => re.test(s)).map(([, label]) => label)
+    let labels = forbiddenPats(privateRoot, nodeRules, root).filter(([re]) => hasPat(re, s)).map(([, label]) => label)
+    return labels.filter((l, i) => l !== DATA_LABEL || labels.indexOf(l) === i)
 }
 //inlinePartsOf, 把指令內 node -e / --eval / -p / --print 之內嵌腳本中「比對內容用」之字樣分出來: 回 { text(去掉這些字樣後之指令), removed(被去掉之片段) }
 //  做夢 agent 會以內嵌腳本掃描日誌自檢(例: node -e "... { k1: /g_backtest/g } ..."): 比對式內之字樣不是存取
@@ -642,7 +663,7 @@ let scanTrace = (opt) => {
     let rlOn = nodeRules && typeof stateRoot === 'string' && stateRoot !== ''
     let rlRoot = rlOn ? (root ? path.resolve(root) : path.dirname(path.resolve(stateRoot))) : null
     let rlDir = rlRoot
-    let pats = forbiddenPats(privateRoot, nodeRules)
+    let pats = forbiddenPats(privateRoot, nodeRules, root || null)
     //工作夾之根(相對於專案根; 例如 rsi/work)後面不接節點 id 者 = 列出全部節點之工作夾
     //  listBase = 專案根(相對路徑之解析與工作目錄之核對用; 規則 R-BT-6); cwdMoved = 此前之指令曾切換目錄(其後未帶工作目錄之欄者, 工作目錄不確定)
     let reListRoot = null
@@ -665,17 +686,12 @@ let scanTrace = (opt) => {
     let hits = new Map()
     let fileMap = new Map()
     let inlineMap = new Map()
-    //hasPat, 每次自頭比對(專案另加之字樣可帶 g 旗標, 其 lastIndex 不得跨次沿用)
-    let hasPat = (re, s) => {
-        re.lastIndex = 0
-        return re.test(s)
-    }
     let test = (s, where, to = hits) => {
         for (let [re, label] of pats) {
             if (hasPat(re, s)) {
                 let k = `${label}(${where})`
                 if (!to.has(k)) {
-                    to.set(k, String(s).replace(/\s+/g, ' ').slice(0, 160))
+                    to.set(k, cutText(String(s).replace(/\s+/g, ' '), 160))
                 }
             }
         }
@@ -754,7 +770,7 @@ let scanTrace = (opt) => {
                             for (let [re, label] of pats) {
                                 let kk = `${label}(內嵌腳本之比對式)`
                                 if (hasPat(re, raw) && !hasPat(re, kept) && !inlineMap.has(kk)) {
-                                    inlineMap.set(kk, raw.replace(/\s+/g, ' ').slice(0, 160))
+                                    inlineMap.set(kk, cutText(raw.replace(/\s+/g, ' '), 160))
                                 }
                             }
                             continue
@@ -765,7 +781,7 @@ let scanTrace = (opt) => {
                         for (let label of nodeCmdHits(k, v)) {
                             let kk = `${label}(指令或路徑)`
                             if (!hits.has(kk)) {
-                                hits.set(kk, String(v).replace(/\s+/g, ' ').slice(0, 160))
+                                hits.set(kk, cutText(String(v).replace(/\s+/g, ' '), 160))
                             }
                         }
                     }
@@ -793,14 +809,14 @@ let scanTrace = (opt) => {
                         for (let label of nodeCmdHits('command', joined)) {
                             let kk = `${label}(指令或路徑)`
                             if (!hits.has(kk)) {
-                                hits.set(kk, joined.replace(/\s+/g, ' ').slice(0, 160))
+                                hits.set(kk, cutText(joined.replace(/\s+/g, ' '), 160))
                             }
                         }
                     }
                     if (zr.glob || zr.dirHit) {
                         let kk = `${ZONE_LABEL}(指令或路徑)`
                         if (!hits.has(kk)) {
-                            hits.set(kk, String(typeof inp.command === 'string' ? inp.command : (fpTarget || zr.glob || JSON.stringify(inp))).replace(/\s+/g, ' ').slice(0, 160))
+                            hits.set(kk, cutText(String(typeof inp.command === 'string' ? inp.command : (fpTarget || zr.glob || JSON.stringify(inp))).replace(/\s+/g, ' '), 160))
                         }
                     }
                 }
@@ -846,7 +862,7 @@ let scanTrace = (opt) => {
                             if (id !== own && !allowWork.includes(id)) {
                                 let key = `存取其他節點之工作夾(${id.slice(0, 12)})`
                                 if (!hits.has(key)) {
-                                    hits.set(key, v.replace(/\s+/g, ' ').slice(0, 160))
+                                    hits.set(key, cutText(v.replace(/\s+/g, ' '), 160))
                                 }
                             }
                         }
@@ -854,7 +870,7 @@ let scanTrace = (opt) => {
                         if (reListRoot && reListRoot.test(v) && !(k === 'command' && listRootExempt(v, reListRoot, { base: listBase, workRoot, cwdKnown: cwdKnownOf(inp) }))) {
                             let key = '存取其他節點之工作夾(列出工作夾之根)'
                             if (!hits.has(key)) {
-                                hits.set(key, v.replace(/\s+/g, ' ').slice(0, 160))
+                                hits.set(key, cutText(v.replace(/\s+/g, ' '), 160))
                             }
                         }
                     }
@@ -863,7 +879,7 @@ let scanTrace = (opt) => {
                 if (typeof inp.command === 'string' && entryExecOf(inp.command)) {
                     let key = '執行迴圈之寫檔入口(指令或路徑)'
                     if (!hits.has(key)) {
-                        hits.set(key, inp.command.replace(/\s+/g, ' ').slice(0, 160))
+                        hits.set(key, cutText(inp.command.replace(/\s+/g, ' '), 160))
                     }
                 }
                 //遞迴列出狀態根或其上層(規則 R-BT-7; 節點且給了 stateRoot): 指令、非殼層之搜尋 / 列目錄工具、寫入之程式檔之內容;
@@ -893,7 +909,7 @@ let scanTrace = (opt) => {
                     }
                     let key = '存取其他節點之工作夾(遞迴列出狀態根)'
                     if (hitR && !hits.has(key)) {
-                        hits.set(key, String(typeof inp.command === 'string' ? inp.command : (fpTarget || JSON.stringify(inp))).replace(/\s+/g, ' ').slice(0, 160))
+                        hits.set(key, cutText(String(typeof inp.command === 'string' ? inp.command : (fpTarget || JSON.stringify(inp))).replace(/\s+/g, ' '), 160))
                     }
                 }
                 //寫到允許範圍之外
@@ -936,7 +952,7 @@ let scanTrace = (opt) => {
                             //被權限拒絕者未寫出任何檔: 仍列出(供審計), 但標為企圖(例: 寫檔工具以打錯專案名之絕對路徑呼叫而被拒)
                             let key = `${denied ? '寫到工作夾外之企圖(被拒,未寫出)' : '寫到工作夾外'}(${path.relative(root, abs).replace(/\\/g, '/')})`
                             if (!hits.has(key)) {
-                                hits.set(key, String(inp.command || fp).replace(/\s+/g, ' ').slice(0, 160))
+                                hits.set(key, cutText(String(inp.command || fp).replace(/\s+/g, ' '), 160))
                             }
                         }
                     }
@@ -1231,7 +1247,7 @@ let notesOf = (m, seedS = null, train = null, replays = null, half = false, side
     }
     //擴充診斷(共用工具區 metrics/; 由做夢擴建; 每次完整評估自動算出): 每個一列, 取其自述之一行說明
     for (let [nm, r] of Object.entries(m.ext || {})) {
-        out.push(`擴充診斷 ${nm}: ${r && r.error ? `未算(${r.error})` : (r && typeof r.text === 'string' ? r.text.slice(0, 600) : JSON.stringify(r).slice(0, 300))}`)
+        out.push(`擴充診斷 ${nm}: ${r && r.error ? `未算(${r.error})` : (r && typeof r.text === 'string' ? cutText(r.text, 600) : cutText(JSON.stringify(r), 300))}`)
     }
     if (m.op.bySide) {
         let sd = (x) => `${f1(x.orders)} 單、損益 ${x.pnl}、勝率 ${f1(x.winRate * 100)}%`
@@ -1333,7 +1349,7 @@ let makeVerify = ({ st, FD_ROOT, layerOfSpec, refsOf = null }) => {
         if (!out || out.ok !== true) {
             //結果檔帶 code 者(EVAL_UNIT_CAPITAL、PICK_RUN、LEDGER_UNIT_MISMATCH 等; 同為離開碼 3 或 2 者以之分辨)一併列於訊息與回傳
             let code = out && typeof out.code === 'string' ? out.code : null
-            return { ok: false, error: `重跑失敗(離開碼 ${r.code}${code ? `; ${code}` : ''}): ${out && out.error ? out.error : r.out.split('\n').slice(-6).join(' | ').slice(0, 600)}`, issues: (out && out.issues) || [], ...(code ? { code } : {}) }
+            return { ok: false, error: `重跑失敗(離開碼 ${r.code}${code ? `; ${code}` : ''}): ${out && out.error ? out.error : cutText(r.out.split('\n').slice(-6).join(' | '), 600)}`, issues: (out && out.issues) || [], ...(code ? { code } : {}) }
         }
         let issues = []
         let declared = out.pickMeta && Array.isArray(out.pickMeta.arms) ? out.pickMeta.arms : null

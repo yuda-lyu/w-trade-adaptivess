@@ -237,6 +237,25 @@ describe('只計〔機制〕(規則 R-REC-54)', function () {
         assert(ls.some((l) => l.startsWith(`- \`${cl.slice(0, 8)}\``) && l.includes(';trusted;〔線索〕')))
         assert(ls.some((l) => l.startsWith(`- \`${me.slice(0, 8)}\``) && l.includes(';trusted;〔機制〕')))
         assert(ls.some((l) => l.startsWith('- 有內容之節點 2 個(其中〔機制〕 1 個)')))
+        //無〔線索〕與未歸類者 ⇒ 末欄為「—」
+        let z = mk({ formGate: true })
+        put(z.P, { arms: ['A04_act'], round: 1, S: 38.1, sel: 'z-me', k: 1, form: 'mechanism', content: 3 })
+        z.P.writeBoard()
+        let zr = read(z.st, 'SEARCH_MAP.md').split('\n').find((l) => l.startsWith('| r001 |'))
+        assert(zr.endsWith(' | — |'), zr)
+    })
+
+    it('搜尋地圖:依鍵所選者與 S 最高者不同時,形式之註記為所選者之形式(開啟),關閉者無形式', () => {
+        for (let fg of [true, false]) {
+            let { P, st } = mk({ formGate: fg, rsiExtra: { rankBy: 'content' } })
+            let hiS = put(P, { arms: ['A01_nt'], round: 1, S: 72.5, sel: 's-s', k: 1, form: 'clue', content: 3 })
+            let hiC = put(P, { arms: ['A04_act'], round: 1, S: 38.1, sel: 's-c', k: 2, form: 'mechanism', content: 9 })
+            P.writeBoard()
+            let r1 = read(st, 'SEARCH_MAP.md').split('\n').find((l) => l.startsWith('| r001 |'))
+            let cell = r1.split(' | ')[3]
+            assert(!cell.includes(hiS.slice(0, 8)) && cell.startsWith('38.1〔依挑選內容'), cell)
+            assert(cell.includes(`(\`${hiC.slice(0, 8)}\`${fg ? ' 〔機制〕' : ''})`), cell)
+        }
     })
 
     it('看板:節點一覽加「形式」欄(次序不變);各可選臂之「回測期最佳 S」註形式;關閉者無此欄與註記', () => {

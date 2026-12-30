@@ -16,6 +16,7 @@ import { scoreOf, timeMaxOf } from '../eval/score.mjs'
 import { timeTextOf } from '../eval/timeStat.mjs'
 import { createResourceMonitor } from '../arsi/resources.mjs'
 import { resourceCfgOf } from '../arsi/rsiNums.mjs'
+import { cutText } from '../arsi/cutText.mjs'
 
 
 //評估一個挑選模組(節點 agent、做夢 agent 與人共用之唯一驗證入口)
@@ -611,7 +612,7 @@ else if (mode === 'full' && opt.nullDraws > 0 && periodArg === 'backtest') {
             if (isIntegrityError(err)) {
                 failIntegrity(err)
             }
-            extLoadErrors.push({ name: f.replace(/\.mjs$/i, ''), error: (getErrorMessage(err) || 'Error').split('\n')[0].slice(0, 300) })
+            extLoadErrors.push({ name: f.replace(/\.mjs$/i, ''), error: cutText((getErrorMessage(err) || 'Error').split('\n')[0], 300) })
         }
     }
 }
@@ -643,7 +644,7 @@ try {
     if (typeof extTest === 'string' && extTest) {
         let nm = extList[0].name
         let r = (m.ext && m.ext[nm]) || { error: '無輸出' }
-        console.log(r.error ? `EXT_FAIL ${nm}: ${r.error}` : `EXT_OK ${nm}(${r.ms} ms): ${typeof r.text === 'string' ? r.text.slice(0, 300) : JSON.stringify(r).slice(0, 300)}`)
+        console.log(r.error ? `EXT_FAIL ${nm}: ${r.error}` : `EXT_OK ${nm}(${r.ms} ms): ${typeof r.text === 'string' ? cutText(r.text, 300) : cutText(JSON.stringify(r), 300)}`)
         process.exit(r.error ? 4 : 0)
     }
 }
@@ -735,14 +736,14 @@ let overlapOf = async (refPath) => {
             return { n: a.length, mean: r4(a.reduce((t, v) => t + v, 0) / a.length), p10: q(0.1), p50: q(0.5), p90: q(0.9) }
         }
         let all = [...seg.head, ...seg.mid, ...seg.tail]
-        return { ref: path.resolve(refPath), refBytes: rk.bytes, refDesc: rk.meta && rk.meta.desc ? String(rk.meta.desc).slice(0, 160) : null, refSizeMean: r4(refSizes.reduce((t, v) => t + v, 0) / Math.max(1, refSizes.length)), all: dist(all), head: dist(seg.head), mid: dist(seg.mid), tail: dist(seg.tail), ofRefMean: ofRef.length ? r4(ofRef.reduce((t, v) => t + v, 0) / ofRef.length) : null }
+        return { ref: path.resolve(refPath), refBytes: rk.bytes, refDesc: rk.meta && rk.meta.desc ? cutText(String(rk.meta.desc), 160) : null, refSizeMean: r4(refSizes.reduce((t, v) => t + v, 0) / Math.max(1, refSizes.length)), all: dist(all), head: dist(seg.head), mid: dist(seg.mid), tail: dist(seg.tail), ofRefMean: ofRef.length ? r4(ofRef.reduce((t, v) => t + v, 0) / ofRef.length) : null }
     }
     catch (err) {
         //內建物件被改(參考模組違約): 不只是參考模組無法執行 —— 其後之輸出段已不可信, 整次評估失敗
         if (isIntegrityError(err)) {
             failIntegrity(err)
         }
-        return { ref: path.resolve(refPath), error: (getErrorMessage(err) || 'Error').split('\n')[0].slice(0, 300) }
+        return { ref: path.resolve(refPath), error: cutText((getErrorMessage(err) || 'Error').split('\n')[0], 300) }
     }
 }
 let refOverlaps = []
@@ -811,7 +812,7 @@ if (m.op.bySide) {
     console.log(`損益歸因(各相位平均;損益 = ${m.unit ? '各單依其基礎單位名義計之損益和(u)' : '每單 1 單位之損益和'}, 合計 ${m.op.pnl}): 做多 ${sd(m.op.bySide.long)} | 做空 ${sd(m.op.bySide.short)}${Array.isArray(m.op.byGroup) && m.op.byGroup.length > 1 ? ` | 依子帳: ${m.op.byGroup.map((g) => `子帳 ${g.group}(每次決策 ${f1(g.seats)} 席)${sd(g)}`).join('、')}` : ''}${m.sel.tagPerf ? ` | 依 tag(共 ${m.sel.tagPerf.length} 種${m.sel.tagPerf.length > 8 ? ';列前 8 種, 全部見 metrics.sel.tagPerf' : ''}): ${m.sel.tagPerf.slice(0, 8).map((t) => `${t.tag} ${t.decisions} 次決策 ${f1(t.orders)} 單 損益 ${t.pnl}`).join('、')}` : ''}`)
 }
 for (let [nm, r] of Object.entries(m.ext || {})) {
-    console.log(`擴充診斷 ${nm}(共用工具區 metrics/${nm}.mjs): ${r.error ? `未算(${r.error})` : (typeof r.text === 'string' ? r.text : JSON.stringify(r).slice(0, 400))}`)
+    console.log(`擴充診斷 ${nm}(共用工具區 metrics/${nm}.mjs): ${r.error ? `未算(${r.error})` : (typeof r.text === 'string' ? r.text : cutText(JSON.stringify(r), 400))}`)
 }
 if (m.op.thirds && m.op.thirds.length) {
     console.log(`評估期間三等分(各段自空倉起算;看績效是否集中於某一段): ${m.op.thirds.map((g) => `${g.from.slice(0, 10)} ~ ${g.to.slice(0, 10)} 均 ${f1(g.eqYr.mean)}%(最差相位 ${f1(g.eqYr.min)}${g.nullMean === undefined ? '' : `;隨機挑 ${f1(g.nullMean)}`})`).join(' | ')}`)

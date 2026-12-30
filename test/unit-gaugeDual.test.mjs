@@ -136,7 +136,9 @@ describe('量尺之並列與選配之主鍵(規則 R-REC-49)', function () {
         let armRow = board.split('\n').find((l) => l.startsWith('| A01_nt |'))
         assert(armRow.includes('| 49.9(依挑選內容;內容 9.4) |'), armRow)
         let map = read(c.st, 'SEARCH_MAP.md')
-        assert(map.includes(`〔依挑選內容 ${f1(contentOf(c.P.rsi.store.getNode(c.ids.hiC)).v)}〕`), '搜尋地圖之標記')
+        let mark = `〔依挑選內容 ${f1(contentOf(c.P.rsi.store.getNode(c.ids.hiC)).v)}〕`
+        assert(map.includes(mark), '搜尋地圖之標記')
+        assert(map.split('\n').some((l) => /^\| r\d+ \|/.test(l) && l.split('|')[5].includes(mark)), '逐輪趨勢之量尺之格亦有標記')
         assert(map.includes('標「〔依挑選內容 …〕」者:該處之「最高」以**主鍵 = 挑選內容**選取'))
         //'key' 與未給(null)= 現行: 看板與搜尋地圖與未設定者逐字相同; 其餘之值(S、1、true…)給了而無效 ⇒ 組裝時拒絕(R-EV-54 ②: rankBy 決定「最高」與補位之底; 原: 靜默視為排序鍵)
         let k0 = build({})

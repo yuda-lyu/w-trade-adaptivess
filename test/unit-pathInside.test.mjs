@@ -316,7 +316,8 @@ describe('路徑內外之判定一律用 wsemi isPathInside(R-PKG-13)', function
 })
 
 
-//tools/fakeRound.mjs 之假審定參數組成失敗: 以 wsemi chkFsResult 拋固定訊息(不帶原訊息); 原錯誤之系統錯誤碼保留於 code
+//tools/fakeRound.mjs 之假審定參數組成失敗: 以 wsemi chkFsResult 拋固定訊息(message 不帶原訊息); 原錯誤之系統錯誤碼保留於 code
+//  原錯誤為輸入檢測之說明(invalid <名稱>: …; 固定詞彙、不含輸入值)者另帶於 reason, 供判讀是哪一項不合; 其餘之原訊息不外流
 describe('tools/fakeRound.mjs: 假審定之參數組成失敗(R-PKG-13)', function () {
     this.timeout(60000)
     let MSG = 'fakeRound: 假審定之參數組成失敗'
@@ -347,11 +348,13 @@ describe('tools/fakeRound.mjs: 假審定之參數組成失敗(R-PKG-13)', functi
         return { status: r.status, err: r.stderr }
     }
 
-    it('參數不合(selectable 非布林)⇒ 離開碼 1、固定訊息、無 code、不帶原訊息', () => {
+    it('參數不合(selectable 非布林)⇒ 離開碼 1、message 為固定訊息、reason 為輸入檢測之說明、無 code、不帶輸入之值', () => {
         let r = runCopy('badArg', [['decideFake(\'P001\', { desc: \'驗擴充\' })', 'decideFake(\'P001\', { desc: \'驗擴充\', selectable: \'yes\' })']])
         assert.equal(r.status, 1, r.err)
-        assert.ok(r.err.includes(MSG), r.err)
-        assert.ok(!r.err.includes('invalid opt.selectable'), r.err)
+        //message: 未捕捉之錯誤印為「Error: <message>」一列, 整列恰為固定訊息
+        assert.ok(r.err.split(/\r?\n/).includes(`Error: ${MSG}`), r.err)
+        assert.ok(/^\s*reason: 'invalid opt\.selectable: must be [^']+',?$/m.test(r.err), r.err)
+        assert.ok(!/\byes\b/.test(r.err), r.err)
         assert.ok(!/code: '/.test(r.err), r.err)
     })
 
@@ -361,5 +364,6 @@ describe('tools/fakeRound.mjs: 假審定之參數組成失敗(R-PKG-13)', functi
         assert.ok(r.err.includes(MSG), r.err)
         assert.ok(r.err.includes('code: \'EPERM\''), r.err)
         assert.ok(!r.err.includes('detail-must-not-appear'), r.err)
+        assert.ok(!r.err.includes('reason:'), r.err)
     })
 })

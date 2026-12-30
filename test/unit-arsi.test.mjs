@@ -1,7 +1,7 @@
 import assert from 'assert/strict'
 import fs from 'fs'
 import path from 'path'
-import { createArsi } from '../src/arsi/arsi.mjs'
+import { createArsi, claimIssueOf, claimNumOf } from '../src/arsi/arsi.mjs'
 import { createFileRecords } from '../src/arsi/records.mjs'
 import { createToolbox } from '../src/arsi/toolbox.mjs'
 import { makeTmp } from './tools/synthLedger.mjs'
@@ -108,6 +108,58 @@ describe('arsi:節點(派工 → 迴圈重跑 → 節點文件)', function () {
         let d = setup(t, { nodeJson: null })
         let r4 = await d.arsi.runNode({ nodeId: 'n4', spec: {}, round: 1, task: {} })
         assert(r4.raw.issues.some((x) => /未交付 node\.json/.test(x)))
+    })
+
+    describe('自報值之型別(規則 R-REC-58)', () => {
+        let issuesOf = async (claimed) => {
+            let { arsi } = setup(t, { nodeJson: part(claimed) })
+            return (await arsi.runNode({ nodeId: 'n1', spec: {}, round: 1, task: {} })).raw.issues
+        }
+
+        it('重跑值為數字而自報為數字字串 ⇒ 轉為數值後依容差比對', async () => {
+            assert.deepEqual(await issuesOf({ S: '10', fp: 'abc' }), [])
+            assert.deepEqual(await issuesOf({ S: ' 10.04 ', fp: 'abc' }), [])
+            assert.deepEqual(await issuesOf({ S: '99', fp: 'abc' }), ['自報 分數 99 與重跑 10 不符'])
+        })
+
+        it('不能轉為數值, 或型別不同 ⇒ 列為問題;訊息只帶項目名與兩者之型別', async () => {
+            for (let [v, type] of [['SECRETV', 'string'], [' ', 'string'], ['0x0a', 'string'], ['Infinity', 'string'], [true, 'boolean'], [[10], 'array'], [{ v: 10 }, 'object']]) {
+                assert.deepEqual(await issuesOf({ S: v, fp: 'abc' }), [`自報 分數 之型別不符(自報 ${type}、重跑 number)`], JSON.stringify(v))
+            }
+            for (let [v, type] of [[123, 'number'], [false, 'boolean'], [['abc'], 'array']]) {
+                assert.deepEqual(await issuesOf({ S: 10, fp: v }), [`自報 指紋 之型別不符(自報 ${type}、重跑 string)`], JSON.stringify(v))
+            }
+        })
+
+        it('自報為 null 或空字串 ⇒ 未填, 不比對;缺該鍵者亦同', async () => {
+            for (let c of [{ S: null, fp: null }, { S: '', fp: '' }, {}]) {
+                assert.deepEqual(await issuesOf(c), [], JSON.stringify(c))
+            }
+        })
+
+        it('results 或 results.claimed 不是物件 ⇒ 視為未自報, 列為問題而不中斷;重跑之結果照記', async () => {
+            let has = (issues) => [issues.includes('文件: results.claimed 須為物件(自報之最終績效)'), issues.includes('未自報最終結果(results.claimed)'), issues.length]
+            for (let v of ['S 為 10', 10, true, ['S', 'fp']]) {
+                assert.deepEqual(has(await issuesOf(v)), [true, true, 2], JSON.stringify(v))
+            }
+            for (let results of ['S 為 10', 10, ['claimed']]) {
+                let { arsi, records } = setup(t, { nodeJson: { ...part({ S: 10, fp: 'abc' }), results } })
+                let r = await arsi.runNode({ nodeId: 'n1', spec: {}, round: 1, task: {} })
+                assert.deepEqual(has(r.raw.issues), [true, true, 2], JSON.stringify(results))
+                assert.deepEqual([r.raw.claimed, records.getNodeDoc('n1').status], [null, 'verified'])
+            }
+        })
+
+        it('重跑值沒有該值(null)或為其他型別者無從比對;容差為 0 者數字字串亦須恰等', () => {
+            for (let value of [null, undefined, true, {}]) {
+                assert.equal(claimIssueOf({ key: 'p', label: 'p', value }, 0.5), '')
+            }
+            assert.equal(claimIssueOf({ key: 'n', label: '階梯', value: 2, tol: 0 }, '2'), '')
+            assert.equal(claimIssueOf({ key: 'n', value: 2, tol: 0 }, '2.01'), '自報 n 2.01 與重跑 2 不符')
+            assert.equal(claimIssueOf({ key: 'n', value: 100000 }, '100010'), '', '容差 max(0.05, |值| × 0.0001)')
+            assert.equal(claimIssueOf({ key: 'n', value: 100000 }, '100010.5'), '自報 n 100010.5 與重跑 100000 不符')
+            assert.deepEqual([3, '3.5', ' -2 ', null, '', 'x', '0x10', true, [3], undefined].map(claimNumOf), [3, 3.5, -2, null, null, null, null, null, null, null])
+        })
     })
 
     it('額度用盡而未完成(派工結果 quota: true)⇒ 不重跑驗證、不把工作夾內之半成品當成交付;節點文件記 failed、呼叫 onNodeDone、拋錯(錯誤物件帶 quota 與 doc)', async () => {

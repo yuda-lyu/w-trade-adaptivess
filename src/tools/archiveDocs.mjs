@@ -1,6 +1,6 @@
 import path from 'path'
 import { settingsOrExit, cliGuard } from '../cfg.mjs'
-import { archiveExperience, archiveFeedback } from '../domain/archiveDocs.mjs'
+import { archiveExperience, archiveFeedback, noSectionNoteOf } from '../domain/archiveDocs.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 import { docLimitsOf } from '../arsi/rsiNums.mjs'
 
@@ -14,7 +14,8 @@ cliGuard('archiveDocs')
 let st = settingsOrExit()
 let lim = docLimitsOf(st.rsi) //與迴圈之輪末同一取值(數字字串轉數值、無效者為 undefined ⇒ 用整理函數之預設; 排程第 595 項)
 let kb = (b) => (b / 1024).toFixed(1)
-let a1 = archiveExperience({ fp: path.join(st.FD_ROOT, 'sgud', 'exp', 'experience.md'), maxBytes: lim.maxBytes, keepBytes: lim.keepBytes })
+let fpExp = path.join(st.FD_ROOT, 'sgud', 'exp', 'experience.md')
+let a1 = archiveExperience({ fp: fpExp, maxBytes: lim.maxBytes, keepBytes: lim.keepBytes })
 let a2 = archiveFeedback({ fp: path.join(st.FD_ROOT, 'sgud', 'feedback', 'feedback.md'), maxBytes: lim.maxBytes, keepRows: lim.keepRows })
-console.log(a1 ? `經驗檔 ${kb(a1.before)} → ${kb(a1.after)} KB:第 ${a1.from} ~ ${a1.to} 條(${a1.moved} 條)→ sgud/exp/${a1.file}` : '經驗檔: 未逾上限或無可搬')
+console.log(a1 ? `經驗檔 ${kb(a1.before)} → ${kb(a1.after)} KB:第 ${a1.from} ~ ${a1.to} 條(${a1.moved} 條)→ sgud/exp/${a1.file}` : (noSectionNoteOf({ fp: fpExp, maxBytes: lim.maxBytes }) || '經驗檔: 未逾上限或無可搬'))
 console.log(a2 ? `回饋檔 ${kb(a2.before)} → ${kb(a2.after)} KB:${a2.moved} 列 → sgud/feedback/${a2.file}` : '回饋檔: 未逾上限或無可搬')

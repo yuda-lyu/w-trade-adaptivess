@@ -303,6 +303,8 @@ describe('側別曝險之效果(makeProject;規則 R-REC-48)', function () {
         assert(para.endsWith(`:\`${ex.slice(0, 8)}\`(固定側別);\`${sf.slice(0, 8)}\`(席次之側別隨期改變、下單流量偏一側)。`) || para.endsWith(`:\`${sf.slice(0, 8)}\`(席次之側別隨期改變、下單流量偏一側);\`${ex.slice(0, 8)}\`(固定側別)。`), para)
         assert(!/0\.1|minShift/.test(para), '看板之段落不列門檻之值')
         let map = read(st, 'SEARCH_MAP.md')
+        let gaugeOf = (md) => md.split('\n').find((l) => l.startsWith('| r001 |')).split(' | ')[4]
+        assert(gaugeOf(map).startsWith(`\`${ex.slice(0, 8)}\`(側別曝險):71.3`), gaugeOf(map))
         assert(map.split('\n').some((l) => l.includes(`\`${ex.slice(0, 8)}\` A01_nt(`) && l.includes(';trusted;**側別曝險**')), '譜系之列')
         assert(!map.split('\n').some((l) => l.includes(`\`${ok.slice(0, 8)}\` A04_act(`) && l.includes('側別曝險')))
         //迴圈檢查: 節點文件與樹之 raw.issues 皆加一條(refreshEvalHints; 同兩條提示之時點)
@@ -323,6 +325,7 @@ describe('側別曝險之效果(makeProject;規則 R-REC-48)', function () {
         assert.deepEqual(P.records.getNodeDoc(ex).harness.checks.issues, ['既有之一條'])
         P.writeBoard()
         assert(rowOf(read(st, 'ARMS_BOARD.md'), ex).includes('| **71.3** 曝險(已放行) |'), rowOf(read(st, 'ARMS_BOARD.md'), ex))
+        assert(gaugeOf(read(st, 'SEARCH_MAP.md')).startsWith(`\`${ex.slice(0, 8)}\`(側別曝險;已放行):71.3`), gaugeOf(read(st, 'SEARCH_MAP.md')))
         //節點任務書之參考節點: 照列並註明
         let t2 = P.taskFor({ arms: ['B14_pitKey'], base: null }, null, { nodeId: 'zz-self' })
         let refEx = t2.refs.find((r) => r.nodeId === ex)

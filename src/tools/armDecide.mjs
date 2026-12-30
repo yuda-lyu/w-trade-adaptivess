@@ -2,7 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { settingsOrExit, argOf, argStrOf, cliGuard, FD_ROOT } from '../cfg.mjs'
-import { takeRoundLockOrExit } from '../arsi/roundLock.mjs'
+import { takeRoundLockOrExit, shownOf } from '../arsi/roundLock.mjs'
 import { ARM_LABELS, armProposalLine } from '../arsi/records.mjs'
 import { makeProjectOrExit } from '../domain/domain.mjs'
 import { decideArgsOf } from '../domain/armCatalog.mjs'
@@ -78,7 +78,7 @@ if (accept === reject || !why) {
 //取輪次鎖(takeRoundLockOrExit; 持有至行程結束; 排程第 622 項 ②): 通過與不採皆寫提案帳(<狀態根>/governance/; 輪末由做夢彙整之提案亦寫同一份帳 ⇒ 不採亦不得與輪次並行);
 //  通過另改生效目錄(輪次行程已載入舊目錄)⇒ 用字分開; 原: 只於通過時 peekRunLock(只看一眼; 不採不受此限 ⇒ 不採與輪末之彙整可同時寫提案帳)
 takeRoundLockOrExit(st.rsi.root, (lock) => {
-    console.error(accept ? `輪次進行中(pid ${lock.pid}): 目錄不得於輪中變動,請於輪次結束後再通過` : `輪次進行中(pid ${lock.pid}): 提案帳於輪末由做夢彙整,請於輪次結束後再不採`)
+    console.error(accept ? `輪次進行中(pid ${shownOf(lock.pid)}): 目錄不得於輪中變動,請於輪次結束後再通過` : `輪次進行中(pid ${shownOf(lock.pid)}): 提案帳於輪末由做夢彙整,請於輪次結束後再不採`)
 })
 //--selectable: 值只收 true / false(字串; 已於上之 cliGuard 檢查〔CLI_VALUES.armDecide〕; K5: 0、1 與其他字串皆非布林); 原: `!(selArg === false || selArg === 'false')` ⇒ `--selectable 0`、`abc` 皆取 true
 let selArg = argStrOf('selectable', null)

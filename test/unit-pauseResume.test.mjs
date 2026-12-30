@@ -198,8 +198,8 @@ describe('輪內之暫停(PAUSE)與跨行程接續', function () {
             }
             let lab = (x) => (typeof x === 'string' ? JSON.stringify(x) : x && typeof x === 'object' ? '物件' : String(x))
             assert.equal((errOf(() => P.addNode(req)) || {}).code, 'RSI_ROUND_CLOSED', '前提: 未給 round 而無開著之輪')
-            for (let opt of [{}, { round: undefined }, { round: null }]) {
-                assert.equal((errOf(() => P.addNode(req, opt)) || {}).code, 'RSI_ROUND_CLOSED', `未給:${'round' in opt ? lab(opt.round) : '無 round 鍵'} ⇒ 末輪`)
+            for (let opt of [{}, { round: undefined }, { round: null }, null, undefined]) {
+                assert.equal((errOf(() => P.addNode(req, opt)) || {}).code, 'RSI_ROUND_CLOSED', `未給:${opt && 'round' in opt ? lab(opt.round) : `無 round 鍵(${lab(opt)})`} ⇒ 末輪`)
             }
             for (let x of [0, -1, 1.5, 'x', '', true, NaN, Infinity, {}]) {
                 let err = errOf(() => P.addNode(req, { round: x }))
@@ -509,9 +509,10 @@ module.exports = {
         let envOf = (dir, env) => ({ ...process.env, ARSI_ROOT: dir, QSTUB_LOG: path.join(dir, 'calls.log'), QSTUB_ROOT: dir, QSTUB_EXAMPLE: path.join(FD_ROOT, 'examples', 'pick_example.mjs'), ...env })
         let lines = (fp) => (fs.existsSync(fp) ? fs.readFileSync(fp, 'utf8').split(/\r?\n/).filter(Boolean).map((s) => JSON.parse(s)) : [])
         let readOut = (dir) => ({ calls: lines(path.join(dir, 'calls.log')), events: lines(path.join(dir, 'rsi', 'logs', 'events.jsonl')) })
-        //runCli: 每次命令列執行之逾時 60 秒(每次實跑約 2 秒;懸置類之錯 1 分鐘內即現形;原 300 秒);pre = 置於 rsi.mjs 之前之 node 引數(預載)
+        let MS_CHILD = 180000 //子行程之防懸置上限(不是規格;每次實跑約 2 秒,整機高負載時曾逾 60 秒)
+        //runCli: 執行一次命令列;pre = 置於 rsi.mjs 之前之 node 引數(預載)
         let runCli = (dir, args, env = {}, pre = []) => {
-            let r = spawnSync(process.execPath, [...pre, path.join(FD_ROOT, 'src', 'cli', 'rsi.mjs'), ...args], { cwd: t.dir, env: envOf(dir, env), windowsHide: true, encoding: 'utf8', timeout: 60000 })
+            let r = spawnSync(process.execPath, [...pre, path.join(FD_ROOT, 'src', 'cli', 'rsi.mjs'), ...args], { cwd: t.dir, env: envOf(dir, env), windowsHide: true, encoding: 'utf8', timeout: MS_CHILD })
             return { status: r.status, out: `${r.stdout}\n${r.stderr}`, ...readOut(dir) }
         }
         //存活之他行程(模擬「持有者判為存活」或「重開機後 pid 被重用」): 只等待、不寫任何檔;本 describe 結束時一律結束並回驗
@@ -566,7 +567,7 @@ module.exports = {
             let p = spawn(process.execPath, [path.join(FD_ROOT, 'src', 'cli', 'rsi.mjs'), '--mode', 'round'], { cwd: t.dir, env: envOf(dir, { QSTUB_HANG_AT: '2' }), windowsHide: true, stdio: 'ignore' })
             let exited = new Promise((resolve) => p.on('exit', resolve))
             let t0 = Date.now()
-            while (!readOut(dir).calls.some((c) => c.hang) && Date.now() - t0 < 60000) {
+            while (!readOut(dir).calls.some((c) => c.hang) && Date.now() - t0 < MS_CHILD) {
                 await new Promise((resolve) => setTimeout(resolve, 200))
             }
             let c0 = readOut(dir).calls
@@ -985,7 +986,7 @@ module.exports = {
         it('接續前已有人回收遺留認領(他行程之 store.reclaimStale)⇒ 仍接續 r001 之全部未完成項(ROUND.json 3 個節點、不開新輪)', async () => {
             let dir = mkProject('reclaimed', { nodes: 3 })
             let { done1, hung } = await killAt2(dir)
-            let rc = spawnSync(process.execPath, [path.join(FD_ROOT, 'test', 'tools', 'reclaimStale.mjs')], { cwd: t.dir, env: envOf(dir, {}), windowsHide: true, encoding: 'utf8', timeout: 60000 })
+            let rc = spawnSync(process.execPath, [path.join(FD_ROOT, 'test', 'tools', 'reclaimStale.mjs')], { cwd: t.dir, env: envOf(dir, {}), windowsHide: true, encoding: 'utf8', timeout: MS_CHILD })
             assert.equal(rc.status, 0, String(rc.stdout) + String(rc.stderr))
             let got = JSON.parse(String(rc.stdout).trim().split(/\r?\n/).slice(-1)[0])
             assert.ok(Array.isArray(got.reclaimed) && got.reclaimed.includes(hung), `前提: 遺留認領已被回收:${JSON.stringify(got)}`)

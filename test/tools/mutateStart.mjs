@@ -44,7 +44,7 @@ let M = [
     ['S30', 'src/eval/ledgerBuild.mjs', [['        if (hasStart) {\n            throw new Error(START_FEW_MSG)\n        }\n', '']], ['unit-ledgerStart']],
     ['S33', 'src/eval/ledgerBuild.mjs', [["${chk.n === 0 ? 'WARN' : '注意:'} ${chk.skipped}", '注意: ${chk.skipped}']], ['unit-ledgerStart']],
     ['S34', 'src/eval/ledgerBuild.mjs', [['; 第一個: ${chk.skippedFirst.f} 之 summary.timeOhlcStart = ${tfs}`)', '`)']], ['unit-ledgerStart']],
-    ['S35', 'src/eval/ledgerBuild.mjs', [['String(JSON.stringify(chk.skippedFirst.t)).slice(0, 40)', 'String(JSON.stringify(chk.skippedFirst.t)).slice(0, 10)']], ['unit-ledgerStart']],
+    ['S35', 'src/eval/ledgerBuild.mjs', [['strTruncate(String(JSON.stringify(chk.skippedFirst.t)), 40,', 'strTruncate(String(JSON.stringify(chk.skippedFirst.t)), 10,']], ['unit-ledgerStart']],
     ['S36', 'src/eval/ledgerBuild.mjs', [['let iStart = tStart === undefined || tStart === null ? 0 : kpTimeInd.get(tStart)', 'let iStart = !tStart ? 0 : kpTimeInd.get(tStart)']], ['unit-ledgerStart']],
     ['S37', 'src/eval/ledgerBuild.mjs', [['            if (iStart === undefined) {\n', '            if (iStart === undefined || iStart > iEnd) {\n']], ['unit-ledgerStart']],
     ['S38', 'src/eval/ledgerBuild.mjs', [["if (hasStart && !istime(startTime)) {", "if (hasStart && !(typeof startTime === 'string' && Number.isFinite(Date.parse(startTime)))) {"]], ['unit-ledgerStart']],
@@ -61,13 +61,13 @@ let M = [
     //B07 為等價變異: 設定為 null 者傳入 buildLedger 之 startTime: null 與未給同義(hasStart 為假), 輸出逐位相同
     ['B07', 'src/cli/build.mjs', [['        ...(startTime !== undefined && startTime !== null ? { startTime } : {}),\n', '        ...(startTime !== undefined ? { startTime } : {}),\n']], ['unit-ledgerStart'], 'equiv'],
     //帳本起點晚於訓練期起點之 WARN(以時刻比較; 訓練期起點須為字串且可解析)
-    ['B09', 'src/cli/build.mjs', [['Date.parse(`${meta.startTime}Z`) > tTrain', 'Date.parse(`${meta.startTime}Z`) >= tTrain']], ['unit-ledgerStart']],
+    ['B09', 'src/cli/build.mjs', [['if (Date.parse(`${meta.startTime}Z`) > Date.parse(`${st.periods.train.start}Z`)) {', 'if (Date.parse(`${meta.startTime}Z`) >= Date.parse(`${st.periods.train.start}Z`)) {']], ['unit-ledgerStart']],
     ['B10', 'src/cli/build.mjs', [['if (meta.startTime !== undefined && st.periods && st.periods.train', 'if (!train && meta.startTime !== undefined && st.periods && st.periods.train']], ['unit-ledgerStart']],
     ['B11', 'src/cli/build.mjs', [['if (meta.startTime !== undefined && st.periods && st.periods.train', 'if (false && meta.startTime !== undefined && st.periods && st.periods.train']], ['unit-ledgerStart']],
     //B12: 拿掉訓練期起點之型別判斷 —— 單元素陣列轉字串後可被解析(['2020-01-01T00:00:00'] ⇒ 該時刻)而誤印 WARN, 由「訓練期起點非字串」案殺
-    ['B12', 'src/cli/build.mjs', [[" && typeof st.periods.train.start === 'string') {", ') {']], ['unit-ledgerStart']],
+    ['B12', 'src/cli/build.mjs', [[' && istime(st.periods.train.start)) {', ') {']], ['unit-ledgerStart']],
     //B13: 改回字串比較(空格分隔之同一時刻或較晚者因 'T' > ' ' 而誤印 WARN), 由「寫法不同」案殺
-    ['B13', 'src/cli/build.mjs', [['Date.parse(`${meta.startTime}Z`) > tTrain', 'meta.startTime > st.periods.train.start']], ['unit-ledgerStart']],
+    ['B13', 'src/cli/build.mjs', [['if (Date.parse(`${meta.startTime}Z`) > Date.parse(`${st.periods.train.start}Z`)) {', 'if (meta.startTime > st.periods.train.start) {']], ['unit-ledgerStart']],
     //S40: 外部序列之範圍判定改以 K 線檔之第一根(而非帳本起點)為界 ⇒ 起點以前之列被計為對不到棒 ⇒ 與 seriesOffGridMax 並用之案殺; B08: 命令列以真假值判斷是否給了起點(假值 '' / 0 / false 等被靜默忽略)⇒ 命令列之假值案殺
     ['S40', 'src/eval/ledgerBuild.mjs', [['                let stat = { endTime, time0 }', '                let stat = { endTime, time0: arrAll[0].time }']], ['unit-ledgerStart']],
     ['B08', 'src/cli/build.mjs', [['        ...(startTime !== undefined && startTime !== null ? { startTime } : {}),\n', '        ...(startTime ? { startTime } : {}),\n']], ['unit-ledgerStart']],
@@ -89,7 +89,7 @@ let M = [
     ['F12', 'src/tools/fakeRound.mjs', [['info = { valueError:', "info = { skipped: '第一個節點無其值', valueErrorIgnored:"]], ['unit-fakeRound']],
     //F16: 「無其值」改回 !orig(null、0、false 等假值亦當作無其值而略過;離開碼 15 變 0)⇒ 由 ③ 之 null 案殺; F17: valueError 之文字改回直接取 orig.error(對 null 拋 TypeError)⇒ 由同案殺
     ['F16', 'src/tools/fakeRound.mjs', [['else if (orig === undefined) {', 'else if (!orig) {']], ['unit-fakeRound']],
-    ['F17', 'src/tools/fakeRound.mjs', [["(orig && orig.error ? String(orig.error).split('\\n')[0] : `非診斷之結果(${JSON.stringify(orig)})`)", "String(orig.error).split('\\n')[0]"]], ['unit-fakeRound']],
+    ['F17', 'src/tools/fakeRound.mjs', [["cutText(orig && orig.error ? String(orig.error).split('\\n')[0] : `非診斷之結果(${JSON.stringify(orig)})`, 120)", "cutText(String(orig.error).split('\\n')[0], 120)"]], ['unit-fakeRound']],
     //F13: 無該診斷檔者之原因字樣與「第一個節點無其值」互換 ⇒ 由 ①、② 殺
     ['F13', 'src/tools/fakeRound.mjs', [["info = { skipped: '第一個節點無其值' }", 'info = { skipped: `正式之共用工具區無此診斷(無 metrics/${nm}.mjs)` }']], ['unit-fakeRound']],
     //F05、F14、F15: 離開碼 / 訊息之判斷拿掉「自備假診斷」之項(F05: 離開碼; F14: 專屬訊息; F15: 判斷恆為真)—— 自備假診斷於測試之專案下皆通過(probe: true), 其失敗須對套件之補算接線注入故障才造得出,

@@ -5,7 +5,7 @@ import istime from 'wsemi/src/istime.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { rsiNumOf, RSI_NUM_KINDS } from './arsi/rsiNums.mjs'
 import { agentsCheck } from './arsi/inputs.mjs'
-import { writeTextReq } from './arsi/files.mjs'
+import { writeTextReq, readJson } from './arsi/files.mjs'
 import { evalScoreOf, FREQ_BANDS_ORDER_CODE } from './eval/cfgNum.mjs'
 import { settingsKeysCheck } from './cfgKeys.mjs'
 
@@ -630,19 +630,6 @@ let settingsOrExit = () => {
     }
 }
 
-/**
- * 讀取 JSON 檔(檔首之 BOM 略過); 檔案不存在或解析失敗時回傳預設值
- *
- * @param {String} fp 輸入 JSON 檔路徑
- * @param {*} [def=null] 輸入讀取失敗時之回傳值,預設null
- * @returns {*} 回傳解析後之內容, 失敗則回傳 def
- * @example
- * let o = readJson('./data/state.json', {})
- */
-let readJson = (fp, def = null) => {
-    let r = fsReadJson(fp)
-    return r.error ? def : r.success
-}
 
 /**
  * 寫出 JSON 檔(縮排 2 空白, UTF-8), 上層資料夾不存在時自動建立

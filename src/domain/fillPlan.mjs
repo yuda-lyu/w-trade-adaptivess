@@ -12,6 +12,7 @@
 //  呼叫端(迴圈之輪末、補算工具)依 planFill 之 tasks 執行評估(以參數注入), 以 fillDocOf 產生補算檔之內容、以 postfitRowOf / postfitLineOf 產生共同儲存區與節點文件之值
 import iseint from 'wsemi/src/iseint.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+import strTruncate from 'wsemi/src/strTruncate.mjs'
 
 /**
  * 補算檔之結構版本字串
@@ -548,7 +549,7 @@ let fillLinesOf = (r, { cmd = 'node g_rsi.mjs --mode fill', stage = null, retryA
         let tOk = res.filter((x) => x.time === 'ok').length
         let tBad = res.filter((x) => x.time === 'failed').length
         let bad = res.filter((x) => (x.postfit === 'failed' || x.time === 'failed' || (x.ext && Array.isArray(x.ext.failed) && x.ext.failed.length)) && !FILL_NO_RETRY_KINDS.includes(x.kind))
-        out.push(`${pre ? '附算(派做夢之前;求解窗後段;佐證,不改 S)' : '附算(求解窗後段與擴充診斷;佐證,不改 S)'}:${res.length} 個成品;求解窗後段 成功 ${pfOk}${pfBad ? `、**失敗 ${pfBad}**` : ''}${pre && !exOk && !exBad ? '' : `;擴充診斷 補入 ${exOk} 項${exBad ? `、**失敗 ${exBad} 項**` : ''}`}${tOk || tBad ? `;時間誤差 補入 ${tOk} 個${tBad ? `、**失敗 ${tBad} 個**` : ''}` : ''};${Math.round(r.sec || 0)} 秒${bad.length ? `;失敗者(${retryText}):${bad.map((x) => `${String(x.nodeId).slice(0, 8)}${x.error ? `(${String(x.error).split('\n')[0].slice(0, 80)})` : ''}`).join('、').slice(0, 300)}` : ''}`)
+        out.push(`${pre ? '附算(派做夢之前;求解窗後段;佐證,不改 S)' : '附算(求解窗後段與擴充診斷;佐證,不改 S)'}:${res.length} 個成品;求解窗後段 成功 ${pfOk}${pfBad ? `、**失敗 ${pfBad}**` : ''}${pre && !exOk && !exBad ? '' : `;擴充診斷 補入 ${exOk} 項${exBad ? `、**失敗 ${exBad} 項**` : ''}`}${tOk || tBad ? `;時間誤差 補入 ${tOk} 個${tBad ? `、**失敗 ${tBad} 個**` : ''}` : ''};${Math.round(r.sec || 0)} 秒${bad.length ? `;失敗者(${retryText}):${strTruncate(bad.map((x) => `${String(x.nodeId).slice(0, 8)}${x.error ? `(${strTruncate(String(x.error).split('\n')[0], 80, { ellipsis: '' })})` : ''}`).join('、'), 300, { ellipsis: '' })}` : ''}`)
     }
     let mres = all.filter((x) => x.member === 'ok' || x.member === 'failed')
     if (mres.length) {
@@ -556,7 +557,7 @@ let fillLinesOf = (r, { cmd = 'node g_rsi.mjs --mode fill', stage = null, retryA
         let mBad = mres.length - mOk
         let nHit = mres.filter((x) => x.member === 'ok' && x.memberHit === true).length
         let badM = mres.filter((x) => x.member === 'failed' && !FILL_NO_RETRY_KINDS.includes(x.kind))
-        out.push(`附算(${pre ? '派做夢之前;' : ''}成員穩健性;佐證,不改 S):${mres.length} 個成品;成功 ${mOk}${mBad ? `、**失敗 ${mBad}**` : ''};其中命中「提示(成員依賴)」${nHit} 個${res.length ? '' : `;${Math.round(r.sec || 0)} 秒`}${badM.length ? `;失敗者(${retryText}):${badM.map((x) => `${String(x.nodeId).slice(0, 8)}${x.error ? `(${String(x.error).split('\n')[0].slice(0, 80)})` : ''}`).join('、').slice(0, 300)}` : ''}`)
+        out.push(`附算(${pre ? '派做夢之前;' : ''}成員穩健性;佐證,不改 S):${mres.length} 個成品;成功 ${mOk}${mBad ? `、**失敗 ${mBad}**` : ''};其中命中「提示(成員依賴)」${nHit} 個${res.length ? '' : `;${Math.round(r.sec || 0)} 秒`}${badM.length ? `;失敗者(${retryText}):${strTruncate(badM.map((x) => `${String(x.nodeId).slice(0, 8)}${x.error ? `(${strTruncate(String(x.error).split('\n')[0], 80, { ellipsis: '' })})` : ''}`).join('、'), 300, { ellipsis: '' })}` : ''}`)
     }
     if (pre) {
         return out

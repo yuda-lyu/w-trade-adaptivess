@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { settingsOrExit, cliGuard } from '../cfg.mjs'
-import { takeRoundLockOrExit } from '../arsi/roundLock.mjs'
+import { takeRoundLockOrExit, shownOf } from '../arsi/roundLock.mjs'
 import { makeProjectOrExit } from '../domain/domain.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 
@@ -19,7 +19,7 @@ cliGuard('searchMap')
 let st = settingsOrExit()
 let P = makeProjectOrExit(st, {})
 takeRoundLockOrExit(st.rsi.root, (lock) => {
-    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)
+    console.error(`輪次進行中(pid ${shownOf(lock.pid)}): 請於輪次結束後再執行`)
 })
 P.rsi.init()
 let r = P.writeSearchMap()

@@ -529,9 +529,9 @@ let M = [
     ['SK20', 'src/domain/domain.mjs', [['kvOf(n) > kvOf(b) ? n : b', 'kvOf(n) < kvOf(b) ? n : b']], ['unit-rankKey']],
     ['SK21', 'src/domain/domain.mjs', [['if (byKey || armHit) {', 'if (byKey) {']], ['unit-rankKey'], 'equiv'],
     ['SK22', 'src/domain/domain.mjs', [['let best = (xs) => xs.filter((n) => sOf(n) !== null).sort((a, b) => kvOf(b) - kvOf(a))[0] || null', 'let best = (xs) => xs.filter((n) => sOf(n) !== null).sort((a, b) => sOf(b) - sOf(a))[0] || null']], ['unit-rankKey']],
-    ['SK23', 'src/domain/domain.mjs', [['let hit = !!n && n !== bestS(xs)', 'let hit = false']], ['unit-rankKey']],
+    ['SK23', 'src/domain/domain.mjs', [['let hit = !!n && n !== nS', 'let hit = false']], ['unit-rankKey']],
     ['SK24', 'src/domain/domain.mjs', [['        if (keyHits) {', '        if (false) {']], ['unit-rankKey']],
-    ['SK25', 'src/domain/domain.mjs', [["byKeyOf(top, cand) ? keyMark(top) : ''", "''"]], ['unit-rankKey']],
+    ['SK25', 'src/domain/domain.mjs', [["keyHitOf(top, tops.bestS()) ? keyMark(top) : ''", "''"]], ['unit-rankKey']],
     ['SK26', 'src/domain/domain.mjs', [["kHit ? '排序鍵最高' : 'S 最高'", "'S 最高'"]], ['unit-rankKey']],
     ['SK27', 'src/tools/fakeRound.mjs', [['.sort((a, b) => rankKeyOf(b) - rankKeyOf(a) || (a.id < b.id ? -1 : 1))[0] || null', '.sort((a, b) => b.score.S - a.score.S)[0] || null']], ['unit-fakeRound']],
     ['SK28', 'src/domain/domain.mjs', [['let keyMark = (n) => `〔依排序鍵 ${f1(kvOf(n))}〕`', "let keyMark = (n) => ''"]], ['unit-rankKey']],
@@ -1033,7 +1033,7 @@ let M = [
     ['MD22', 'src/domain/texts.mjs', [["let memberOn = autoFillOn && memberCfgOfSt(st) !== null", "let memberOn = autoFillOn"]], ['unit-memberCheck']], //一句不隨 memberCheck 關閉而略去
     ['MD23', 'src/domain/fillPlan.mjs', [["!(rsiCfg && rsiCfg.autoFill === false)", "!(rsiCfg && rsiCfg.autoFill == false)"]], ['unit-memberCheck']], //autoFill 之判定寬鬆(0、空字串亦視為關閉)
     ['MD24', 'src/domain/fillPlan.mjs', [["let retryText = typeof retryAt === 'string' && retryAt !== '' ? retryAt :", "let retryText = false ? retryAt :"]], ['unit-memberCheck']], //重試時機之字樣不可取代
-    ['MD25', 'src/domain/fillPlan.mjs', [[";失敗者(${retryText}):${badM.map(", ";失敗者(${r.source === 'round' ? '下一次輪末重試' : '再執行補算工具時重試'}):${badM.map("]], ['unit-memberCheck']], //成員穩健性一列之重試時機字樣不可取代
+    ['MD25', 'src/domain/fillPlan.mjs', [[";失敗者(${retryText}):${strTruncate(badM.map(", ";失敗者(${r.source === 'round' ? '下一次輪末重試' : '再執行補算工具時重試'}):${strTruncate(badM.map("]], ['unit-memberCheck']], //成員穩健性一列之重試時機字樣不可取代
     ['MD26', 'src/domain/domain.mjs', [["{ stage: 'preDream', retryAt: '做夢未交付,未記入待重試;補做夢時重算' }", "{ stage: 'preDream' }"]], ['unit-memberCheck']], //做夢未交付時摘要列之字樣不改
     ['MD27', 'src/domain/domain.mjs', [["if (autoFillOf(st.rsi)) {", "if (true) {"]], ['unit-memberCheck']], //做夢之後之附算不隨 autoFill 關閉而略去
     ['MD28', 'src/domain/domain.mjs', [["task.keys.member.diag !== undefined)", "false)"]], ['unit-memberCheck']], //不辨讀數依診斷之任務(同任務之診斷值不取用、補算失敗不攔)
@@ -1392,7 +1392,7 @@ let M = [
     ['TR03', 'src/arsi/resources.mjs', [["            timer = null\n            if (trace) {\n                trace('stop', {})\n            }\n        }", "            timer = null\n        }\n        if (trace) {\n            trace('stop', {})\n        }"]], ['unit-timerTrace']], //未在取樣者亦發 stop
     ['TR04', 'src/arsi/resources.mjs', [["                if (trace) {\n                    trace('wait-block', { tag, cpu: last.cpu, ramUsedGB: last.ramUsedGB })\n                }\n", ""]], ['unit-timerTrace']],
     ['TR05', 'src/arsi/resources.mjs', [["trace('wait-poll', { tag, cpu: last.cpu, ramUsedGB: last.ramUsedGB, sleepMs })", "trace('wait-poll', { tag, cpu: last.cpu, ramUsedGB: last.ramUsedGB, sleepMs: pollSec * 1000 })"]], ['unit-timerTrace']], //事件之毫秒數不含抖動
-    ['TR06', 'src/arsi/resources.mjs', [["trace('wait-forced', { tag, waitedSec: Math.round((Date.now() - t0) / 1000), forced: true })", "trace('wait-forced', { tag, waitedSec: Math.round((Date.now() - t0) / 1000), forced: false })"]], ['unit-timerTrace']],
+    ['TR06', 'src/arsi/resources.mjs', [["trace('wait-forced', { tag, waitedSec, forced: true })", "trace('wait-forced', { tag, waitedSec, forced: false })"]], ['unit-timerTrace']],
     ['TR07', 'src/arsi/resources.mjs', [["trace('wait-pass', { tag, waitedSec: Math.round(sec), forced: false, limited: true })", "trace('wait-pass', { tag, waitedSec: Math.round(sec), forced: false, limited: false })"]], ['unit-timerTrace']],
     ['TR08', 'src/arsi/resources.mjs', [["trace('wait-pass', { tag, waitedSec: 0, forced: false, limited: false })", "void 0"]], ['unit-timerTrace']], //未設上限之放行不發事件
     ['TR09', 'src/arsi/resources.mjs', [["    let trace = getTrace(opt)", "    let trace = null"]], ['unit-timerTrace']],
@@ -1708,7 +1708,7 @@ let M = [
     ['FM14', 'src/arsi/records.mjs', [["            line(`- 形式: ${FORM_LABELS[a.form]}`)\n", ""]], ['unit-formRecord']], //做夢文件不列形式
     ['FM15', 'src/tools/formSet.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {", "if (false) takeRoundLockOrExit(st.rsi.root, (lock) => {"]], ['unit-formRecord']], //輪次進行中不拒(錨點隨 peekRunLock 改為 takeRoundLockOrExit 而更新; 排程第 622 項)
     ['FM16', 'src/tools/formSet.mjs', [["let fv = formArg.trim() === 'none' ? null : formArg.trim()", "let fv = formArg.trim()"]], ['unit-formRecord']], //none 不清除
-    ['FM17', 'src/tools/formSet.mjs', [["    doc.control = { ...(doc.control || {}), form: { form: fv, why: why.trim().slice(0, 300), at: new Date().toISOString() } }\n", ""]], ['unit-formRecord']], //節點文件不同步
+    ['FM17', 'src/tools/formSet.mjs', [["    doc.control = { ...(doc.control || {}), form: { form: fv, why: cutText(why.trim(), 300), at: new Date().toISOString() } }\n", ""]], ['unit-formRecord']], //節點文件不同步
     ['FM18', 'src/tools/formSet.mjs', [["let b = P.writeBoard()", "let b = { nNodes: 0 }"]], ['unit-formRecord']], //看板不重產
     ['FM19', 'src/domain/agentEntries.mjs', [["formSet: { label: 'tools/formSet.mjs 之補記', writes: (args) => args.length > 0 },", "formSet: { label: 'tools/formSet.mjs 之補記', writes: () => false },"]], ['unit-formRecord']], //agent 帶引數不拒
     ['FM20', 'src/cfg.mjs', [["formSet: { form: { enum: ['mechanism', 'clue', 'none'] } },", "formSet: {},"]], ['unit-formRecord']], //--form 之值不檢
@@ -1724,7 +1724,7 @@ let M = [
     ['FG09', 'src/domain/domain.mjs', [["let gaugeClueOf = (nodes) => gaugeDualOf(nodes.filter((n) => !isMech(n)))", "let gaugeClueOf = (nodes) => gaugeDualOf(nodes)"]], ['unit-formGate']], //〔線索〕之最高含〔機制〕
     ['FG10', 'src/domain/domain.mjs', [["        if (formGate) {\n            let gf = gaugeFormText(nodes)", "        if (false) {\n            let gf = gaugeFormText(nodes)"]], ['unit-formGate']], //看板不列只計〔機制〕之一段
     ['FG11', 'src/domain/domain.mjs', [["            if (formGate) {\n                let gf = gaugeFormText(ns)", "            if (false) {\n                let gf = gaugeFormText(ns)"]], ['unit-formGate']], //輪末摘要不列
-    ['FG12', 'src/domain/domain.mjs', [["let cand = upTo.filter((n) => hasContent(n) && trustOf(n) === 'trusted' && (!formGate || isMech(n)))", "let cand = upTo.filter((n) => hasContent(n) && trustOf(n) === 'trusted')"]], ['unit-formGate']], //搜尋地圖之量尺不分形式
+    ['FG12', 'src/domain/domain.mjs', [["let isCand = !formGate || isMech(n)", "let isCand = true"]], ['unit-formGate']], //搜尋地圖之量尺不分形式
     ['FG13', 'src/domain/domain.mjs', [["let clueCell = formGate ? ", "let clueCell = false ? "]], ['unit-formGate']], //搜尋地圖無〔線索〕之欄
     ['FG14', 'src/domain/domain.mjs', [["let cand = nodes.filter((n) => !vetoedOf(n) && hasContent(n) && trustOf(n) === 'trusted' && (!formGate || isMech(n)))", "let cand = nodes.filter((n) => !vetoedOf(n) && hasContent(n) && trustOf(n) === 'trusted')"]], ['unit-formGate']], //量尺之子集不分形式
     ['FG15', 'src/domain/domain.mjs', [["let fTag = (n) => (formGate ? ", "let fTag = (n) => (false ? "]], ['unit-formGate']], //其餘之最高不註形式
@@ -1882,7 +1882,7 @@ let M = [
     ['EM01', 'src/arsi/dispatchers.mjs', [["let s = maskDiagText(String(e || ''), secrets)", "let s = String(e || '')"]], ['unit-errMask']], //遮罩移除(只留截斷)
     ['EM02', 'src/arsi/dispatchers.mjs', [["let s = maskDiagText(String(e || ''), secrets)", "let s = maskDiagText(String(e || '').slice(0, max), secrets)"]], ['unit-errMask']], //先截後遮(跨 300 字元之金鑰被切開而漏遮)
     ['EM03', 'src/arsi/dispatchers.mjs', [["maskDiagText(String(e || ''), secrets)", "maskDiagText(String(e || ''), [])"]], ['unit-errMask']], //秘密清單為空(只留內建之樣式; 金鑰檔所列之金鑰不遮)
-    ['EM04', 'src/arsi/dispatchers.mjs', [[": s).slice(0, max)", ": s).slice(0, max * 10)"]], ['unit-errMask']], //截斷之長度改變
+    ['EM04', 'src/arsi/dispatchers.mjs', [["? cutText(s, max) : s.slice(0, max)", "? cutText(s, max * 10) : s.slice(0, max)"]], ['unit-errMask']], //截斷之長度改變
     ['EM05', 'src/arsi/dispatchers.mjs', [["error: errTextOf(r.error, secrets)", "error: String(r.error || '').slice(0, 300)"]], ['unit-errMask']], //記入 errs 之處繞過遮罩
     //── 排程第 622 項 ②: 寫入型入口取輪次鎖(R-RUN-15; src/arsi/roundLock.mjs、src/cli/rsi.mjs、src/tools/*; unit-roundLock): RL01 ~ RL15 ──
     ['RL01', 'src/cli/rsi.mjs', [["    lockOrExit('建立')\n", ""]], ['unit-roundLock']], //--mode init 不取鎖
@@ -1890,9 +1890,9 @@ let M = [
     ['RL03', 'src/cli/rsi.mjs', [["    lockOrExit('補算旗標')\n", ""]], ['unit-roundLock']], //--mode validate 不取鎖
     ['RL04', 'src/cli/rsi.mjs', [["        lockOrExit('註記')\n", "        void 0\n"]], ['unit-roundLock']], //--mode annotate 不取鎖
     ['RL05', 'src/cli/rsi.mjs', [["        lockOrExit('補記')\n", "        void 0\n"]], ['unit-roundLock']], //--mode dirtype 不取鎖
-    ['RL06', 'src/tools/formSet.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)\n})\n", ""]], ['unit-roundLock']], //formSet 不取鎖
-    ['RL07', 'src/tools/exposure.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)\n})\n", ""]], ['unit-roundLock']], //exposure 不取鎖
-    ['RL08', 'src/tools/armInactive.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)\n})\n", ""]], ['unit-roundLock']], //armInactive 不取鎖
+    ['RL06', 'src/tools/formSet.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${shownOf(lock.pid)}): 請於輪次結束後再執行`)\n})\n", ""]], ['unit-roundLock']], //formSet 不取鎖
+    ['RL07', 'src/tools/exposure.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${shownOf(lock.pid)}): 請於輪次結束後再執行`)\n})\n", ""]], ['unit-roundLock']], //exposure 不取鎖
+    ['RL08', 'src/tools/armInactive.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${shownOf(lock.pid)}): 請於輪次結束後再執行`)\n})\n", ""]], ['unit-roundLock']], //armInactive 不取鎖
     ['RL09', 'src/tools/armDecide.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {", "if (false) takeRoundLockOrExit(st.rsi.root, (lock) => {"]], ['unit-roundLock']], //armDecide 不取鎖(通過與不採)
     ['RL10', 'src/tools/armDecide.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {", "if (accept) takeRoundLockOrExit(st.rsi.root, (lock) => {"]], ['unit-roundLock']], //armDecide 只於通過時取鎖(不採不取: 原行為)
     ['RL11', 'src/arsi/roundLock.mjs', [["    process.on('exit', () => lock.release())\n", ""]], ['unit-roundLock']], //取得後不釋放(鎖檔殘留)
@@ -1924,10 +1924,10 @@ let M = [
     ['AU08', 'test/unit-fillRun.test.mjs', [["assert.ok(fst.registry.dA.since !== null && fst.registry.dA.since !== undefined, '診斷改寫後 dA 之 since 已登錄')", "assert.notEqual(fst.registry.dA.since, null, '診斷改寫後 dA 之 since 已登錄')"]], ['unit-assertStrict']], //新增一個含 null 之負向斷言(全庫之盤點須轉紅)
     ['AU09', 'test/unit-aliasBase.test.mjs', [["import assert from 'assert/strict'\n", "import assert from 'assert/strict'\nimport looseExtra from 'assert'\n"]], ['unit-assertStrict']], //嚴格之檔另匯入寬鬆模組
     //── 排程第 655 項 ①: tools/pickStore.mjs、tools/searchMap.mjs 取輪次鎖(R-RUN-15; unit-roundLock): RL16 ~ RL19 ──
-    ['RL16', 'src/tools/pickStore.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)\n})\n", ""]], ['unit-roundLock']], //pickStore 不取鎖
-    ['RL17', 'src/tools/searchMap.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)\n})\n", ""]], ['unit-roundLock']], //searchMap 不取鎖
-    ['RL18', 'src/tools/pickStore.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)\n})\n", ""], ["console.log(`共同儲存區: ", "takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)\n})\nconsole.log(`共同儲存區: "]], ['unit-roundLock']], //pickStore 於寫入之後才取鎖(首次寫入時鎖尚未取得)
-    ['RL19', 'src/tools/searchMap.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)\n})\nP.rsi.init()\n", "P.rsi.init()\ntakeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)\n})\n"]], ['unit-roundLock']], //searchMap 於 rsi.init()(全新狀態根之策略檔先於鎖寫入)之後才取鎖
+    ['RL16', 'src/tools/pickStore.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${shownOf(lock.pid)}): 請於輪次結束後再執行`)\n})\n", ""]], ['unit-roundLock']], //pickStore 不取鎖
+    ['RL17', 'src/tools/searchMap.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${shownOf(lock.pid)}): 請於輪次結束後再執行`)\n})\n", ""]], ['unit-roundLock']], //searchMap 不取鎖
+    ['RL18', 'src/tools/pickStore.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${shownOf(lock.pid)}): 請於輪次結束後再執行`)\n})\n", ""], ["console.log(`共同儲存區: ", "takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${shownOf(lock.pid)}): 請於輪次結束後再執行`)\n})\nconsole.log(`共同儲存區: "]], ['unit-roundLock']], //pickStore 於寫入之後才取鎖(首次寫入時鎖尚未取得)
+    ['RL19', 'src/tools/searchMap.mjs', [["takeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${shownOf(lock.pid)}): 請於輪次結束後再執行`)\n})\nP.rsi.init()\n", "P.rsi.init()\ntakeRoundLockOrExit(st.rsi.root, (lock) => {\n    console.error(`輪次進行中(pid ${shownOf(lock.pid)}): 請於輪次結束後再執行`)\n})\n"]], ['unit-roundLock']], //searchMap 於 rsi.init()(全新狀態根之策略檔先於鎖寫入)之後才取鎖
     //── 排程第 655 項 ②: 與 error 欄同源之輸出經 errTextOf(R-RUN-8 ⑨; unit-errMaskSites): EK01 ~ EK12 ──
     ['EK01', 'src/arsi/dispatchers.mjs', [["errTextOf(getErrorMessage(err), secrets, { max: 120 })", "String((err && err.message) || err).slice(0, 120)"]], ['unit-errMaskSites']], //row.note 不遮
     ['EK02', 'src/arsi/dispatchers.mjs', [["errTextOf(getErrorMessage(err), secrets, { max: 120 })", "errTextOf(getErrorMessage(err).slice(0, 120), secrets, { max: 120 })"]], ['unit-errMaskSites']], //row.note 先截後遮(跨 120 字元之金鑰被切開)
@@ -2021,7 +2021,7 @@ let M = [
     ['MX26', 'src/arsi/inputs.mjs', [["if (role !== 'node' && !(Array.isArray(cfg.mix) && cfg.mix.length === 0)) {", "if (false) {"]], ['unit-dispatchMix']], //node 以外之角色之 mix 照收
     ['MX27', 'src/arsi/dispatchers.mjs', [["mrow.note = u.note !== null ? u.note : (u.hot ? '用量已達起跑門檻; 該節點改用主條目(不擋)' : null)", "mrow.note = u.note !== null ? u.note : null"]], ['unit-dispatchMix']], //mix 之項達門檻不記
     ['MX28', 'src/arsi/dispatchers.mjs', [["windows: [], blocked: false, note: null, maxPercent: mxc,", "windows: [], blocked: true, note: null, maxPercent: mxc,"]], ['unit-dispatchMix']], //mix 之項擋起跑
-    ['MX29', 'src/domain/domain.mjs', [["`做夢之操作稽核:${dtrHit.length ? `**觸及禁區 ${dtrHit.length} 項**(${dtrHit.join(';')", "`做夢之操作稽核:${dtr.issues.length ? `**觸及禁區 ${dtr.issues.length} 項**(${dtr.issues.join(';')"]], ['unit-dispatchMix']], //未涵蓋之段計為觸及禁區
+    ['MX29', 'src/domain/domain.mjs', [["`做夢之操作稽核:${dtrHit.length ? `**觸及禁區 ${dtrHit.length} 項**(${cutText(dtrHit.join(';')", "`做夢之操作稽核:${dtr.issues.length ? `**觸及禁區 ${dtr.issues.length} 項**(${cutText(dtr.issues.join(';')"]], ['unit-dispatchMix']], //未涵蓋之段計為觸及禁區
     ['MX30', 'src/arsi/dispatchers.mjs', [["        if (mx > 100) {\n            return null\n        }\n        let q = await subQuery", "        let q = await subQuery"]], ['unit-dispatchMix']], //門檻 > 100 仍查
     ['MX31', 'src/arsi/dispatchers.mjs', [["cleanCodexRefs: codexSolo(role),", "cleanCodexRefs: true,"]], ['unit-dispatchMix']], //並行之 codex 仍刪 refs
     ['MX32', 'src/arsi/dispatchers.mjs', [["            readOnly: false,", "            readOnly: true,"]], ['unit-dispatchMix']], //antigravity 防寫(節點寫不出)
@@ -2374,7 +2374,7 @@ let M = [
     ['WR32', 'src/domain/domain.mjs', [["if (!(Array.isArray(items) && items.length > 0)) {", "if (!Array.isArray(items)) {"]], ['unit-rsiCliArgs']], //空陣列當成已補記
     ['WR33', 'src/domain/domain.mjs', [["if (!(Array.isArray(items) && items.length > 0)) {", "if (!(items && items.length > 0)) {"]], ['unit-rsiCliArgs']], //字串與類陣列物件當成清單
     ['WR34', 'src/domain/domain.mjs', [["            if (!Number.isInteger(it.index)) {\n                return { ok: false, why: `第 ${i + 1} 筆之 index", "            if (false) {\n                return { ok: false, why: `第 ${i + 1} 筆之 index"]], ['unit-rsiCliArgs']], //無 index 者之訊息帶 undefined
-    ['WR35', 'src/domain/domain.mjs', [["stateError = (getErrorMessage(err) || 'Error')", "stateError = (getErrorMessage(err) || '')"]], ['unit-fillRevise']], //無訊息之寫檔失敗當成已寫入
+    ['WR35', 'src/domain/domain.mjs', [["stateError = cutText((getErrorMessage(err) || 'Error')", "stateError = cutText((getErrorMessage(err) || '')"]], ['unit-fillRevise']], //無訊息之寫檔失敗當成已寫入
 ]
 
 let args = process.argv.slice(2)

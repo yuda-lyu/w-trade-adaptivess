@@ -1,4 +1,5 @@
 import assert from 'assert/strict'
+import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import vm from 'vm'
@@ -935,6 +936,95 @@ describe('evalCore:無前視、執行規則、虛無與靜態欄', function () {
         //half = 0 ⇒ 鄰域只有自己: 各抽之績效 = 成品
         let obs = ev.opOf(sels, bars, runs[0].tags, null).eqYr
         assert(ev.nullSideActOf(runs, null, 4, 9, 0).every((v) => Math.abs(v - obs) < 1e-9))
+    })
+
+    describe('tag 之歸類與名稱(規則 R-EV-66 ①)', () => {
+        //合約 §5: 以完整內容歸類; 名稱於 120 字元以內者原樣, 更長者 = 前 100 字元 +「…」+ 內容雜湊之前 8 碼(不切開代理對); 不同之 tag 名稱必不同
+        let sha1 = (s) => crypto.createHash('sha1').update(s, 'utf16le').digest('hex')
+        let near = (a, b) => Math.abs(a - b) <= 2e-3
+        //runOf, 依序輪流回傳 tags 內之各 tag(選集隨之不同, 使各 tag 之損益相異); 回傳 { m, tags, perf }(兩處輸出之名稱, 依序排列)
+        let runOf = (list) => {
+            let m = ev.evalPolicy((ctx) => ({ ids: [1 + ctx.k % list.length, 10, 13], tag: list[ctx.k % list.length] }), {})
+            return { m, tags: m.sel.tags.map((x) => x.tag).sort(), perf: m.sel.tagPerf.map((x) => x.tag).sort() }
+        }
+
+        it('前 40 字元相同而內容不同之 tag(字串與物件)各自成一類:決策比例、單數與損益分別歸屬,合計不變', () => {
+            let pre = 'x'.repeat(40)
+            let objs = [{ regime: 'trend', side: 'long-heavy-allocation', v: 1 }, { regime: 'trend', side: 'long-heavy-allocation', v: 2 }]
+            assert.equal(JSON.stringify(objs[0]).slice(0, 40), JSON.stringify(objs[1]).slice(0, 40), '鑑別前提')
+            for (let list of [[`${pre}A`, `${pre}B`], objs]) {
+                let want = list.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).sort()
+                let { m, tags, perf } = runOf(list)
+                assert.deepEqual([tags, perf, m.sel.tagKinds], [want, want, 2])
+                assert(near(m.sel.tags.reduce((s, x) => s + x.share, 0), 1))
+                assert(near(m.sel.tagPerf.reduce((s, x) => s + x.pnl, 0), m.op.pnl))
+                //各類之值 = 以簡短之名稱代之者(只差名稱)
+                let short = runOf(['a', 'b']).m.sel
+                let strip = (xs) => xs.map(({ tag, ...x }) => x)
+                assert.deepEqual([strip(m.sel.tags), strip(m.sel.tagPerf)], [strip(short.tags), strip(short.tagPerf)])
+            }
+        })
+
+        it('兩處輸出皆依決策次數由多至少排列(先出現而次數較少者在後)', () => {
+            let { sel } = ev.evalPolicy((ctx) => ({ ids: [1, 10, 13], tag: ctx.k % 4 === 0 ? 'few' : 'many' }), { nullDraws: 0 })
+            assert.deepEqual([sel.tags.map((x) => x.tag), sel.tagPerf.map((x) => x.tag)], [['many', 'few'], ['many', 'few']])
+            assert(sel.tagPerf[0].decisions > sel.tagPerf[1].decisions, '鑑別前提')
+        })
+
+        it('名稱: 120 字元原樣;121 字元起為前 100 字元、「…」與雜湊前 8 碼;兩處輸出之名稱一致', () => {
+            let s120 = 'k'.repeat(120)
+            let long = [`${'m'.repeat(100)}${'n'.repeat(21)}`, `${'m'.repeat(100)}${'o'.repeat(500)}`]
+            let want = [s120, ...long.map((s) => `${s.slice(0, 100)}…${sha1(s).slice(0, 8)}`)].sort()
+            let { tags, perf } = runOf([s120, ...long])
+            assert.deepEqual([tags, perf], [want, want])
+        })
+
+        it('第 100 與 101 字元為一個代理對者整個不取;不成對之代理碼元不同者名稱亦不同', () => {
+            let s = `${'a'.repeat(99)}😀${'b'.repeat(40)}`
+            let { tags } = runOf([s, 'x'])
+            assert.deepEqual(tags, [`${'a'.repeat(99)}…${sha1(s).slice(0, 8)}`, 'x'].sort())
+            let lone = [`${'c'.repeat(130)}\ud801`, `${'c'.repeat(130)}\ud802`]
+            assert.equal(new Set(runOf(lone).tags).size, 2)
+        })
+
+        it('短 tag 恰等於長 tag 之名稱者:兩者仍為不同名稱(長者之雜湊加長),短者原樣', () => {
+            let s = `${'q'.repeat(100)}${'r'.repeat(30)}`
+            let name = (n) => `${'q'.repeat(100)}…${sha1(s).slice(0, n)}`
+            for (let list of [[s, name(8)], [name(8), s], [s, name(16), name(8)]]) {
+                let want = [...list.filter((x) => x !== s), name(list.length === 3 ? 24 : 16)].sort()
+                let { tags, perf } = runOf(list)
+                assert.deepEqual([tags, perf], [want, want])
+            }
+        })
+
+        it('兩個長 tag 之前 100 字元與雜湊前 8 碼皆相同者:名稱仍不同(在後者之雜湊加長)', () => {
+            //兩段尾碼為事先找得之字面值(同一字首下, 內容雜湊之前 8 碼相同)
+            let pair = ['000000000000000013695', '000000000000000024779'].map((x) => `${'z'.repeat(100)}${x}`)
+            let hs = pair.map(sha1)
+            assert.ok(hs[0].slice(0, 8) === hs[1].slice(0, 8) && hs[0] !== hs[1], '鑑別前提')
+            for (let list of [pair, [pair[1], pair[0]]]) {
+                let want = [`${'z'.repeat(100)}…${sha1(list[0]).slice(0, 8)}`, `${'z'.repeat(100)}…${sha1(list[1]).slice(0, 16)}`].sort()
+                let { tags, perf } = runOf(list)
+                assert.deepEqual([tags, perf], [want, want])
+            }
+        })
+
+        it('每單之平均損益:沒有單之 tag 為 0;只有 1 單者為該單之損益', () => {
+            //'one' 只用於相位 0 之第 3 個決策且只挑一個策略: 取其中恰有 1 單而損益不為 0 者
+            let nPh = CFG.phases.length
+            let perfOf = (id) => {
+                let m = ev.evalPolicy((ctx) => (ctx.phase === 0 && ctx.k === 3 ? { ids: [id], tag: 'one' } : { ids: ctx.k % 2 ? [] : [2, 5], tag: ctx.k % 2 ? 'none' : 'some' }), { nullDraws: 0 })
+                return Object.fromEntries(m.sel.tagPerf.map((x) => [x.tag, x]))
+            }
+            let hit = null
+            for (let id = 0; id < L.n && !hit; id++) {
+                let p = perfOf(id)
+                assert.deepEqual([p.none.orders, p.none.pnl, p.none.pnlPerOrder], [0, 0, 0])
+                hit = p.one.orders === 1 / nPh && Math.abs(p.one.pnl) > 0.01 ? p.one : null
+            }
+            assert.ok(hit, '鑑別前提: 有恰 1 單者')
+            assert(near(hit.pnlPerOrder, hit.pnl * nPh), `${hit.pnlPerOrder} 對 ${hit.pnl * nPh}`)
+        })
     })
 
     it('損益歸因(依方向、依 tag)與評估期間三等分:兩側之損益和 = 各 tag 之損益和 = 總損益;三等分 = 直接以各段計算者;只增輸出', () => {

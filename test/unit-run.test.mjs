@@ -235,11 +235,87 @@ describe('resources:資源監看與資源閘', function () {
     })
 
     it('等待逾最長時間 ⇒ 放行並記 forced', async () => {
-        let m = createResourceMonitor({ cpuMax: 70, ramUsedMaxGB: 110, maxWaitSec: 0, read: fakeRead([{ cpu: 95, ram: 120 }]), sleep: noSleep })
+        let m = createResourceMonitor({ cpuMax: 70, ramUsedMaxGB: 110, maxWaitSec: 0.005, read: fakeRead([{ cpu: 95, ram: 120 }]), sleep: noSleep })
         let r = await m.wait('x')
         assert.equal(r.forced, true)
         let s = m.stats()
         assert.deepEqual([s.forced, s.overRam > 0], [1, true])
+    })
+
+    it('最長等待為 0 秒(R-RUN-21 ②):無可用之近期取樣者直接放行 —— 不睡眠、不取樣;回傳、統計、記錄與事件同逾時放行;有近期取樣者依之判定,亦不睡眠', async () => {
+        let kit = (rows, opt = {}) => {
+            let k = { slept: [], logs: [], events: [], reads: 0 }
+            let read0 = fakeRead(rows)
+            k.m = createResourceMonitor({
+                cpuMax: 70,
+                maxWaitSec: 0,
+                read: () => {
+                    k.reads++
+                    return read0()
+                },
+                sleep: async (ms) => {
+                    k.slept.push(ms)
+                },
+                log: (s) => k.logs.push(s),
+                onTrace: (e) => k.events.push([e.type, e.tag, e.waitedSec, e.forced]),
+                ...opt,
+            })
+            return k
+        }
+        //從未取樣
+        let a = kit([{ cpu: 10, ram: 1 }])
+        assert.deepEqual(await a.m.wait('x'), { waitedSec: 0, forced: true })
+        assert.deepEqual([a.slept, a.reads, a.events], [[], 0, [['wait-forced', 'x', 0, true]]])
+        assert.deepEqual([a.m.stats().forced, a.m.stats().waits, a.m.stats().waitedSec], [1, 1, 0])
+        assert.deepEqual(a.logs, ['資源閘 x: 最長等待為 0 秒且無可用之近期取樣, 放行'])
+        //只取過一次(無 CPU 值)
+        let b = kit([{ cpu: 10, ram: 1 }])
+        b.m.sample()
+        assert.deepEqual([await b.m.wait('x'), b.slept, b.reads], [{ waitedSec: 0, forced: true }, [], 1])
+        //有近期取樣: 門檻內 ⇒ 照常放行; 門檻外 ⇒ 逾時放行
+        for (let [cpu, forced] of [[10, false], [90, true]]) {
+            let c = kit([{ cpu, ram: 1 }])
+            c.m.sample()
+            c.m.sample()
+            assert.deepEqual([await c.m.wait('x'), c.slept, c.reads], [{ waitedSec: 0, forced }, [], 2], `cpu ${cpu}`)
+            assert.equal(c.logs.join(''), forced ? '資源閘 x: 等待逾 0 秒仍超過門檻(CPU 90%、已用記憶體 1.0 GB), 放行' : '')
+        }
+        //取樣過舊(逾取樣間隔之 2 倍)視同無可用之近期取樣
+        let d = kit([{ cpu: 10, ram: 1 }], { sampleSec: 0.001 })
+        d.m.sample()
+        d.m.sample()
+        let t0 = Date.now()
+        while (Date.now() - t0 < 10) {
+            //空轉至取樣過舊
+        }
+        assert.deepEqual([await d.m.wait('x'), d.slept, d.reads], [{ waitedSec: 0, forced: true }, [], 2])
+        //最長等待大於 0 者照舊: 先取樣、隔 1 秒再取樣
+        let e = kit([{ cpu: 10, ram: 1 }], { maxWaitSec: 1 })
+        assert.deepEqual([await e.m.wait('x'), e.slept, e.reads], [{ waitedSec: 0, forced: false }, [1000], 2])
+    })
+
+    it('逾最長等待而放行者(R-RUN-21 ②):等待秒數 = 經過之毫秒 ÷ 1000,回傳與統計同值', async () => {
+        //以可控之時鐘: 每次睡眠推進 1,000,000 毫秒 ⇒ 恰 1000 秒; 2000 秒者先等待一次才放行, 等待次數仍只計一次
+        let real = Date.now
+        let now = real()
+        Date.now = () => now
+        try {
+            for (let sec of [1000, 2000]) {
+                let m = createResourceMonitor({
+                    cpuMax: 70,
+                    read: fakeRead([{ cpu: 90, ram: 1 }]),
+                    sleep: async () => {
+                        now += 1000000
+                    },
+                    maxWaitSec: sec,
+                })
+                assert.deepEqual(await m.wait('x'), { waitedSec: sec, forced: true })
+                assert.deepEqual([m.stats().waitedSec, m.stats().waits, m.stats().forced], [sec, 1, 1])
+            }
+        }
+        finally {
+            Date.now = real
+        }
     })
 
     it('統計含逐分鐘之摘要(事後看高點落在哪個階段)', async () => {
@@ -258,11 +334,35 @@ describe('resources:資源監看與資源閘', function () {
     })
 
     it('reset:統計歸零(每輪各記一份)', async () => {
-        let m = createResourceMonitor({ cpuMax: 70, read: fakeRead([{ cpu: 80, ram: 1 }]), sleep: noSleep, maxWaitSec: 0 })
+        let m = createResourceMonitor({ cpuMax: 70, read: fakeRead([{ cpu: 80, ram: 1 }]), sleep: noSleep, maxWaitSec: 0.005 })
         await m.wait('x')
         assert(m.stats().samples > 0)
         m.reset()
         let s = m.stats()
         assert.deepStrictEqual([s.samples, s.cpuPeak, s.waits, s.forced, s.overCpu], [0, null, 0, 0, 0])
+    })
+
+    it('reset 之後第一次取樣無 CPU 值、不計入新的一份(R-RUN-21 ①);最近一次取樣保留,資源閘照用', async () => {
+        let slept = []
+        let m = createResourceMonitor({
+            cpuMax: 70,
+            read: fakeRead([{ cpu: 90, ram: 1 }, { cpu: 90, ram: 2 }, { cpu: 90, ram: 3 }, { cpu: 20, ram: 4 }]),
+            sleep: async (ms) => {
+                slept.push(ms)
+            },
+            maxWaitSec: 0,
+        })
+        m.sample()
+        assert.equal(m.sample().cpu, 90)
+        m.reset()
+        //重置前之取樣仍為資源閘所用: 不睡眠、不取樣, 依其值判定(90 > 門檻 55)
+        assert.deepEqual([await m.wait('x'), slept, m.stats().samples], [{ waitedSec: 0, forced: true }, [], 0])
+        //第 3 次讀取涵蓋重置前之時段 ⇒ 不得記入新的一份; 其記憶體照記
+        assert.equal(m.sample().cpu, null)
+        let s = m.stats()
+        assert.deepStrictEqual([s.samples, s.cpuMean, s.cpuPeak, s.overCpu, s.ramPeakGB], [0, null, null, 0, 3])
+        assert.deepStrictEqual(s.series.map((b) => b.cpuMean), [null])
+        assert.ok(Math.abs(m.sample().cpu - 20) < 1e-9)
+        assert.deepStrictEqual([m.stats().samples, m.stats().cpuMean, m.stats().cpuPeak], [1, 20, 20])
     })
 })

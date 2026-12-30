@@ -2,6 +2,7 @@ import path from 'path'
 import fs from 'fs'
 import { settingsOrExit, cliGuard, inputMsgOf } from '../cfg.mjs'
 import { readDocReq } from '../arsi/files.mjs'
+import { cutText } from '../arsi/cutText.mjs'
 import { backtestCfg } from '../domain/backtestCfg.mjs'
 import { configMsgOf } from '../eval/barGrid.mjs'
 import { scanTrace, setGuardExtra, guardExtraOf, allowWorkOf } from '../domain/verify.mjs'
@@ -79,6 +80,6 @@ for (let d of docs) {
     if (!same) {
         nDiff++
     }
-    console.log(`${d.nodeId.slice(0, 8)} r${d.round} ${same ? '相同' : '**不同**'} | 現行規則 ${now.length} 項${same ? '' : `: ${now.map((s) => s.slice(0, 80)).join(' ‖ ') || '無'}`}${same ? '' : ` | 節點文件內 ${old.length} 項: ${old.map((s) => s.slice(0, 80)).join(' ‖ ') || '無'}`}`)
+    console.log(`${d.nodeId.slice(0, 8)} r${d.round} ${same ? '相同' : '**不同**'} | 現行規則 ${now.length} 項${same ? '' : `: ${now.map((s) => cutText(s, 80)).join(' ‖ ') || '無'}`}${same ? '' : ` | 節點文件內 ${old.length} 項: ${old.map((s) => cutText(s, 80)).join(' ‖ ') || '無'}`}`)
 }
 console.log(`與節點文件不同者 ${nDiff} 份`)

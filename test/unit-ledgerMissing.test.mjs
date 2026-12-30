@@ -389,6 +389,30 @@ describe('建帳本時資料之缺值(規則 R-EV-63)', function () {
         })
     })
 
+    it('條件數逾 255 之策略檔 ⇒ 拋錯(訊息指出策略檔, 不含內容)、不寫出; 255 個照建且條件數如實(規則 R-EV-66 ③)', async () => {
+        let bars = flatBars()
+        let params = { f: sigOf(120, [10, 11]) }
+        let stg = (n) => stgOf('long', Array.from({ length: n }, () => ({ key: 'f', sym: '>', th: 0.123 })))
+        for (let n of [256, 257, 512]) {
+            await assert.rejects(build({ bars, params, stgs: [stgOf('long', [{ key: 'f', sym: '>', th: 0 }]), stg(n)] }), { message: 'invalid conds of strategy s1.json: must have at most 255 items' }, String(n))
+            assert.equal(fs.existsSync(path.join(t.dir, `c${seq}`, 'out')), false)
+        }
+        let r = await build({ bars, params, stgs: [stg(255)] })
+        assert.deepEqual([...readCol(r.dir, 'nkeys.u8', Uint8Array)], [255])
+        assert.deepEqual(r.orders.map((x) => x.length), [2])
+    })
+
+    it('因子檔不是陣列, 或有一列不是物件 ⇒ 拋錯(訊息指出檔名, 不含內容)、不寫出; 空陣列照建(規則 R-EV-66 ④)', async () => {
+        let bars = flatBars()
+        let stgs = [stgOf('long', [{ key: 'f', sym: '>', th: 0 }])]
+        let ok = sigOf(120, [10, 11])
+        for (let v of [{}, { time: isoOf(3), param: 1 }, 'SECRETV', 7, true, null, [...ok, null], ['SECRETV', ...ok], [...ok, 5], [ok]]) {
+            await assert.rejects(build({ bars, params: { f: v }, stgs }), { message: 'invalid factor file f.json: must be an array of { time, param } objects' }, JSON.stringify(v).slice(0, 60))
+            assert.equal(fs.existsSync(path.join(t.dir, `c${seq}`, 'out')), false)
+        }
+        assert.deepEqual((await build({ bars, params: { f: ok, g: [] }, stgs })).orders.map((x) => x.length), [2])
+    })
+
     it('帳本鍵: 有缺值者其位置入鍵 —— 進場相同而出場不同、筆數相同而位置不同者不得同鍵; 沒有缺值者各檔與鍵同未加入本規則時', async () => {
         let st = [stgOf('long', [{ key: 'f', sym: '>', th: 0 }])]
         let params = { f: sigOf(120, [10]) }

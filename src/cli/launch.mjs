@@ -3,6 +3,7 @@ import path from 'path'
 import { spawn } from 'child_process'
 import { P, FD_ROOT, cliMsgOf } from '../cfg.mjs'
 import { peekRunLock } from '../arsi/runner.mjs'
+import { shownOf } from '../arsi/roundLock.mjs'
 import { appendEvent } from '../events.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 
@@ -50,9 +51,7 @@ fs.mkdirSync(fdLogs, { recursive: true })
 {
     let lk = peekRunLock(path.join(fdLogs, `${name}.lock`))
     if (lk.running) {
-        //鎖檔讀不到或剛建立而尚無內容者, 各欄為 null ⇒ 印「未知」
-        let shown = (v) => (v === null ? '未知' : v)
-        let msg = `未啟動: 已有執行中(pid ${shown(lk.pid)};自 ${shown(lk.startedAt)}${lk.stale ? `;心跳已逾時(最後 ${shown(lk.beatAt)}),疑似卡住,須人查明` : ''})`
+        let msg = `未啟動: 已有執行中(pid ${shownOf(lk.pid)};自 ${shownOf(lk.startedAt)}${lk.stale ? `;心跳已逾時(最後 ${shownOf(lk.beatAt)}),疑似卡住,須人查明` : ''})`
         console.log(msg)
         appendEvent(path.join(fdLogs, 'events.jsonl'), { event: 'skipped', reason: lk.stale ? 'lock-stale' : 'running', pid: lk.pid, by: 'launch', detail: msg })
         process.exit(3)

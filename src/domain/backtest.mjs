@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { backtestCfg } from './backtestCfg.mjs'
 import { runNodeProc } from './proc.mjs'
+import { cutText } from '../arsi/cutText.mjs'
 
 
 //全期帳本未建之訊息(規則 R-EV-45 ⑨; 供 verify 與 domain.validatePending 共用): 全期帳本不由 g_build.mjs 建(它只建評估帳本與 --train 之帳本), 由使用端以聚合入口之 buildLedger 自建於 settings.backtest.ledgerDir,
@@ -23,7 +24,7 @@ let makeBacktest = ({ st, FD_ROOT }) => {
         let r = await runNodeProc([path.join(FD_ROOT, 'g_backtest.mjs'), '--pick', path.join(workDir, 'pick.mjs'), '--name', name, '--dir', bt.resultDir], { cwd: FD_ROOT, timeoutMs: bt.timeoutSec * 1000, env: { ...process.env, ARSI_HARNESS: '1' } })
         let m = /BACKTEST_FLAG (pass|above|mixed|level|below|fail)\s*$/.exec(String(r.out || '').trim())
         if (r.timeout || !m) {
-            return { flag: null, at: new Date().toISOString(), error: r.timeout ? `回測期重放逾時(${bt.timeoutSec}s)` : `回測期重放失敗(離開碼 ${r.code}): ${String(r.out || '').split('\n').slice(-3).join(' | ').slice(0, 300)}` }
+            return { flag: null, at: new Date().toISOString(), error: r.timeout ? `回測期重放逾時(${bt.timeoutSec}s)` : `回測期重放失敗(離開碼 ${r.code}): ${cutText(String(r.out || '').split('\n').slice(-3).join(' | '), 300)}` }
         }
         return { flag: m[1], at: new Date().toISOString(), error: null }
     }

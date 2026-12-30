@@ -43,6 +43,20 @@ let tryWriteText = (fp, text, onFail) => {
 }
 
 /**
+ * 讀取 JSON 檔(檔首之 BOM 略過); 檔案不存在或解析失敗時回傳預設值(單一定義; 須分辨兩者之處用 readJsonState)
+ *
+ * @param {String} fp 輸入 JSON 檔路徑
+ * @param {*} [def=null] 輸入讀取失敗時之回傳值,預設null
+ * @returns {*} 回傳解析後之內容, 失敗則回傳 def
+ * @example
+ * let o = readJson('./data/state.json', {})
+ */
+let readJson = (fp, def = null) => {
+    let r = fsReadJson(fp)
+    return r.error ? def : r.success
+}
+
+/**
  * 讀取狀態檔(JSON;檔首之 BOM 略過),分辨「沒有檔」與「檔在而讀不成」:後者不得當成沒有資料,否則下一次存檔會覆寫原內容
  *
  * @param {String} fp 輸入 JSON 檔路徑
@@ -98,4 +112,4 @@ let readDocReq = (fp, msg) => {
 }
 
 
-export { writeTextReq, tryWriteText, readJsonState, readDocOrNull, readDocReq }
+export { writeTextReq, tryWriteText, readJson, readJsonState, readDocOrNull, readDocReq }

@@ -188,8 +188,23 @@ let createResourceMonitor = (opt0 = {}) => {
             return { waitedSec: 0, forced: false }
         }
         let t0 = Date.now()
-        //無背景取樣或取樣過舊 ⇒ 現取(CPU 需兩次取樣之差, 故先取一次再隔 1 秒取第二次)
+        //forceOf, 不再等待而放行: 統計、記錄、事件與回傳(why = 記錄之字句)
+        let forceOf = (waited, why) => {
+            st.forced++
+            st.waits += waited ? 0 : 1
+            st.waitedSec += (Date.now() - t0) / 1000
+            log(`資源閘 ${tag}: ${why}, 放行`)
+            let waitedSec = Math.round((Date.now() - t0) / 1000)
+            if (trace) {
+                trace('wait-forced', { tag, waitedSec, forced: true })
+            }
+            return { waitedSec, forced: true }
+        }
+        //無背景取樣或取樣過舊 ⇒ 現取(CPU 需兩次取樣之差, 故先取一次再隔 1 秒取第二次); 最長等待為 0 者不等待, 該秒亦不等 ⇒ 直接放行(規則 R-RUN-21 ②)
         if (!last || last.cpu === null || Date.now() - last.at > sampleSec * 2000) {
+            if (maxWaitSec === 0) {
+                return forceOf(false, '最長等待為 0 秒且無可用之近期取樣')
+            }
             sample()
             await sleep(1000)
             sample()
@@ -197,14 +212,7 @@ let createResourceMonitor = (opt0 = {}) => {
         let waited = false
         while (!within(last)) {
             if ((Date.now() - t0) / 1000 >= maxWaitSec) {
-                st.forced++
-                st.waits += waited ? 0 : 1
-                st.waitedSec += (Date.now() - t0) / 1000
-                log(`資源閘 ${tag}: 等待逾 ${maxWaitSec} 秒仍超過門檻(CPU ${last.cpu === null ? '—' : last.cpu.toFixed(0)}%、已用記憶體 ${last.ramUsedGB.toFixed(1)} GB), 放行`)
-                if (trace) {
-                    trace('wait-forced', { tag, waitedSec: Math.round((Date.now() - t0) / 1000), forced: true })
-                }
-                return { waitedSec: Math.round((Date.now() - t0) / 1000), forced: true }
+                return forceOf(waited, `等待逾 ${maxWaitSec} 秒仍超過門檻(CPU ${last.cpu === null ? '—' : last.cpu.toFixed(0)}%、已用記憶體 ${last.ramUsedGB.toFixed(1)} GB)`)
             }
             if (!waited) {
                 waited = true
@@ -248,8 +256,9 @@ let createResourceMonitor = (opt0 = {}) => {
         series: series.map((b) => ({ t: b.t, cpuMean: b.n ? r1(b.cpuSum / b.n) : null, cpuMax: b.n ? r1(b.cpuMax) : null, ramMaxGB: r1(b.ramMaxGB) })),
     })
 
-    //reset, 統計歸零(每輪各記一份時用)
+    //reset, 統計歸零(每輪各記一份時用; 規則 R-RUN-21 ①): 併清除 CPU 之基準 ⇒ 其後第一次取樣無 CPU 值、不計入 samples, 重置前之使用率不入新的一份; 最近一次取樣(資源閘所用)保留
     let reset = () => {
+        prev = null
         st = { samples: 0, cpuSum: 0, cpuPeak: 0, ramPeakGB: 0, overCpu: 0, overRam: 0, waits: 0, waitedSec: 0, forced: 0 }
         series = []
     }

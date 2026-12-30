@@ -1,5 +1,6 @@
 import { settingsOrExit, argStrOf, cliGuard } from '../cfg.mjs'
-import { takeRoundLockOrExit } from '../arsi/roundLock.mjs'
+import { takeRoundLockOrExit, shownOf } from '../arsi/roundLock.mjs'
+import { cutText } from '../arsi/cutText.mjs'
 import { makeProjectOrExit } from '../domain/domain.mjs'
 import { guardEntry } from '../domain/agentEntries.mjs'
 
@@ -39,7 +40,7 @@ if (typeof armsArg !== 'string' || typeof why !== 'string' || !why.trim()) {
     process.exit(2)
 }
 takeRoundLockOrExit(st.rsi.root, (lock) => {
-    console.error(`輪次進行中(pid ${lock.pid}): 請於輪次結束後再執行`)
+    console.error(`輪次進行中(pid ${shownOf(lock.pid)}): 請於輪次結束後再執行`)
 })
 let hits = executed().filter((n) => n.id.startsWith(key))
 if (hits.length !== 1) {
@@ -65,7 +66,7 @@ if (badOff.length) {
     process.exit(2)
 }
 let before = { S: n.score ? n.score.S : null, ladder: n.score ? n.score.ladder : null }
-let after = P.rsi.setEvidence(n.id, { inactiveArms: arms, offDefArms: offDef }, { ref: '主控(tools/armInactive.mjs)', note: why.trim().slice(0, 300) })
+let after = P.rsi.setEvidence(n.id, { inactiveArms: arms, offDefArms: offDef }, { ref: '主控(tools/armInactive.mjs)', note: cutText(why.trim(), 300) })
 if ((after.score ? after.score.S : null) !== before.S || (after.score ? after.score.ladder : null) !== before.ladder) {
     console.error(`**分數變了**(S ${before.S} → ${after.score ? after.score.S : null};階梯 ${before.ladder} → ${after.score ? after.score.ladder : null}): 未作用之臂不應影響計分, 請查 domain.score`)
     process.exit(1)
@@ -73,7 +74,7 @@ if ((after.score ? after.score.S : null) !== before.S || (after.score ? after.sc
 //節點文件同步(渲染於「審計」一節之末; 審計當時所定者照留, 以本列為準): 否則文件寫「審計所定: 無」而看板標「未作用」
 let doc = P.records.getNodeDoc(n.id)
 if (doc) {
-    doc.control = { ...(doc.control || {}), inactiveArms: { arms, offDef, why: why.trim().slice(0, 300), at: new Date().toISOString() } }
+    doc.control = { ...(doc.control || {}), inactiveArms: { arms, offDef, why: cutText(why.trim(), 300), at: new Date().toISOString() } }
     P.records.putNodeDoc(doc)
 }
 let b = P.writeBoard()

@@ -41,6 +41,34 @@ let writePair = (fpArchive, archive, fp, next) => {
     }
 }
 let INDEX_TITLE = '## 已抽出之舊經驗(原文在所列之檔;條號與標題不變,需要時再調閱)'
+//isSecOf, 一段(mdGetSections 之項)是否為可搬出之節之起點: 行首之二級標題
+let isSecOf = (text) => (s) => s.level === 2 && (s.start === 0 || text[s.start - 1] === '\n')
+
+/**
+ * 經驗檔逾上限而沒有任何二級標題(行首之「## 」)者之提示:此種檔無從以節搬出,archiveExperience 回傳 null、不動檔,由呼叫端把提示印出(只讀檔、不自行切割內容)
+ * 輸入之檢測同 archiveExperience(opt、fp 必給;maxBytes 正整數,無效者用預設)
+ *
+ * @param {Object} opt 輸入設定物件
+ * @param {String} opt.fp 輸入經驗檔路徑
+ * @param {Number} [opt.maxBytes=30000] 輸入觸發上限位元組,預設30000
+ * @returns {String} 回傳提示文字;無檔、未逾上限或有二級標題者回空字串
+ * @example
+ * let s = noSectionNoteOf({ fp: './sgud/exp/experience.md' })
+ */
+let noSectionNoteOf = (opt) => {
+    let { fp: fp0, maxBytes: maxBytes0 } = objReq(opt, 'opt')
+    let fp = strReq(fp0, 'opt.fp')
+    let maxBytes = numOrDef(maxBytes0, 'posInt', 30000)
+    if (!fs.existsSync(fp)) {
+        return ''
+    }
+    let text = fs.readFileSync(fp, 'utf8')
+    let n = bytes(text)
+    if (n <= maxBytes || mdGetSections(text).some(isSecOf(text))) {
+        return ''
+    }
+    return `經驗檔 ${(n / 1024).toFixed(1)} KB 逾上限 ${(maxBytes / 1024).toFixed(1)} KB 而沒有二級標題(行首之「## 」),未整理;請加上分節標題(以節為單位搬出較舊者)`
+}
 
 /**
  * 經驗檔逾上限時,把較舊之節原文搬到同資料夾之 <名>_<年月日>.md,主檔留索引(會寫檔)
@@ -78,7 +106,7 @@ let archiveExperience = (opt) => {
     }
     //切節(各段之 text 相接即原文; 程式碼區塊內之 ## 不算標題): 第一個二級標題以前為檔頭; 其後之一級標題(與以單獨之 CR 換行者)不另成節, 併回前一節 ⇒ 每節皆始於行首之二級標題
     let parts = mdGetSections(text)
-    let isSec = (s) => s.level === 2 && (s.start === 0 || text[s.start - 1] === '\n')
+    let isSec = isSecOf(text)
     let iFirst = parts.findIndex(isSec)
     if (iFirst < 0) {
         return null
@@ -99,9 +127,13 @@ let archiveExperience = (opt) => {
     //既有之索引節不搬、不計入「至少保留」之節數
     let idx = secs.filter((s) => s.title.startsWith('已抽出之舊經驗'))
     let body = secs.filter((s) => !s.title.startsWith('已抽出之舊經驗'))
-    let sizeOf = (ss) => bytes([...head, ...idx.flatMap((s) => s.lines), ...ss.flatMap((s) => s.lines)].join('\n'))
+    //主檔之位元組數 = 各行之位元組數與其間之換行; 各節只量一次, 每搬出一節即減去該節(不逐次重組全文)
+    let sizeOf = (lines) => lines.reduce((a, l) => a + bytes(l) + 1, 0)
+    let sizes = body.map((s) => sizeOf(s.lines))
+    let size = sizes.reduce((a, b) => a + b, sizeOf(head) + idx.reduce((a, s) => a + sizeOf(s.lines), 0)) - 1
     let nMove = 0
-    while (nMove < body.length - keepSections && sizeOf(body.slice(nMove)) > keepBytes) {
+    while (nMove < body.length - keepSections && size > keepBytes) {
+        size -= sizes[nMove]
         nMove++
     }
     if (nMove === 0) {
@@ -186,4 +218,4 @@ let archiveFeedback = (opt) => {
 }
 
 
-export { archiveExperience, archiveFeedback }
+export { archiveExperience, archiveFeedback, noSectionNoteOf }

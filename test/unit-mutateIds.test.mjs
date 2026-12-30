@@ -7,7 +7,7 @@ import { dupIdsOf } from './tools/mutateIds.mjs'
 
 //變異工具(mutateBar.mjs、mutateStart.mjs)之 --check 另核全部變異之編號唯一(規則 R-PKG-9; Gitea #199 之另見 2 與主控之裁定)
 //  規格: ①dupIdsOf 列出重複之編號(每個只列一次); 無重複回 [] ②兩工具之 --check 於編號重複時列出重複之編號並以非 0 離開(不受 --only 限制; 不跑錨點與測試); 無重複時印「編號唯一: N 項」
-//    ③現行之兩份變異表編號皆唯一(以 --check 實跑核對; 見報告, 不在本測試內重跑全部錨點)
+//    ③現行之兩份變異表編號皆唯一, 且各變異之錨點皆於現行原始碼命中(以 --check 實跑; 只比對文字, 不跑變異)
 describe('變異工具之編號唯一(規則 R-PKG-9)', function () {
     this.timeout(120000)
 
@@ -20,6 +20,20 @@ describe('變異工具之編號唯一(規則 R-PKG-9)', function () {
             //編號區分大小寫與前後綴(A1 與 A01 為不同編號)
             assert.deepEqual(dupIdsOf([['A1'], ['A01'], ['a1']]), [])
         })
+    })
+
+    describe('③ 現行之變異表', function () {
+        for (let tool of ['mutateBar.mjs', 'mutateStart.mjs']) {
+            it(`${tool} --check: 編號唯一、錨點全部命中(改了原始碼而未同步變異表者在此轉紅)`, () => {
+                let r = spawnSync(process.execPath, [path.join(FD_ROOT, 'test', 'tools', tool), '--check'], { cwd: FD_ROOT, encoding: 'utf8', windowsHide: true, timeout: 110000 })
+                let nAll = Number((/編號唯一: (\d+) 項/.exec(r.stdout) || [])[1])
+                assert(nAll > 50, `${r.stdout.slice(0, 300)} ${r.stderr.slice(0, 300)}`)
+                //逐項之列(序號 編號 判定); 末列之總計亦含兩個判定之名稱, 不計入
+                let rows = r.stdout.split(/\r?\n/).filter((l) => /^\s*\d+ \S+ (?:anchor-ok|ANCHOR-ERROR)/.test(l))
+                assert.deepEqual(rows.filter((l) => l.includes('ANCHOR-ERROR')), [])
+                assert.equal(rows.length, nAll)
+            })
+        }
     })
 
     describe('② 兩工具之 --check(於複本之專案根實跑)', function () {
