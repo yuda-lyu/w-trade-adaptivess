@@ -3,12 +3,13 @@
 //    ① 各回放一個殘留鎖(持有者已不存在), 全部行程同時取鎖 ⇒ 恰一個 ok, 夾內只剩鎖檔
 //    ② 同 ①, 另放持有者已不存在之保護檔(前一次接手者中止於取代鎖檔之前)
 //    ③ 一個行程連續更新心跳, 他行程連續讀取 ⇒ 無一次不可解析
-//  工作行程設最低優先權, 並清空 PATH 使行程名稱之查詢立即失敗(視為仍持有; 查詢約 200 毫秒, 與互斥無關)
+//  工作行程設最低優先權, 並以替身使行程名稱之查詢立即失敗(視為仍持有; 查詢約 0.5 ~ 1 秒, 與互斥無關)
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import crypto from 'crypto'
 import { fork } from 'child_process'
+import { syncBuiltinESMExports } from 'module'
 import { fileURLToPath } from 'url'
 import { acquireRunLock } from '../../src/arsi/runner.mjs'
 import { NO_PID, makeTmp } from './synthLedger.mjs'
@@ -22,6 +23,9 @@ if (process.send) {
     //工作行程: 'take' 取鎖並回報; 'drop' 釋放; 'beat' 於時限內連續更新心跳
     let fpLock = process.argv[2]
     let lock = null
+    //查名稱之共用函數於呼叫時才取 child_process 之 spawnSync ⇒ 換掉模組物件之方法即可
+    process.getBuiltinModule('child_process').spawnSync = () => ({ status: null, error: Object.assign(new Error('stand-in'), { code: 'ENOENT' }) })
+    syncBuiltinESMExports()
     process.on('message', (m) => {
         if (m.cmd === 'take') {
             lock = acquireRunLock(fpLock)
@@ -49,7 +53,7 @@ else {
     let beatMs = numArg('beat-ms', 3000)
     let t = makeTmp('lockStress')
     let fpLock = path.join(t.dir, 'round.lock')
-    let kids = Array.from({ length: nProc }, () => fork(fileURLToPath(import.meta.url), [fpLock], { windowsHide: true, env: { ...process.env, PATH: '' } }))
+    let kids = Array.from({ length: nProc }, () => fork(fileURLToPath(import.meta.url), [fpLock], { windowsHide: true }))
     for (let k of kids) {
         os.setPriority(k.pid, os.constants.priority.PRIORITY_LOW)
     }

@@ -172,3 +172,10 @@
 | 2026-12-31 | 處置 | 承接 #222、#223 | 不採納:現行技能已載明(`對拍工具.md` §2 第 1、6 點;`pre-red-baseline.md` §4 第 2 點) | 主控核對 |
 | 2026-12-31 | 處置 | 承接 #224 | 已修:`results` 或 `results.claimed` 不是一般物件者視為未自報,列為問題而不中斷(R-REC-58) | `test/unit-arsi.test.mjs` |
 | 2026-12-31 | 處置 | 承接 #225 | 不採納:兩側皆不設時沒有任何出場線,該套件刻意拒收以擋漏給;本套件以最大有限數代之,一般價位之結果相同 | 主控核對 |
+| 2027-01-01 | 自有套件 | wsemi(原子寫入之暫存檔名) | #226 使用端清除自己之殘留時,須判定某檔名是否為 `fsWriteTextAtomic` 為某目標所建之暫存檔(`<檔名>.<pid>-<時刻>-<隨機碼>.tmp`);現以使用端之正規式重寫該命名規則,wsemi 改命名時不會有訊息.建議公開一個判定函數(檔名、目標檔名),例 `isFsTmpName(name, { target })`;提供後 `rmLeft` 之 `RE_TMP` 改用之 | `src/arsi/runner.mjs` 之 `RE_TMP`;wsemi 1.9.136 之 `src/` 只有內部之 `_tmpName.mjs` |
+| 2027-01-01 | 自有套件 | wsemi(`execProcessList`) | #227 只需一個行程之名稱時仍列出全部行程:平時 0.5 ~ 1 秒,處理器滿載時 10 ~ 11 秒(同負載下 `tasklist` 以 pid 篩選為 1.8 ~ 2.9 秒),逾使用端之時限即查不到.建議加 pid 之篩選,只查所給者 | `src/arsi/runner.mjs` 之 `procNameOf`(時限 10 秒;逾時視為仍持有,不誤接手) |
+| 2027-01-01 | 自有套件 | w-trade-adaptivess(`settings.json` 之相對路徑) | #228 設定檔內之相對路徑以專案根解析,唯 `backtest.privateRoot`、`ledgerDir`、`resultDir` 與 `dispatch.envFile`、`skillsRoot` 以行程之工作目錄解析(`getSettings` 只轉 `eval.ledgerDir`、`rsi.root`、`records.*`):自他處以絕對路徑執行進入檔時兩者不同,私有根可能建在別處.建議由 `getSettings` 一併以專案根轉為絕對;本輪未改(會改變既有專案之解析位置),README 已註明此例外 | `src/cfg.mjs` 之 `getSettings`;`src/domain/backtestCfg.mjs` 之 `path.resolve(privateRootArg \|\| …)` |
+| 2027-01-02 | 處置 | 承接 #227 | 不加篩選:單一行程之查詢仍須另起外部程式,滿載時之耗時主要在此;維持時限 10 秒、逾時視為仍持有(不誤接手)。 | 主控核對 wsemi `execProcessList` 之作法 |
+| 2027-01-02 | 處置 | 承接 #228 | 採納,另案:以專案根解析,先確認既有專案之設定不受影響。 | 主控裁定 |
+| 2027-01-02 | 自有套件 | w-statistic 1.0.128(`simpleStatistics.standardDeviation` 之轉出) | #229 全部相同之資料回非零之捨入殘值(12.34 取 3、6、12 個 ⇒ 1.8e-15;0.1 取同數 ⇒ 1.4e-17;10、30 個恰為 0)⇒ 以之為分母者 z 可達 1e15.擬議由 w-statistic 對全同值回 0(行為改變,須評估;其離散量之他函數同查).本套件已以逐值相等防護,本輪不改 | 以安裝版直接呼叫重現;回測期旗標之參照案(R-BT-15)拿掉防護後於 3、12 抽轉紅 |
+| 2027-01-02 | 處置 | 承接 #229 | 不採納:w-statistic 轉出之標準差原樣交付第三方函數之結果,不另改寫;要得恰為 0 者先以逐值相等判定全同(本套件 `cli/backtest.mjs` 之 `sdOf` 已如此)。 | 主控裁定 |

@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { spawnSync } from 'child_process'
-import { isBuiltin } from 'module'
+import { createRequire, isBuiltin } from 'module'
 import WTradeAdaptivess from '../src/WTradeAdaptivess.mjs'
 import { initProject, renderContract, shimOf, MARK, CLIS } from '../src/tools/initProject.mjs'
 import { makeTmp, FD_ROOT } from './tools/synthLedger.mjs'
@@ -11,7 +11,7 @@ import { makeTmp, FD_ROOT } from './tools/synthLedger.mjs'
 
 //套件結構與專案接入之守門(sgud/rule/rulebook.md 之 R-PKG-1 ~ R-PKG-5): 每條斷言對應規則之一句
 //  ① 發布面: scripts 只有 test 與 deploy; 不設 exports / files / type; main 指 dist 之 UMD
-//  ② 依賴對帳: src/ 實際 import 之 npm 套件 = dependencies; 自有套件一律以 src 深層路徑引用; node 內建模組不帶 node: 前綴
+//  ② 依賴對帳: src/ 實際 import 之 npm 套件 = dependencies 加由自有套件帶入而免宣告者; 自有套件一律以 src 深層路徑引用; node 內建模組不帶 node: 前綴
 //  ③ 專案根之錨點: cfg.mjs 之 FD_ROOT = 環境變數 ARSI_ROOT, 未設時為工作目錄; 進入檔設定 ARSI_ROOT 後才載入命令列程式(與工作目錄無關)
 //  ④ 專案接入 initProject: 產生進入檔與參考檔; 非本工具所產生之同名檔不覆寫(--force 才覆寫); settings.json 與 arms/base.json 只在不存在時寫; 重跑不變
 //  ⑤ 發布內容不含宿主之痕跡(通則檢查): 磁碟機絕對路徑(測試之示意路徑除外)、家目錄路徑、內網位址; 使用端之名稱不列於本庫(由發布前之外部去識別檢查負責)
@@ -66,8 +66,17 @@ describe('套件:發布面與依賴', function () {
         assert.deepEqual([...listed].sort(), files.sort())
     })
 
-    it('src 實際 import 之 npm 套件 = dependencies;自有套件以 src 深層路徑引用;node 內建模組不帶 node: 前綴', () => {
+    it('src 實際 import 之 npm 套件 = dependencies 加由自有套件帶入而免宣告者(lodash-es);自有套件以 src 深層路徑引用;node 內建模組不帶 node: 前綴', () => {
         //R-PKG-2
+        //CARRIED, 由自有套件帶入而免宣告之第三方套件: 逐項列舉([套件名, 帶入它之自有套件]), 須確為該自有套件之 dependencies 所列; 未列者仍須宣告
+        let CARRIED = [['lodash-es', 'wsemi']]
+        for (let [name, by] of CARRIED) {
+            assert(by in pkg.dependencies, `帶入 ${name} 之 ${by} 須為本套件之依賴`)
+            let fpBy = createRequire(path.join(FD_ROOT, 'package.json')).resolve(`${by}/package.json`)
+            assert(name in JSON.parse(fs.readFileSync(fpBy, 'utf8')).dependencies, `${name} 須為 ${by} 之 dependencies 所列`)
+            assert(!(name in pkg.dependencies), `${name} 由 ${by} 帶入, 不另宣告`)
+        }
+        let isCarried = (name) => CARRIED.some((x) => x[0] === name)
         let bare = new Map()
         for (let fp of walk(path.join(FD_ROOT, 'src')).filter((f) => /\.mjs$/.test(f))) {
             let s = fs.readFileSync(fp, 'utf8')
@@ -86,9 +95,13 @@ describe('套件:發布面與依賴', function () {
             }
             let name = spec.split('/')[0]
             npm.add(name)
+            if (isCarried(name)) {
+                continue
+            }
             assert(new RegExp(`^${name}/src/`).test(spec), `${at}: 自有套件 ${name} 須以 src 深層路徑引用(收到 ${spec})`)
         }
-        assert.deepEqual([...npm].sort(), Object.keys(pkg.dependencies).sort())
+        //兩向皆驗: 匯入而未宣告、宣告而未匯入、列為免宣告而已不再匯入者皆不合
+        assert.deepEqual([...npm].sort(), [...Object.keys(pkg.dependencies), ...CARRIED.map((x) => x[0])].sort())
     })
 
     it('聚合入口:每個鍵皆有值;總組裝之別名為同一實體;命令列程式與工具不在其內', () => {
@@ -110,8 +123,9 @@ describe('套件:發布面與依賴', function () {
         let ledgerMod = await import('../src/eval/ledger.mjs')
         assert.equal(WTradeAdaptivess.memberLedger, ledgerMod.memberLedger)
         assert.equal(typeof WTradeAdaptivess.memberLedger, 'function')
-        //聚合入口之每個鍵 = 其來源模組之同名匯出(與各模組之匯出為同一實體): 評估器相關者逐一核對
-        assert.equal(WTradeAdaptivess.loadLedger, ledgerMod.loadLedger)
+        //聚合入口之每個鍵 = 其來源模組之同名匯出(與各模組之匯出為同一實體), 只有 loadLedger 為另把相對路徑定案之包裝(R-PKG-18; 其行為見 unit-latePath): 評估器相關者逐一核對
+        assert.notEqual(WTradeAdaptivess.loadLedger, ledgerMod.loadLedger)
+        assert.equal(WTradeAdaptivess.loadLedger.length, ledgerMod.loadLedger.length, '引數之個數相同')
         assert.equal(WTradeAdaptivess.loadIds, ledgerMod.loadIds)
         for (let k of ['tieBaseOf', 'isSrcIdx']) {
             assert.equal(k in WTradeAdaptivess, false, `${k} 不併入聚合入口`)

@@ -60,14 +60,14 @@ let readJson = (fp, def = null) => {
  * 讀取狀態檔(JSON;檔首之 BOM 略過),分辨「沒有檔」與「檔在而讀不成」:後者不得當成沒有資料,否則下一次存檔會覆寫原內容
  *
  * @param {String} fp 輸入 JSON 檔路徑
- * @returns {Object} 回傳 { state: 'ok', value }、{ state: 'missing' }(無檔)或 { state: 'broken' }(讀不到或非 JSON)
+ * @returns {Object} 回傳 { state: 'ok', value }、{ state: 'missing' }(無檔;上層不是資料夾者同)或 { state: 'broken' }(讀不到或非 JSON)
  * @example
  * readJsonState('./data/none.json') // => { state: 'missing' }
  */
 let readJsonState = (fp) => {
     let r = fsReadJson(fp)
     if (r.error) {
-        return { state: r.error.code === 'ENOENT' ? 'missing' : 'broken' }
+        return { state: r.state === 'missing' ? 'missing' : 'broken' }
     }
     return { state: 'ok', value: r.success }
 }

@@ -1,3 +1,6 @@
+import jStat from 'w-statistic/src/jStat.mjs'
+
+
 //回測期旗標之分級(純函式; 對 agent 只揭露等級, 不含任何數字)
 //  參照 = 「組成相當之隨機挑」: 同決策時點、同執行規則、每次決策之隻數依訊號量之比縮放(訊號量相當),
 //         且做多之比例固定為成品於回測期之平均做多比例(grade.matchSides; 靜態之多空組成相當)
@@ -19,13 +22,8 @@
 //    p          (選配)無分段資料時之全段單側 p
 let GRADES = ['below', 'level', 'mixed', 'above', 'pass']
 
-//pUpper, 標準常態之上尾機率 P(Z ≥ z)(Abramowitz–Stegun 近似; 誤差 < 1e-7)
-let pUpper = (z) => {
-    let t = 1 / (1 + 0.2316419 * Math.abs(z))
-    let d = 0.3989422804014327 * Math.exp(-z * z / 2)
-    let p = d * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))))
-    return z >= 0 ? p : 1 - p
-}
+//pUpper, 標準常態之上尾機率 P(Z ≥ z)(w-statistic 之 jStat; 以對稱取 P(Z ≤ -z); 絕對誤差約 1e-16, z 逾約 8.3 者為 0)
+let pUpper = (z) => jStat.normal.cdf(-z, 0, 1)
 
 let gradeOf = ({ repsOk = [], nOrders = 0, segZ = [], halves = [], repsAbove = [], p = null } = {}, { pAbove = 0.05, pBelow = 0.95, pStrong = 0.01 } = {}) => {
     if (repsOk.length > 0 && repsOk.every((x) => x === true)) {

@@ -175,9 +175,9 @@ describe('基礎單位之設定與每根棒之名義(src/eval/unit.mjs)', functi
         }
         cases.push([{ ...base(), rule: null }, 'invalid unit.rule: must be an object { stepSize, minQty, minNotional }'])
         cases.push([{ ...base(), rule: [1, 2, 3] }, 'invalid unit.rule: must be an object { stepSize, minQty, minNotional }'])
-        //不認得之鍵(規則 R-EV-65; 原: 靜默不收): 拒收, 訊息只列認得之鍵名
-        cases.push([{ ...base(), other: 2 }, 'invalid unit: must only have keys rule, buffer, uIni'])
-        cases.push([{ ...base(), rule: { ...RULE_A, extra: 1 } }, 'invalid unit.rule: must only have keys stepSize, minQty, minNotional, asOf, source'])
+        //不認得之鍵(規則 R-EV-65; 原: 靜默不收): 拒收, 訊息列認得之鍵名並指出該鍵(32 字元以內之識別字), 不帶值
+        cases.push([{ ...base(), other: 2 }, 'invalid unit: must only have keys rule, buffer, uIni (unknown key: other)'])
+        cases.push([{ ...base(), rule: { ...RULE_A, extra: 1 } }, 'invalid unit.rule: must only have keys stepSize, minQty, minNotional, asOf, source (unknown key: extra)'])
         cases.push([5, 'invalid unit: must be an object { rule, buffer, uIni } or null'])
         cases.push([[], 'invalid unit: must be an object { rule, buffer, uIni } or null'])
         cases.push([{ ...base(), rule: { ...RULE_A, asOf: 3 } }, 'invalid unit.rule.asOf: must be a string'])

@@ -1,6 +1,7 @@
 import assert from 'assert/strict'
 import fs from 'fs'
 import path from 'path'
+import isPidAlive from 'wsemi/src/isPidAlive.mjs'
 import { getSettings } from '../src/cfg.mjs'
 import { makeProject } from '../src/domain/domain.mjs'
 import { specHash } from '../src/engineApi.mjs'
@@ -337,6 +338,15 @@ describe('附算與補算之採信條件與邊界', function () {
                 fs.writeFileSync(out, JSON.stringify({ ok: false, error: `boom-${b}-${k}`, code: { capital: 'EVAL_UNIT_CAPITAL', integrity: 'EVAL_INTEGRITY', pickrun: 'PICK_RUN' }[b] }), 'utf8')
                 return { code: 3, timeout: false }
             }
+            //staleErr / longErr: 結果檔帶錯誤文字 —— 前者早於本次之起算而離開碼 0, 後者為本次之輸出而離開碼 1、錯誤文字超過 200 字
+            if (b === 'staleErr' || b === 'longErr') {
+                fs.writeFileSync(out, JSON.stringify({ ok: false, error: b === 'staleErr' ? 'old-error' : 'L'.repeat(300) }), 'utf8')
+                if (b === 'staleErr') {
+                    let past = new Date(Date.now() - 3600000)
+                    fs.utimesSync(out, past, past)
+                }
+                return { code: b === 'staleErr' ? 0 : 1, timeout: false }
+            }
             let code = b === 'code1valid' ? 1 : 0
             let age = (fp) => {
                 if (b === 'stale') {
@@ -388,6 +398,13 @@ describe('附算與補算之採信條件與邊界', function () {
             assert.equal(resOf(r, ids[1]).postfit, 'ok', b)
             assert(FK.readFill(st.rsi.root, ids[1]).postfit)
         }
+    })
+
+    it('求解窗後段之失敗理由:早於本次起算之結果檔不引其內之錯誤文字;評估器之錯誤文字取前 200 字', async () => {
+        let { P, ids, runEval } = mk2((k) => (k === 0 ? 'staleErr' : (k === 1 ? 'longErr' : 'ok')))
+        let r = await P.fill({ targets: [ids[0], ids[1]], runEval, storeAfter: false })
+        assert(resOf(r, ids[0]).error.startsWith('求解窗後段:結果檔不是本次之輸出'), resOf(r, ids[0]).error)
+        assert(/^求解窗後段:L{200}(?!L)/.test(resOf(r, ids[1]).error), resOf(r, ids[1]).error)
     })
 
     it('逾時:求解窗後段與擴充診斷之評估逾時 ⇒ 失敗(訊息「逾時」)、暫時性、入待重試(次數 1)', async () => {
@@ -993,7 +1010,7 @@ describe('附算與補算之採信條件與邊界', function () {
         assert(idx.items.length === 3 && idx.items.every((x) => !('postfit' in x)), JSON.stringify(idx.items.map((x) => Object.keys(x))))
     })
 
-    it('中斷留下之暫存檔:檔名所帶之行程代號已不存在者於附算起跑時清除;存活之行程之暫存檔與其他檔不動', async () => {
+    it('中斷留下之暫存檔:檔名所帶之行程代號已不存在者於附算起跑時清除;存活之行程之暫存檔、行程代號無效者(0 或逾 2147483647)與其他檔不動', async () => {
         let { P, st, ids, runEval } = mk2()
         //已不存在之行程: 不用「剛結束之行程之 pid」—— 該 pid 可配給他行程, 其暫存檔即被視為存活者之物而不清(第 1396 項)
         let dead = NO_PID
@@ -1002,12 +1019,55 @@ describe('附算與補算之採信條件與邊界', function () {
         fs.mkdirSync(dir, { recursive: true })
         let gone = [path.join(dir, `${ids[0]}.postfit.tmp-${dead}.json`), path.join(dir, `${ids[0]}.extfill.tmp-${dead}.json`), path.join(dir, `${ids[0]}.json.tmp-${dead}`), path.join(st.rsi.root, `fill_state.json.tmp-${dead}`)]
         let kept = [path.join(dir, `${ids[1]}.postfit.tmp-${process.ppid}.json`), path.join(dir, `${ids[1]}.json.tmp-${process.pid}`), path.join(st.rsi.root, `fill_state.json.tmp-${process.ppid}`), path.join(st.rsi.root, `other.json.tmp-${dead}`), path.join(dir, `${ids[2]}.postfit.json`)]
+        for (let bad of ['0', '2147483648', '99999999999999999999']) {
+            kept.push(path.join(dir, `${ids[2]}.postfit.tmp-${bad}.json`), path.join(st.rsi.root, `fill_state.json.tmp-${bad}`))
+        }
+        //代號 1 為有效之下限: 依該行程是否存活分列(Windows 查無此行程; 他系統為 init)
+        ;(isPidAlive(1) ? kept : gone).push(path.join(st.rsi.root, 'fill_state.json.tmp-1'))
         for (let fp of [...gone, ...kept]) {
             fs.writeFileSync(fp, '{}', 'utf8')
         }
         await P.fill({ targets: [], runEval, storeAfter: false })
         assert.deepEqual(gone.filter((fp) => fs.existsSync(fp)), [], '已不存在之行程之暫存檔已清除')
         assert.deepEqual(kept.filter((fp) => !fs.existsSync(fp)), [], '其餘不動')
+    })
+
+    it('求解窗後段之結果檔改名時目標被他行程占用(EPERM):短暫占用者重試後寫成;持續占用者該項失敗而原檔不變,訊息固定(不帶路徑)、入待重試、無殘留之暫存檔;下一次補上', async () => {
+        let { P, st, ids, runEval } = mk2()
+        let dir = path.join(st.rsi.root, FP.FILL_DIR)
+        let fpOf = (id) => path.join(dir, `${id}.postfit.json`)
+        fs.mkdirSync(dir, { recursive: true })
+        fs.writeFileSync(fpOf(ids[1]), '{"old":1}', 'utf8')
+        //busy: 各目標檔先失敗之次數
+        let busy = { [fpOf(ids[0])]: 2, [fpOf(ids[1])]: Infinity }
+        let nTry = {}
+        let orig = fs.renameSync
+        fs.renameSync = (a, b) => {
+            if (b in busy) {
+                nTry[b] = (nTry[b] || 0) + 1
+                if (nTry[b] <= busy[b]) {
+                    throw Object.assign(new Error(`EPERM: operation not permitted, rename '${a}' -> '${b}'`), { code: 'EPERM' })
+                }
+            }
+            return orig.call(fs, a, b)
+        }
+        let r
+        try {
+            r = await P.fill({ ext: false, runEval, storeAfter: false })
+        }
+        finally {
+            fs.renameSync = orig
+        }
+        assert.deepEqual(ids.map((id) => resOf(r, id).postfit), ['ok', 'failed', 'ok'])
+        assert.equal(nTry[fpOf(ids[0])], 3, '第 3 次寫成')
+        assert.equal(resOf(r, ids[1]).error, '求解窗後段:can not write postfit result file')
+        assert.equal(resOf(r, ids[1]).kind, 'transient')
+        assert.equal(fs.readFileSync(fpOf(ids[1]), 'utf8'), '{"old":1}', '原檔不變')
+        assert.deepEqual(fstOf(st).retry.map((x) => x.id), [ids[1]])
+        assert.deepEqual(fs.readdirSync(dir).filter((f) => f.includes('.tmp-')), [])
+        let r2 = await P.fill({ ext: false, runEval, storeAfter: false })
+        assert.equal(resOf(r2, ids[1]).postfit, 'ok')
+        assert.equal(JSON.parse(fs.readFileSync(fpOf(ids[1]), 'utf8')).metrics.selHash, 'pf-sel-1')
     })
 
     it('重跑結果相同之失敗不入待重試:內建物件被改(EVAL_INTEGRITY)與持倉超過研究用本金另列、不列於「失敗者(…重試)」', async () => {

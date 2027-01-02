@@ -198,6 +198,12 @@ describe('量尺之並列與選配之主鍵(規則 R-REC-49)', function () {
         }
         assert(Math.abs(r.kendall - (C - D) / Math.sqrt((n0 - n1) * (n0 - n2))) < 1e-12)
         assert.deepStrictEqual(rankCompareOf([{ id: 'z', key: 1, content: 1 }]).spearman, null)
+        //任一組全部同值 ⇒ 兩者皆 null; 次序完全相同 / 相反 ⇒ 恰為 1 / -1
+        let seq = (f) => Array.from({ length: 7 }, (_, i) => ({ id: `s${i}`, key: 0.1 * i, content: f(i), exposure: false }))
+        assert.deepEqual([() => 0.55, (i) => i * i, (i) => -i].map((f) => rankCompareOf(seq(f))).map((w) => [w.spearman, w.kendall]), [[null, null], [1, 1], [-1, -1]])
         assert.strictEqual(rankCompareOf([], {}).firstKey, null)
+        //兩列即可算(下限): 次序相同 ⇒ 1、相反 ⇒ -1
+        let two = (a, b) => rankCompareOf([{ id: 'a', key: 1, content: a }, { id: 'b', key: 2, content: b }])
+        assert.deepStrictEqual([two(1, 2), two(2, 1)].map((w) => [w.n, w.spearman, w.kendall]), [[2, 1, 1], [2, -1, -1]])
     })
 })

@@ -1,5 +1,6 @@
 import path from 'path'
 import { createRequire } from 'module'
+import fsGetAbsPath from 'wsemi/src/fsGetAbsPath.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { settingsOrExit, cliGuard, argNumOf } from '../cfg.mjs'
 import { checkQuota, makeErrText, wdaMsgOf } from '../arsi/dispatchers.mjs'
@@ -40,7 +41,7 @@ for (let r of q.rows) {
 //--all: 另列 Claude 訂閱之全部用量視窗(含各模型專屬者; 主控自己所用之模型亦在其中), 供主控估自己之餘裕
 if (process.argv.includes('--all')) {
     try {
-        let wda = createRequire(import.meta.url)(path.join(st.dispatch.skillsRoot, 'node_modules', 'w-dispatch-ai'))
+        let wda = createRequire(import.meta.url)(path.join(fsGetAbsPath(st.dispatch.skillsRoot), 'node_modules', 'w-dispatch-ai'))
         let qc = await wda.getQuotaClaude()
         console.log(qc && qc.ok === true && Array.isArray(qc.windows) ? `Claude 訂閱之全部視窗: ${qc.windows.map((w) => `${w.label} ${w.usedPercent}%`).join(' | ')}` : 'Claude 訂閱之全部視窗: 查詢失敗')
     }

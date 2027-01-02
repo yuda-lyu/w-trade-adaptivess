@@ -2,6 +2,7 @@ import assert from 'assert/strict'
 import fs from 'fs'
 import path from 'path'
 import mdGetSections from 'wsemi/src/mdGetSections.mjs'
+import { PROPOSAL_KINDS, renderProposals } from 'w-recursi/src/search/governance.mjs'
 import { getSettings } from '../src/cfg.mjs'
 import { specHash } from '../src/engineApi.mjs'
 import { makeTexts } from '../src/domain/texts.mjs'
@@ -425,6 +426,19 @@ describe('迴圈所寫之 Markdown:外來文字不改變文件之結構', functi
 
         it('一筆提案為單行文字', () => {
             assert.equal(armProposalLine(prop(H)), `〔新臂〕${ONE('新臂名稱')}(層:A):${ONE('只看近窗之勝率')};與既有臂之界線:${ONE('與 A04 不同')}(依據:${ONE('節點 a1')})(出處:aaaabbbb)`)
+        })
+
+        it('一筆提案之各欄去頭尾空白(欄與標點之間不留空白);各類別之字樣(含只入提案帳之「上呈」)與各欄之版式同引擎之提案帳', () => {
+            let x = { kind: 'new', layer: ' A ', title: '\n名稱 ', mechanism: ' 機制\n之描述 ', boundary: ' 界線', evidence: '依據\t', sources: [' s1 ', 's2'] }
+            assert.equal(armProposalLine(x), '〔新臂〕名稱(層:A):機制 之描述;與既有臂之界線:界線(依據:依據)(出處:s1、s2)')
+            let labels = { new: '新臂', layer: '新層', revise: '修訂', retire: '停用', note: '上呈' }
+            assert.deepEqual(PROPOSAL_KINDS, Object.keys(labels), '鑑別前提: 引擎之全部類別')
+            for (let kind of PROPOSAL_KINDS) {
+                let p = { ...x, kind, arm: ' A04_act ', id: 'P001', status: 'pending' }
+                let line = armProposalLine(p)
+                assert(line.startsWith(`〔${labels[kind]}〕A04_act 名稱`), line)
+                assert(renderProposals({ seq: 1, items: [p] }).split('\n').some((l) => l.startsWith('- **P001**') && l.endsWith(line)), kind)
+            }
         })
     })
 

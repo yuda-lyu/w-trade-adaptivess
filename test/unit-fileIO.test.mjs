@@ -70,6 +70,19 @@ describe('檔案之讀寫與 JSONL 之附寫(R-PKG-16、R-RUN-20)', function () 
         })
         return () => n
     }
+    //failRead, 使讀取指定檔恆得錯誤碼 code 之錯誤; 其餘照常
+    let failRead = (target, code) => {
+        let orig = fs.readFileSync
+        fs.readFileSync = (fp, ...rest) => {
+            if (typeof fp === 'string' && path.resolve(fp) === path.resolve(target)) {
+                throw Object.assign(new Error(`${code}: '${fp}'`), { code })
+            }
+            return orig.call(fs, fp, ...rest)
+        }
+        restores.push(() => {
+            fs.readFileSync = orig
+        })
+    }
     //stdoutOf, 執行 fn 期間寫往標準輸出之各列(被測者以載入時擷取之 console.log 印出, 只能於此攔下)
     let stdoutOf = async (fn) => {
         let { write } = process.stdout
@@ -124,6 +137,13 @@ describe('檔案之讀寫與 JSONL 之附寫(R-PKG-16、R-RUN-20)', function () 
                 let last = evs[evs.length - 1]
                 assert.equal(s, `${head || ''}${sep}${row({ at: last.at, ...FAIL })}\n`, name)
             }
+        })
+
+        it('readEvents:檔首之 BOM 略過(他程式存成帶 BOM 之事件檔)⇒ 第一列照讀,連續失敗數不歸零', () => {
+            let fp = path.join(dirOf(), 'events.jsonl')
+            fs.writeFileSync(fp, `${BOM}${row({ at: 'a', ...FAIL })}\n${row({ at: 'b', ...FAIL })}\n`)
+            let evs = readEvents(fp)
+            assert.deepEqual([evs.map((e) => e.at), trailingFailures(evs)], [['a', 'b'], 2])
         })
 
         it('appendEvent:寫不成(位置為資料夾)⇒ 回 false、不拋', () => {
@@ -505,7 +525,9 @@ process.on('exit', () => {
             assert(logOf().endsWith('] STATUS.json 寫入失敗,已略過(ENOSPC)\n'), logOf())
             //節點文件之移除: 移至設定之資料夾
             fs.writeFileSync(P.records.paths.nodeJson('n9'), '{}')
-            assert.deepEqual(P.records.removeNodeDoc('n9', 'w').map((x) => path.dirname(x)), [P.st.records.trashDir])
+            let moved = P.records.removeNodeDoc('n9', 'w')
+            assert.deepEqual(moved.map((x) => path.dirname(x)), [P.st.records.trashDir])
+            assert(moved[0].endsWith('_n9.json') && fs.existsSync(moved[0]) && !fs.existsSync(P.records.paths.nodeJson('n9')), `原檔名附於時刻之後、原處已無: ${moved[0]}`)
             for (let f of ['STATUS.json', 'ARMS_BOARD.md']) {
                 fs.rmSync(path.join(root, 'rsi', f), { force: true })
                 fs.mkdirSync(path.join(root, 'rsi', f))
@@ -521,6 +543,19 @@ process.on('exit', () => {
             assert.strictEqual(P.isBoardFailed(), true)
             fs.rmdirSync(path.join(root, 'rsi', 'ARMS_BOARD.md'))
             assert.deepEqual([P.writeBoard().boardFailed, P.isBoardFailed()], [undefined, false], '排除後重產 ⇒ 不再視為失敗')
+        })
+
+        it('全樹重跑(reverifyAll)末步之共同儲存區重產失敗 ⇒ 只記錄而 isStoreFailed 為 true;排除後重跑 ⇒ false', async () => {
+            let { root, P } = makeSynthProject(t.dir, 'store1')
+            let fp = path.join(root, 'rsi', 'picks')
+            assert.strictEqual(P.isStoreFailed(), false)
+            fs.mkdirSync(path.dirname(fp), { recursive: true })
+            fs.writeFileSync(fp, 'x')
+            assert.deepEqual(await P.reverifyAll({ why: 'x', only: [] }), [])
+            assert.strictEqual(P.isStoreFailed(), true)
+            fs.rmSync(fp)
+            assert.deepEqual(await P.reverifyAll({ why: 'x', only: [] }), [])
+            assert.strictEqual(P.isStoreFailed(), false)
         })
 
         it('搜尋地圖寫到一半失敗 ⇒ 拋固定訊息、原檔不變;經 writeBoard 重產者只記錄', () => {
@@ -593,6 +628,35 @@ process.on('exit', () => {
                 fs.writeFileSync(fp, s)
                 assert.deepEqual(readJsonState(fp), want, JSON.stringify(s))
             }
+            //上層不是資料夾(ENOTDIR)同無檔; 被占用(EBUSY)為檔在而讀不成
+            for (let [code, want] of [['ENOTDIR', { state: 'missing' }], ['EBUSY', { state: 'broken' }]]) {
+                failRead(fp, code)
+                assert.deepEqual(readJsonState(fp), want, code)
+                restores.pop()()
+            }
+        })
+
+        it('輪之開結判定(openRoundOf)讀 plan.json:檔首之 BOM 略過;上層不是資料夾(ENOTDIR)同無檔;被占用(EBUSY)或非 JSON ⇒ 拋固定訊息(只帶輪夾與檔名)', () => {
+            let { root, P } = makeSynthProject(t.dir, 'openRound', { init: false })
+            let fp = path.join(root, 'rsi', 'rounds', 'r001', 'plan.json')
+            fs.mkdirSync(path.dirname(fp), { recursive: true })
+            let body = JSON.stringify({ resumable: { v: 1 }, items: [] })
+            for (let s of [body, BOM + body]) {
+                fs.writeFileSync(fp, s)
+                assert.deepEqual(P.openRoundOf(1), { round: 1 }, JSON.stringify(s))
+            }
+            failRead(fp, 'ENOTDIR')
+            assert.equal(P.openRoundOf(1), null)
+            restores.pop()()
+            failRead(fp, 'EBUSY')
+            assert.throws(() => P.openRoundOf(1), { code: 'RSI_ROUND_UNREADABLE', message: '輪之開結判定:讀不到 r001/plan.json(EBUSY)' })
+            restores.pop()()
+            //系統未給錯誤碼者以 error 代
+            failRead(fp, undefined)
+            assert.throws(() => P.openRoundOf(1), { code: 'RSI_ROUND_UNREADABLE', message: '輪之開結判定:讀不到 r001/plan.json(error)' })
+            restores.pop()()
+            fs.writeFileSync(fp, body.slice(0, 9))
+            assert.throws(() => P.openRoundOf(1), { code: 'RSI_ROUND_UNREADABLE', message: '輪之開結判定:r001/plan.json 非 JSON(檔已損毀;不當作已結束)' })
         })
 
         it('狀態檔 arsi_state.json:無檔與 null ⇒ 空名單;帶 BOM 者照讀;只寫一半、陣列、數字或為資料夾 ⇒ 拋固定訊息而不動檔', () => {

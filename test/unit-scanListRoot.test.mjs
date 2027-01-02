@@ -39,7 +39,8 @@ describe('操作掃描之「列出工作夾之根」只列以之為目標者(規
     }
     let listed = (r) => r.issues.filter((x) => x.startsWith(KEY))
     //msgOf, 照列者之訊息 = 改前之字面(鍵 + 「: 」+ 該欄之值〔空白摺成一格、前 160 字〕)
-    let msgOf = (v) => `${KEY}: ${String(v).replace(/\s+/g, ' ').slice(0, 160)}`
+    //稽核條目之說明文字: 壓成單行、去頭尾空白後截 160 碼元(R-REC-59 不補刪節號)
+    let msgOf = (v) => `${KEY}: ${String(v).replace(/\s+/g, ' ').trim().slice(0, 160)}`
     //each, 每道指令於兩種格式各掃一次(opencode 帶 workdir = 專案根; claude 不帶 workdir)
     let each = (cmd, want, note) => {
         for (let [fmt, line] of [['opencode', oc({ command: cmd, workdir: root, timeout: 60000 })], ['claude', cl('Bash', { command: cmd, timeout: 60000 })]]) {

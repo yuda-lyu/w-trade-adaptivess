@@ -1,7 +1,6 @@
 import genClockTZ from 'wsemi/src/genClockTZ.mjs'
 import date2dayTZ from 'wsemi/src/date2dayTZ.mjs'
-import istimeTZ from 'wsemi/src/istimeTZ.mjs'
-import istimemsTZ from 'wsemi/src/istimemsTZ.mjs'
+import timeTZ2ms from 'wsemi/src/timeTZ2ms.mjs'
 
 
 //本套件寫入或渲染之「日期」一律為台北日期(規則 R-PKG-14): 節點文件之重跑與補算註記、主控補記與做夢文件迴圈註記之日期、指引文件抽出檔之檔名與檔頭 —— 不依執行主機之時區
@@ -41,8 +40,8 @@ let dayTWOfMs = (ms) => Number.isFinite(ms) ? date2dayTZ(ms, TZ_DOC) : '' //date
  */
 let dayTWOfStored = (v) => {
     let s = String(v)
-    //istimeTZ 只收無小數秒者、istimemsTZ 只收三位毫秒者(toISOString 之寫法), 兩者合用; 不收者照原字串
-    let day = istimeTZ(s) || istimemsTZ(s) ? dayTWOfMs(Date.parse(s)) : ''
+    //timeTZ2ms 收無小數秒者與三位毫秒者(toISOString 之寫法), 其餘回 null ⇒ 照原字串
+    let day = dayTWOfMs(timeTZ2ms(s))
     return day || s.slice(0, 10)
 }
 

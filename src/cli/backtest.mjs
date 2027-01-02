@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import simpleStatistics from 'w-statistic/src/simpleStatistics.mjs'
 import { settingsOrExit, argOf, cliMsgOf, inputMsgOf } from '../cfg.mjs'
 import { evalRunNumsOf } from '../eval/cfgNum.mjs'
 import { loadLedger, clipLedger } from '../eval/ledger.mjs'
@@ -283,9 +284,8 @@ if (runs.every((r) => r.bars.length === 0)) {
     process.exit(2)
 }
 let avg = (a) => (a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0)
-let sdOf = (a) => {
-    let m = avg(a); return Math.sqrt(avg(a.map((v) => (v - m) * (v - m))))
-}
+//sdOf, 母體標準差(w-statistic 之 simpleStatistics); 無值或全部相同者恰為 0(規則 R-BT-15): 平均之捨入會使相同之值留下約 1e-15 之殘值, 以之為分母之 z 可達 1e14 而改變等級
+let sdOf = (a) => (a.length === 0 || a.every((v) => v === a[0]) ? 0 : simpleStatistics.standardDeviation(a))
 //做多 / 做空之策略序號池與側別配比之隨機挑(grade.matchSides 用)
 let longIds = []
 let shortIds = []

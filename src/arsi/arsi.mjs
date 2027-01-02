@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import fsGetAbsPath from 'wsemi/src/fsGetAbsPath.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
@@ -90,7 +91,7 @@ let claimIssueOf = (s, c) => {
  * @param {Function} opt.verify 輸入重跑驗證函數,形式 async ({ nodeId, spec, workDir, round, attempt }) → { ok, error, raw, score, summary, ... }
  * @param {Object} opt.texts 輸入任務書文字函數物件,含 nodeBrief、nodePrompt、nodeTemplate、dreamBrief、dreamPrompt、dreamTemplate(皆接收 ctx)
  * @param {Object} [opt.hooks={}] 輸入事件回調物件,可含 onNodeDone、onDreamDone、onRoundEnd,預設{}
- * @param {String} opt.workDir 輸入各節點與做夢工作夾之根路徑
+ * @param {String} opt.workDir 輸入各節點與做夢工作夾之根路徑;相對路徑以建立當下之工作目錄定案,交給 dispatch、verify、texts 之工作夾與日誌檔一律為絕對路徑(runningDir 亦以建立當下定案)
  * @param {Array} [opt.artifactFiles=[]] 輸入成品檔名陣列,預設[]
  * @param {Function} [opt.gate=null] 輸入派工前之閘函數,形式 async ({ role, id, round }),預設null
  * @param {Object} [opt.toolbox=null] 輸入共用工具區物件(如 createToolbox 之回傳),預設null
@@ -125,6 +126,9 @@ let createArsi = (opt) => {
     let log = typeof o.log === 'function' ? o.log : () => {}
     //runningDir(2026-12-11; 選配): 給了須為非空字串; 未給(undefined、null)= 不寫派工標記(與改前相同)
     let runningDir = o.runningDir === undefined || o.runningDir === null ? null : strReq(o.runningDir, 'opt.runningDir')
+    //相對路徑以建立當下之工作目錄定案(規則 R-PKG-18): 派工可歷時數小時, 其間行程改變工作目錄不影響工作夾之去處; 交給 dispatch、verify、texts 之路徑亦為絕對, 只有對外之 nodeWorkDir、dreamWorkDir 維持所給之形式
+    let workRoot = fsGetAbsPath(workDir)
+    runningDir = fsGetAbsPath(runningDir)
 
     //passGate, 派工前之閘(選配); 閘本身出錯不擋派工
     let passGate = async (x) => {
@@ -185,7 +189,7 @@ let createArsi = (opt) => {
         let slotOn = slot !== null && slot !== undefined
         //無節點文件才是首次; 檔在而讀不成者於此拋錯(先於任何寫入: 不派工、不動工作夾、不覆寫)—— 當成首次會以新文件取代原有之審計與歷史, 並把工作夾內前一次之交付當成本次之結果
         let prev = records.getNodeDoc(nodeId, { strict: true })
-        let wd = nodeWorkDir(nodeId)
+        let wd = path.join(workRoot, nodeId)
         fs.mkdirSync(wd, { recursive: true })
         //nMax, 現有存查夾 attempt{n} 之最大號(0 = 沒有)
         let nMax = Math.max(0, ...fs.readdirSync(wd).map((f) => Number((/^attempt(\d+)$/.exec(f) || [])[1] || 0)))
@@ -366,7 +370,7 @@ let createArsi = (opt) => {
     let runDream = async ({ round, nodeIds, reworkedIds = [], context = {} }) => {
         //同一輪之做夢文件於做夢後覆寫: 檔在而讀不成者於此拋錯(先於派工與任何寫入), 不當成未做過而取代原有之審計
         records.getDreamDoc(round, { strict: true })
-        let wd = dreamWorkDir(round)
+        let wd = path.join(workRoot, `dream_${roundName(round)}`)
         fs.mkdirSync(wd, { recursive: true })
         for (let f of ['dream.json']) {
             let fp = path.join(wd, f)

@@ -1,16 +1,17 @@
 import os from 'os'
 import path from 'path'
+import fsGetAbsPath from 'wsemi/src/fsGetAbsPath.mjs'
 import fsReadJson from 'wsemi/src/fsReadJson.mjs'
 import istime from 'wsemi/src/istime.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { rsiNumOf, RSI_NUM_KINDS } from './arsi/rsiNums.mjs'
-import { agentsCheck } from './arsi/inputs.mjs'
+import { agentsCheck, isPlain } from './arsi/inputs.mjs'
 import { writeTextReq, readJson } from './arsi/files.mjs'
 import { evalScoreOf, FREQ_BANDS_ORDER_CODE } from './eval/cfgNum.mjs'
 import { settingsKeysCheck } from './cfgKeys.mjs'
 
 
-//專案根(唯一之路徑錨點)與設定載入; 設定內之相對路徑一律以專案根解析
+//專案根(唯一之路徑錨點)與設定載入; 設定內之相對路徑以專案根解析(backtest 之三個路徑欄與 dispatch 之 envFile、skillsRoot 例外: 以行程之工作目錄解析)
 //  專案根 = 環境變數 ARSI_ROOT(專案之進入檔於載入本套件之前, 設為進入檔自身所在之資料夾; 由其起跑之子行程繼承);
 //    未設時取行程之工作目錄(於專案根執行測試或工具時)
 //  不以本檔之位置推導: 套件安裝後本檔位於 node_modules/<套件>/src, 以其推導會把設定與輸出指到套件夾內
@@ -60,7 +61,7 @@ let isoOf = (ms) => new Date(ms).toISOString().slice(0, 19)
  * 讀取專案根之 settings.json, 並把路徑欄(eval.ledgerDir、rsi.root、records.*)轉為絕對路徑
  * dispatch.skillsRoot 未給時取使用者家目錄下之 .claude/skills; 回傳物件另帶 FD_ROOT 欄
  * 必給之節(eval、rsi、records、dispatch)非一般物件、或路徑欄(eval.ledgerDir、rsi.root、records.*)非字串或空字串者拋 invalid settings.<節或欄>: must be …(固定訊息, 不帶輸入值)
- * 各節及其下各層有不認得之鍵者拋 invalid settings.<節>: must only have keys …(只列認得之鍵名; 最外層、agents、rsi.budget 不檢查; 見 cfgKeys.mjs)
+ * 各節及其下各層有不認得之鍵者拋 invalid settings.<節>: must only have keys …(列認得之鍵名, 末尾另指出第一個不認得之鍵〔限 32 字元以內之識別字〕, 不列其值; 最外層、agents、rsi.budget 不檢查; 見 cfgKeys.mjs)
  *
  * @returns {Object} 回傳設定物件
  * @example
@@ -120,6 +121,39 @@ let getSettings = () => {
     settingsKeysCheck(st, 'settings.')
     st.FD_ROOT = FD_ROOT
     return st
+}
+
+//absSettingsOf, 設定物件內之路徑欄以呼叫當下之工作目錄定案(規則 R-PKG-18): 供收設定物件之工廠(makeProject、makeTexts、makeVerify、buildPickStore)於建立當下取用; getSettings 之回傳只有 backtest 之三欄可能為相對(其餘已依專案根轉為絕對)
+//  dispatch.skillsRoot、dispatch.envFile 由派工器(makeDispatch、checkQuota、makeErrText)於其建立當下定案, 不在此列
+/**
+ * 設定物件內之相對路徑(eval.ledgerDir、rsi.root、records.*、backtest 之 privateRoot、ledgerDir、resultDir)以呼叫當下之工作目錄轉為絕對路徑
+ *
+ * 不改動傳入之物件:有相對路徑者回傳淺複本(只換掉路徑欄),各路徑皆已為絕對者回傳原物件;節不是一般物件、欄不是字串或為空字串者原樣保留,由使用處檢查。
+ *
+ * @param {Object} st 輸入設定物件
+ * @returns {Object} 回傳路徑皆為絕對之設定物件
+ * @example
+ * let st = absSettingsOf({ eval: { ledgerDir: 'data/ledger' }, rsi: { root: 'rsi' }, records: {} })
+ * console.log(path.isAbsolute(st.rsi.root))
+ * // => true
+ */
+let absSettingsOf = (st) => {
+    if (!isPlain(st)) {
+        return st
+    }
+    let r = st
+    let keysOf = { eval: ['ledgerDir'], rsi: ['root'], records: isPlain(st.records) ? Object.keys(st.records) : [], backtest: ['privateRoot', 'ledgerDir', 'resultDir'] }
+    for (let [sec, keys] of Object.entries(keysOf)) {
+        let o = st[sec]
+        if (!isPlain(o)) {
+            continue
+        }
+        let ks = keys.filter((k) => fsGetAbsPath(o[k]) !== o[k])
+        if (ks.length) {
+            r = { ...r, [sec]: { ...o, ...Object.fromEntries(ks.map((k) => [k, fsGetAbsPath(o[k])])) } }
+        }
+    }
+    return r
 }
 
 //argOf, 命令列 --key value(數值自動轉型; 只有旗標無值時回 true)
@@ -646,4 +680,4 @@ let writeJson = (fp, obj) => {
 }
 
 
-export { FD_ROOT, P, tms, isoOf, getSettings, argOf, argStrOf, argNumOf, CLI_FLAGS, CLI_ENUMS, CLI_VALUES, CLI_OWN, CLI_MODE_FLAGS, CLI_MODE_OWN, CLI_MODE_NEEDS, TOOL_FLAGS, timeMsOf, valueMsgOf, posMsgOf, eqFlagMsgOf, cliMsgOf, cliGuard, inputMsgOf, settingsOrExit, readJson, writeJson }
+export { FD_ROOT, P, tms, isoOf, getSettings, absSettingsOf, argOf, argStrOf, argNumOf, CLI_FLAGS, CLI_ENUMS, CLI_VALUES, CLI_OWN, CLI_MODE_FLAGS, CLI_MODE_OWN, CLI_MODE_NEEDS, TOOL_FLAGS, timeMsOf, valueMsgOf, posMsgOf, eqFlagMsgOf, cliMsgOf, cliGuard, inputMsgOf, settingsOrExit, readJson, writeJson }

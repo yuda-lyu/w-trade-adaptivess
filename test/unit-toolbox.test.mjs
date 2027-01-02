@@ -37,6 +37,8 @@ describe('toolbox:共用工具區之機械檢查', function () {
         put('.hidden', 'h')
         assert.deepEqual(tb.list().map((f) => [f.rel, f.bytes]), [['README.md', 9], ['snippets/a.mjs', 1]], '以 . 開頭者不列')
         assert.match(tb.list()[1].hash, /^[0-9a-f]{12}$/)
+        //回傳物件含屬性 dir(同傳入之字串)與 indexFile(未給時 README.md)
+        assert.deepEqual([tb.dir, tb.indexFile, createToolbox({ dir, indexFile: 'INDEX.md' }).indexFile], [dir, 'README.md', 'INDEX.md'])
     })
 
     it('diff:相對於快照之新增、修改、刪除', () => {

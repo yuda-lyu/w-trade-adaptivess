@@ -1,9 +1,10 @@
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
-import { spawnSync } from 'child_process'
 import delay from 'wsemi/src/delay.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
+import execProcessList from 'wsemi/src/execProcessList.mjs'
+import fsGetAbsPath from 'wsemi/src/fsGetAbsPath.mjs'
 import fsReadText from 'wsemi/src/fsReadText.mjs'
 import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
 import isPidAlive from 'wsemi/src/isPidAlive.mjs'
@@ -143,19 +144,14 @@ let runRounds = async (opt) => {
 }
 
 //procNameOf, 行程之映像名(小寫); 查不到、逾時或起不來回 null。用於辨認「鎖檔之 pid 已被別的程式重用」(機器重開後常見)
-//  tasklist 平時約 200 毫秒; 系統管理服務停滯時可能不返回 ⇒ 設時限 10 秒(null 於預設之 isSameProgram 視為仍持有, 不誤接手)
+//  列出全部行程約 0.5 ~ 1 秒; 系統管理服務停滯時可能不返回 ⇒ 設時限 10 秒(null 於預設之 isSameProgram 視為仍持有, 不誤接手)
+//  Linux 上 Node 24 起之主執行緒名一律為 MainThread: execProcessList 已改取執行檔名; 讀不到執行檔名者(他人之行程)仍為 MainThread, 不能辨認是哪個程式 ⇒ 視同查不到
 let PROC_NAME_TIMEOUT_MS = 10000
 let procNameOf = (pid) => {
     try {
-        if (process.platform === 'win32') {
-            let r = spawnSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { windowsHide: true, encoding: 'utf8', timeout: PROC_NAME_TIMEOUT_MS })
-            if (r.error) {
-                return null
-            }
-            let m = /^"([^"]+)"/m.exec(String(r.stdout || ''))
-            return m ? m[1].toLowerCase() : null
-        }
-        return fs.readFileSync(`/proc/${pid}/comm`, 'utf8').trim().toLowerCase()
+        let p = execProcessList({ useSync: true, timeout: PROC_NAME_TIMEOUT_MS }).find((x) => x.pid === pid)
+        let name = p ? p.name.toLowerCase() : ''
+        return name === '' || name === 'mainthread' ? null : name
     }
     catch (err) {
         return null
@@ -366,7 +362,7 @@ let replaceLock = (fpLock, text, below, fpGuard, rec) => {
 
 //waitGuard, 他方之保護檔已在時之等待: 回 { dead: 原文 } 持有者已不在(由下一層接手); { out: 'changed' } 鎖檔已非所判定之原文或保護檔已移除; { out: 'busy' } 持有者仍在
 //  所記為本方之 pid 者只看記號(同鎖檔之規則): 不屬本行程此刻正在進行之接手者, 即為前一個同 pid 之行程所留
-//  映像名只於逾時後查一次(查詢約 200 毫秒; 且此時本方未持有任何保護檔)
+//  映像名只於逾時後查一次(查詢約 0.5 ~ 1 秒; 且此時本方未持有任何保護檔)
 let waitGuard = (fpLock, text, fpGuard, { isSame, me }) => {
     for (let t0 = performance.now(); ;) {
         let g = readLockText(fpGuard)
@@ -456,7 +452,7 @@ let heldLock = (fpLock, token) => {
  * 釋放時之鎖檔、放棄接手時自己之保護檔,被他程式開著而讀不到或刪不掉者重試至多 1 秒;仍刪不掉則就地改寫為無持有者之內容,他程式關閉該檔後他行程即可接手,不必等本行程結束。
  * fpLock 非非空字串、opt 非一般物件(null、undefined 視為未給)⇒ 同步拋 invalid fpLock / opt: must be …(固定訊息;先於任何副作用);鎖檔夾無法建立或寫入者拋原錯誤。
  *
- * @param {String} fpLock 輸入鎖檔路徑,資料夾不存在時自動建立
+ * @param {String} fpLock 輸入鎖檔路徑,資料夾不存在時自動建立;相對路徑以取鎖當下之工作目錄定案,其後之 release、beat 仍動同一檔
  * @param {Object} [opt={}] 輸入設定物件,預設{}
  * @param {Number|String} [opt.staleMs=21600000] 輸入心跳逾此毫秒視為疑似卡住,正數或其數字字串,無效者用預設,預設21600000(6 小時)
  * @param {Function} [opt.isSameProgram] 輸入判斷鎖檔 pid 是否仍為本程式之函數,形式 (name) → Boolean,預設為映像名為null或以 node 開頭
@@ -473,6 +469,8 @@ let acquireRunLock = (fpLock, opt = {}) => {
     //輸入之檢測(§5.1、V4; 同步且有副作用者 ⇒ 先於任何副作用拋固定訊息): fpLock 須為非空字串(原: 非字串於 mkdirSync 前之 path.dirname 拋原生 TypeError)、opt 本身須為一般物件(null、undefined 視為未給)
     strReq(fpLock, 'fpLock')
     let o = lockOptOf(opt)
+    //相對路徑以取鎖當下之工作目錄定案(規則 R-PKG-18): release、beat 於其後才動鎖檔, 行程改變工作目錄不影響去處
+    fpLock = fsGetAbsPath(fpLock)
     let busy = { ok: false, why: 'running', pid: null, startedAt: null, beatAt: null }
     fs.mkdirSync(path.dirname(fpLock), { recursive: true })
     let now = new Date().toISOString()
@@ -540,7 +538,7 @@ let peekRunLock = (fpLock, opt = {}) => {
 
 //readEvents, 讀事件檔(檔案不存在為空陣列; 壞列略過; 存在而讀不到者拋錯)
 /**
- * 讀事件檔(壞列與非一般物件之列〔null、數字、字串、陣列〕略過;fpEvents 非非空字串者同步拋 invalid fpEvents: must be a non-empty string)
+ * 讀事件檔(檔首之 BOM 略過;壞列與非一般物件之列〔null、數字、字串、陣列〕略過;fpEvents 非非空字串者同步拋 invalid fpEvents: must be a non-empty string)
  *
  * 檔案不存在者回傳空陣列;存在而讀不到者(無權限、被占用、為資料夾等)拋 can not read the events file(固定訊息、不帶路徑;系統錯誤碼在 code)
  *
@@ -558,7 +556,8 @@ let readEvents = (fpEvents) => {
         return []
     }
     let out = []
-    for (let l of chkFsResult(r, 'can not read the events file').split('\n')) {
+    //檔首之 BOM(以他程式編輯過之事件檔)去除, 否則第一列不是有效之 JSON 而被當成壞列略過
+    for (let l of chkFsResult(r, 'can not read the events file').replace(/^\u{FEFF}/u, '').split('\n')) {
         if (!l.trim()) {
             continue
         }

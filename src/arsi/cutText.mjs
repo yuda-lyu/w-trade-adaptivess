@@ -1,3 +1,4 @@
+import strOneline from 'wsemi/src/strOneline.mjs'
 import strTruncate from 'wsemi/src/strTruncate.mjs'
 
 
@@ -15,5 +16,16 @@ import strTruncate from 'wsemi/src/strTruncate.mjs'
  */
 let cutText = (s, n) => strTruncate(s, n, { ellipsis: '' })
 
+/**
+ * 壓成單行再截短(指令、自述等可能跨列之外來文字放入一列時用):連續之空白(含換行、Tab 與全形空格)壓成一個半形空格並去頭尾空白,再依 cutText 截短(不補刪節號)
+ *
+ * @param {String} s 輸入文字,非字串者回空字串
+ * @param {Integer} n 輸入最大長度,同 cutText
+ * @returns {String} 回傳單行之文字
+ * @example
+ * cutLine('  ls\n  -la ', 5) // => 'ls -l'
+ */
+let cutLine = (s, n) => cutText(strOneline(s), n)
 
-export { cutText }
+
+export { cutText, cutLine }

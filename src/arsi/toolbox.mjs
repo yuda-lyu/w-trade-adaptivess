@@ -1,6 +1,8 @@
 import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
+import escapeRegExp from 'lodash-es/escapeRegExp.js'
+import fsGetAbsPath from 'wsemi/src/fsGetAbsPath.mjs'
 import fsReadJson from 'wsemi/src/fsReadJson.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { objReq, strReq, rdOf, strOpt, numReq, fnOpt, badInput } from './inputs.mjs'
@@ -9,7 +11,7 @@ import { cutText } from './cutText.mjs'
 
 //listsFile, 文字內是否列有該檔(相對路徑 rel): 前後須為邊界 —— 前一字元為英數、底線、連字號或點者、後一字元為英數、底線或連字號者, 是另一個檔名之一部分, 不算
 //  寫成 ./<rel> 或前加上層資料夾(…/<rel>)者算列有; 索引一致性(下之規則 ④)與專案規則之「依情境找工具」一節共用
-let listsFile = (text, rel) => new RegExp(`(?<![A-Za-z0-9_.-])${String(rel).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`).test(text)
+let listsFile = (text, rel) => new RegExp(`(?<![A-Za-z0-9_.-])${escapeRegExp(String(rel))}(?![A-Za-z0-9_-])`).test(text)
 
 
 //共用工具區(toolbox): 節點與做夢共用之工具集 = 一個資料夾 + 一份索引; **由做夢 agent 統籌擴建**(收集節點自報之可共用輔助、整併、驗證、寫入、維護索引)
@@ -39,7 +41,7 @@ let listsFile = (text, rel) => new RegExp(`(?<![A-Za-z0-9_.-])${String(rel).repl
  * opt 非一般物件、dir 非非空字串、其餘各項給了而無效(maxFileBytes、maxFiles 非正整數或其數字字串;checkFile、checkIndex、codeOf 非函數;exts 非字串陣列;indexFile 含路徑分隔;indexSeed、baselineFile 非字串)皆同步拋 invalid opt.<鍵>: must be …(固定訊息、不帶輸入值);未給(undefined 或 null)取預設。
  *
  * @param {Object} opt 輸入設定物件
- * @param {String} opt.dir 輸入共用工具區資料夾路徑
+ * @param {String} opt.dir 輸入共用工具區資料夾路徑(相對路徑以建立當下之工作目錄定案;baselineFile 亦同)
  * @param {String} [opt.indexFile='README.md'] 輸入索引檔名,預設'README.md'
  * @param {String} [opt.indexSeed=null] 輸入索引不存在時寫入之初始內容,預設null
  * @param {Array} [opt.exts=['.mjs','.md','.json','.txt']] 輸入允許之副檔名陣列,預設['.mjs','.md','.json','.txt']
@@ -81,6 +83,10 @@ let createToolbox = (opt) => {
     let checkIndex = fnOpt(o.checkIndex, 'opt.checkIndex')
     let codeOf = fnOpt(o.codeOf, 'opt.codeOf')
     let baselineFile = strOpt(rd, 'baselineFile', null)
+    //相對路徑於建立當下定案(規則 R-PKG-18; 建立後行程之工作目錄改變, 各方法仍作用於原處); 回傳之 dir 維持呼叫端所給之字串
+    let dirGiven = dir
+    dir = fsGetAbsPath(dir)
+    baselineFile = fsGetAbsPath(baselineFile)
     let hashOf = (buf) => crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12)
     let REWRITE_WHY = '已發布之檔於檔頭註解以外之內容不得改寫(要改行為請另存新檔名,如 _v2;檔頭註解可改);索引內對該檔之說明請一併復原'
 
@@ -290,7 +296,7 @@ let createToolbox = (opt) => {
         return { ok: files.every((f) => f.problems.length === 0) && issues.length === 0, files, issues }
     }
 
-    return { dir, indexFile, ensure, list, snapshot, diff, check, inspect, restoreFile }
+    return { dir: dirGiven, indexFile, ensure, list, snapshot, diff, check, inspect, restoreFile }
 }
 
 

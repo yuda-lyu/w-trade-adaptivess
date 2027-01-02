@@ -1,5 +1,9 @@
 import fs from 'fs'
 import path from 'path'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
+import fsGetAbsPath from 'wsemi/src/fsGetAbsPath.mjs'
+import fsReadJson from 'wsemi/src/fsReadJson.mjs'
+import fsRenameFileSafe from 'wsemi/src/fsRenameFileSafe.mjs'
 import iseint from 'wsemi/src/iseint.mjs'
 import isPidAlive from 'wsemi/src/isPidAlive.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
@@ -8,7 +12,7 @@ import strOneline from 'wsemi/src/strOneline.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import { createRsi, nodeIdOf, specHash, makeNode, peekRound, makePaths, effectiveCatalogOf } from '../engineApi.mjs'
 import { writeFileAtomic, sha } from '../engineProtocol.mjs'
-import { getSettings, readJson, writeJson, FD_ROOT, inputMsgOf } from '../cfg.mjs'
+import { getSettings, absSettingsOf, readJson, writeJson, FD_ROOT, inputMsgOf } from '../cfg.mjs'
 import { settingsKeysCheck } from '../cfgKeys.mjs'
 import { scoreOf, timePOf, timePassOf, timeMaxOf, timeMarkOf } from '../eval/score.mjs'
 import { pTextOf, TIME_STAT_VERSION } from '../eval/timeStat.mjs'
@@ -315,7 +319,7 @@ let formOf = (n) => (n && n.evidence && FORMS.includes(n.evidence.form) ? n.evid
  *
  * 組裝時讀取臂目錄之基底與評估帳本之 meta.json(settings.eval.ledgerDir;缺即拋錯,帳本之資料檔要到評估時才讀);後續之方法會派發 agent、起子行程與寫檔,不宜於文件範例中實跑。
  *
- * @param {Object} [st=getSettings()] 輸入設定物件,預設取 getSettings() 之結果
+ * @param {Object} [st=getSettings()] 輸入設定物件,預設取 getSettings() 之結果;其內之相對路徑以組裝當下之工作目錄定案,回傳之 records、arsi、toolbox 之路徑為絕對路徑,回傳之 st 為所給之物件
  * @param {Object} [inject={}] 輸入注入設定物件,預設{}
  * @param {Function} [inject.dispatch] 輸入派工器,測試可換為假 agent;未給則用 makeDispatch 依 st.agents 組成
  * @param {String} [inject.catalogFile] 輸入供 agent 閱讀之生效目錄之寫出位置,預設 arms/catalog.json
@@ -337,6 +341,10 @@ let makeProject = (st = getSettings(), inject = {}) => {
     //專案另加之禁區字樣(策略庫所在之專案夾名、settings.guard.forbidden): 操作掃描、共用工具區之逐檔檢查皆用同一組(見 verify.mjs 之 forbiddenPats)
     setGuardExtra(guardExtraOf(st))
 
+    //設定內之相對路徑以組裝當下之工作目錄定案(規則 R-PKG-18): 一輪可歷時數小時, 其間行程改變工作目錄不影響狀態根、文件與帳本之位置; 回傳之 st 仍為使用端所給之物件(stGiven)
+    let stGiven = st
+    st = absSettingsOf(st)
+
     let rel = (p) => path.relative(FD_ROOT, p).replace(/\\/g, '/')
     //nPhOf, 一組節點(已執行者)之相位數 = 各節點之評估結果實際所算者(raw.metrics 之 phases 或 op.eqYr.byPhase 之長度; 皆同者); 各節點不同或皆無此欄者取設定之 eval.phases 之長度(未給 = 評估器之預設 7)
     //phT, 相位數之寫法(排程第 547 項: 原寫死「七相位」): 帶節點(ns)者 = 說明該組節點之結果 ⇒ nPhOf(取實算); 不帶者 = 說明正本評估之設定(做夢任務書之填寫指引)⇒ 設定之長度; 等於預設者與寫死時逐字相同
@@ -350,12 +358,12 @@ let makeProject = (st = getSettings(), inject = {}) => {
         throw new Error('缺 arms/base.json(請先 node tools/buildCatalog.mjs)')
     }
     let catalog = effectiveCatalogOf(makePaths(st.rsi.root), baseCatalog)
-    let fpCatalogOut = inject.catalogFile || path.join(FD_ROOT, 'arms', 'catalog.json')
+    let fpCatalogOut = fsGetAbsPath(inject.catalogFile) || path.join(FD_ROOT, 'arms', 'catalog.json')
     let armById = new Map(catalog.arms.map((a) => [a.id, a]))
     let selectable = catalog.arms.filter((a) => a.selectable === true)
     let ledgerMeta = readJson(path.join(st.eval.ledgerDir, 'meta.json'))
     if (!ledgerMeta) {
-        throw new Error(`缺訂單帳本 ${st.eval.ledgerDir}(請先 node g_build.mjs)`)
+        throw new Error(`缺訂單帳本 ${stGiven.eval.ledgerDir}(請先 node g_build.mjs)`)
     }
     //設定之預檢(規則 R-EV-44): 評估時必被拒絕之設定(期間之界線與 eval.fitEnd 不在帳本之棒格線上、eval.trainFromStart 不合)於組裝時即拒絕 —— 免得整輪之派工皆因設定而失敗
     checkEvalSettings(st, ledgerMeta)
@@ -2460,10 +2468,12 @@ let makeProject = (st = getSettings(), inject = {}) => {
         catch (err) {}
     }
     //cleanFillTmp, 清除中斷留下之暫存檔: 檔名所帶之行程代號已不存在者(本行程與仍存活之行程之暫存檔不動); 只動補算夾與狀態根之 fill_state.json.tmp-*
+    //  代號不是有效之行程代號(0 或逾 2147483647)者不動(規則 R-PKG-16 ④): isPidAlive 對無效之代號亦回 false, 不能據以認定建立者已結束
     let cleanFillTmp = () => {
         let tmps = (dir, re) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []).map((f) => [dir, f, re.exec(f)]).filter((x) => x[2])
         for (let [dir, f, m] of [...tmps(path.join(st.rsi.root, FILL_DIR), /\.tmp-(\d+)(?:\.json)?$/), ...tmps(st.rsi.root, /^fill_state\.json\.tmp-(\d+)$/)]) {
-            if (Number(m[1]) !== process.pid && !isPidAlive(Number(m[1]))) {
+            let pid = Number(m[1])
+            if (iseint(pid, { use: 'int32', min: 1 }) && pid !== process.pid && !isPidAlive(pid)) {
                 rmQuiet(path.join(dir, f))
             }
         }
@@ -2757,7 +2767,8 @@ let makeProject = (st = getSettings(), inject = {}) => {
                         throw new Error(why)
                     }
                     row = postfitRowOf(o)
-                    fs.renameSync(fpOut, postfitFileOf(st.rsi.root, id))
+                    //目標被他行程短暫占用者重試至多 3 次(共約 0.3 秒); 仍不成者原檔不變, 記為暫時性失敗(訊息固定、不帶路徑)
+                    chkFsResult(fsRenameFileSafe(fpOut, postfitFileOf(st.rsi.root, id), { overwrite: true }), 'can not write postfit result file')
                     res.postfit = 'ok'
                 }
                 catch (err) {
@@ -2765,7 +2776,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
                     rmQuiet(fpOut)
                     res.postfit = 'failed'
                     kinds.push(failKindOf(rr, o))
-                    errs.push(`求解窗後段:${cutText(String(why || (o && o.error) || (rr && rr.error) || (err && err.message) || `離開碼 ${rr ? rr.code : '—'}`).split('\n')[0], 200)}`)
+                    errs.push(`求解窗後段:${cutText(String(why || (o && o.error) || (rr && rr.error) || getErrorMessage(err) || `離開碼 ${rr ? rr.code : '—'}`).split('\n')[0], 200)}`)
                 }
             }
             let got = {}
@@ -3484,7 +3495,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
     }
     //openRoundOf, 該輪是否仍開著(2026-12-12; 引擎 w-recursi 之輪內續跑之開輪檔): 輪夾有 plan.json(帶 resumable v1 與 items)而無 summary.json ⇒ { round }; 否則 null
     //  與引擎之開輪判定(loop/resume.mjs 之 openRoundOf; 未匯出)同一條件 ⇒ 引擎接手與結案之對象即此; 未以 cfg.resume 開之舊輪(plan.json 無 resumable)不算開著(其補做夢照 R-RUN-6)
-    //  嚴格讀(讀不到不等於無): plan.json 不存在 ⇒ null; 讀不到(非不存在)或非 JSON ⇒ 拋 code RSI_ROUND_UNREADABLE(訊息只帶輪夾與檔名, 同引擎之口徑)
+    //  嚴格讀(讀不到不等於無; wsemi fsReadJson 之 state): plan.json 不存在 ⇒ null; 讀不到(非不存在)或非 JSON ⇒ 拋 code RSI_ROUND_UNREADABLE(訊息只帶輪夾與檔名, 同引擎之口徑); 檔首之 BOM 略過(同引擎)
     //  round 非正整數 ⇒ null(尚無輪次)
     let openRoundOf = (round) => {
         if (!Number.isSafeInteger(round) || round <= 0) {
@@ -3495,23 +3506,15 @@ let makeProject = (st = getSettings(), inject = {}) => {
             return null
         }
         let where = `${roundName(round)}/plan.json`
-        let text = null
-        try {
-            text = fs.readFileSync(path.join(fd, 'plan.json'), 'utf8')
+        let r = fsReadJson(path.join(fd, 'plan.json'))
+        if (r.state === 'missing') {
+            return null
         }
-        catch (err) {
-            if (err && err.code === 'ENOENT') {
-                return null
-            }
-            throw Object.assign(new Error(`輪之開結判定:讀不到 ${where}(${(err && err.code) || 'error'})`), { code: 'RSI_ROUND_UNREADABLE' })
+        if (r.error) {
+            let why = r.state === 'corrupt' ? `${where} 非 JSON(檔已損毀;不當作已結束)` : `讀不到 ${where}(${r.error.code || 'error'})`
+            throw Object.assign(new Error(`輪之開結判定:${why}`), { code: 'RSI_ROUND_UNREADABLE' })
         }
-        let pj = null
-        try {
-            pj = JSON.parse(text)
-        }
-        catch (err) {
-            throw Object.assign(new Error(`輪之開結判定:${where} 非 JSON(檔已損毀;不當作已結束)`), { code: 'RSI_ROUND_UNREADABLE' })
-        }
+        let pj = r.success
         let ok = pj && typeof pj === 'object' && pj.resumable && typeof pj.resumable === 'object' && pj.resumable.v === 1 && Array.isArray(pj.items)
         return ok ? { round } : null
     }
@@ -3866,7 +3869,7 @@ let makeProject = (st = getSettings(), inject = {}) => {
         return { ok: true }
     }
 
-    return { st, rsi, arsi, records, toolbox, typeOf, setDirectionTypes, domain, catalog, selectable, run, monitor, idOf, taskFor, writeBoard, isBoardFailed: () => boardFailed, isStoreFailed: () => storeFailed, writeCatalogFile, writeSearchMap, validatePending, reverifyAll, extFill, fill, fillPlanOf, fillParOf, rescanTraces, refreshEvalHints, rescanSideFlow, pendingDream, redream, addNode, openRoundOf, requestDreamOnly, pendingReauditIds, claimedNodeIds, inactiveArmsOf, offDefArmsOf, migrateDocs, annotateDream, closeFrontier, rearmFrontier, proposeDirection, exposureOf: exposureOfNode, exposureOn: expCfg !== null, memberCheck: mcfg, hasContent: hasContentNode, rankBy, gaugeDualOf: formGate ? gaugeMainOf : gaugeDualOf, gaugeClueOf, formOf, formGate, backfill, sideReadOfTree, pickStore: () => buildPickStore(st), setStatus, getState, setState, log, envKey, layerOfSpec }
+    return { st: stGiven, rsi, arsi, records, toolbox, typeOf, setDirectionTypes, domain, catalog, selectable, run, monitor, idOf, taskFor, writeBoard, isBoardFailed: () => boardFailed, isStoreFailed: () => storeFailed, writeCatalogFile, writeSearchMap, validatePending, reverifyAll, extFill, fill, fillPlanOf, fillParOf, rescanTraces, refreshEvalHints, rescanSideFlow, pendingDream, redream, addNode, openRoundOf, requestDreamOnly, pendingReauditIds, claimedNodeIds, inactiveArmsOf, offDefArmsOf, migrateDocs, annotateDream, closeFrontier, rearmFrontier, proposeDirection, exposureOf: exposureOfNode, exposureOn: expCfg !== null, memberCheck: mcfg, hasContent: hasContentNode, rankBy, gaugeDualOf: formGate ? gaugeMainOf : gaugeDualOf, gaugeClueOf, formOf, formGate, backfill, sideReadOfTree, pickStore: () => buildPickStore(st), setStatus, getState, setState, log, envKey, layerOfSpec }
 }
 
 

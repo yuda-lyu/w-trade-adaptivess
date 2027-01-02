@@ -272,7 +272,8 @@ describe('庫況體檢(libStats 與 tools/libCheck.mjs)', function () {
             //節或路徑欄不合者(排程第 611 項 ①: 經 settingsOrExit, 與各進入檔、工具同一入口): 印 `ERROR invalid settings.<節或欄>: must be …`(原: 同為上列之固定訊息)
             ['缺 eval 欄位', mkRoot('setNoEval', (fp) => fs.writeFileSync(fp, JSON.stringify({ rsi: { root: './rsi' }, records: {}, dispatch: {} }), 'utf8')), 'ERROR invalid settings.eval: must be an object\n'],
             ['缺 records 欄位', mkRoot('setNoRec', (fp) => fs.writeFileSync(fp, JSON.stringify({ ...settingsOf(), records: undefined }), 'utf8')), 'ERROR invalid settings.records: must be an object\n'],
-            ['records 有不認得之鍵(R-EV-65; 本工具不經 makeProject)', mkRoot('setBadKey', (fp) => fs.writeFileSync(fp, JSON.stringify({ ...settingsOf(), records: { workDir: './rsi/work', secretKeyXyz: './x' } }), 'utf8')), 'ERROR invalid settings.records: must only have keys nodeDir, dreamDir, trashDir, workDir, toolboxDir\n'],
+            ['records 有不認得之鍵(R-EV-65; 本工具不經 makeProject)', mkRoot('setBadKey', (fp) => fs.writeFileSync(fp, JSON.stringify({ ...settingsOf(), records: { workDir: './rsi/work', secretKeyXyz: './secret-token-xyz' } }), 'utf8')), 'ERROR invalid settings.records: must only have keys nodeDir, dreamDir, trashDir, workDir, toolboxDir (unknown key: secretKeyXyz)\n'],
+            ['records 之不認得之鍵不是識別字 ⇒ 不指出該鍵', mkRoot('setBadKey2', (fp) => fs.writeFileSync(fp, JSON.stringify({ ...settingsOf(), records: { 'workDir': './rsi/work', 'secret-token-xyz': './x' } }), 'utf8')), 'ERROR invalid settings.records: must only have keys nodeDir, dreamDir, trashDir, workDir, toolboxDir\n'],
         ]
         for (let [what, r, want] of cases) {
             for (let args of [[], ['--json']]) {
@@ -280,7 +281,7 @@ describe('庫況體檢(libStats 與 tools/libCheck.mjs)', function () {
                 assert.equal(x.status, 2, `${what} ${args.join(' ')}: ${x.stdout}${x.stderr}`)
                 assert.strictEqual(x.stdout, want === undefined ? msgOf(r) : want, what)
                 assert.equal(x.stderr, '', `${what}: 無例外堆疊`)
-                assert(!x.stdout.includes('secret-token-xyz'), `${what}: 不回顯設定之內容`)
+                assert(!x.stdout.includes('secret-token-xyz'), `${what}: 不回顯設定之值與識別字以外之鍵名`)
             }
         }
         //不合之參數先於讀設定檢查(訊息為參數之訊息); agent 之拒跑先於一切

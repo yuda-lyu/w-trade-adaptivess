@@ -19,7 +19,6 @@ describe('執行鎖之協定(R-RUN-20)', function () {
     let fpLock
     let kids
     let restores
-    let WIN = process.platform === 'win32'
     let OTHER = 987654321 //假裝「另一個呼叫者」之 pid(只用於 opt.pid)
     let NULLS = { pid: null, startedAt: null, beatAt: null }
     let hash16 = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16)
@@ -92,6 +91,31 @@ describe('執行鎖之協定(R-RUN-20)', function () {
             f()
         }
         return fs.readFileSync(fpLock, 'utf8')
+    }
+    //procsAs, 以替身回覆「列出行程」之子指令: on() 回 [[pid, 映像名], …], 或整個回傳物件(逾時、起不來者); 回各次呼叫之選項
+    //  查名稱經 wsemi 之 execProcessList(同步模式), 於呼叫時才取 child_process 之 spawnSync; 輸出之格式同其所解析者: Windows 之映像名以 UTF-16 碼元列出, 其他平台為 ps 之列
+    //  模組物件只供替換函數(逾時且已輸出一部分者無法以真行程重現); 本檔起子行程一律用上方具名匯入者, 使守門掃得到(R-OPS-1)
+    let CP = process.getBuiltinModule('child_process')
+    let listText = (rows) => {
+        if (process.platform === 'win32') {
+            return ['WSEMI-PROCLIST-BEGIN api', ...rows.map(([pid, name]) => `${pid} 1 134000000000000000 1000 10000 ${Array.from(name, (c) => c.charCodeAt(0)).join(',')}`), `WSEMI-PROCLIST-END ${rows.length}`].join('\r\n')
+        }
+        return rows.map(([pid, name]) => `${pid} 1 1000 00:00:01 Fri Jan  1 00:00:00 2027 ${name}\n`).join('')
+    }
+    let procsAs = (on) => {
+        let orig = CP.spawnSync
+        let opts = []
+        CP.spawnSync = (prog, args, o) => {
+            opts.push(o)
+            let r = on()
+            return Array.isArray(r) ? { status: 0, stdout: Buffer.from(listText(r)) } : r
+        }
+        syncBuiltinESMExports()
+        restores.push(() => {
+            CP.spawnSync = orig
+            syncBuiltinESMExports()
+        })
+        return opts
     }
     //freeze, 固定現在時刻(只供與鎖檔內之時刻、修改時刻比對)
     let freeze = (ms) => setProp(Date, 'now', () => ms)
@@ -403,6 +427,7 @@ describe('執行鎖之協定(R-RUN-20)', function () {
                 return orig(a, b)
             })
             let waits = clock()
+            procsAs(() => [[OTHER, 'other.exe'], [process.pid, 'Mine.exe']])
             let asked = []
             let isSameProgram = (name) => {
                 asked.push(name)
@@ -410,11 +435,9 @@ describe('執行鎖之協定(R-RUN-20)', function () {
             }
             let r = acquireRunLock(fpLock, { pid: OTHER, isSameProgram })
             unwrap()
-            assert.deepEqual([r.ok, waits.length, asked.length], [true, 20, 1])
+            assert.deepEqual([r.ok, waits.length], [true, 20])
+            assert.deepEqual(asked, ['mine.exe'], '只查一次; 所查者為保護檔所記之 pid')
             assert.deepEqual(links, [fpLock, guardOf(text), guardOf(guard)])
-            if (WIN) {
-                assert.equal(asked[0], path.basename(process.execPath).toLowerCase(), '所查者為保護檔所記之 pid')
-            }
             assert.equal(read().pid, OTHER)
             assert.deepEqual(names(), ['round.lock'])
         })
@@ -996,33 +1019,58 @@ describe('執行鎖之協定(R-RUN-20)', function () {
             r.release()
         })
 
-        ;(WIN ? it : it.skip)('查行程名稱(tasklist)帶 10 秒時限;逾時或起不來 ⇒ 視為仍持有,不接手', () => {
+        it('查行程名稱帶 10 秒時限、不開視窗;逾時、起不來、清單內無該 pid 或其名稱為空 ⇒ 視為仍持有,不接手;他程式 ⇒ 未執行;node(不分大小寫)⇒ 執行中', () => {
             put({ pid: process.pid, token: 'x', startedAt: 's', beatAt: 'b' })
-            //模組物件只供替換函數(逾時且已輸出一部分者無法以真行程重現); 本檔起子行程一律用上方具名匯入者, 使守門掃得到(R-OPS-1)
-            let cp = process.getBuiltinModule('child_process')
-            let orig = cp.spawnSync
-            let calls = []
+            let free = { running: false, stale: false, pid: process.pid, startedAt: 's', beatAt: 'b' }
             let ret
-            cp.spawnSync = (...args) => {
-                calls.push(args)
-                return ret
+            let opts = procsAs(() => ret)
+            //逾時者可能已輸出一部分: 不採
+            ret = { status: 0, stdout: Buffer.from(listText([[process.pid, 'other.exe']])), error: Object.assign(new Error('x'), { code: 'ETIMEDOUT' }) }
+            assert.equal(acquireRunLock(fpLock, { pid: OTHER }).why, 'running')
+            assert.equal(peekRunLock(fpLock).running, true)
+            assert.deepEqual(opts.map((o) => [o.timeout, o.windowsHide]), [[10000, true], [10000, true]])
+            for (let [rows, want] of [
+                [{ status: null, error: Object.assign(new Error('x'), { code: 'ENOENT' }) }, { ...free, running: true }],
+                [[[OTHER, 'other.exe']], { ...free, running: true }],
+                [[[OTHER, 'other.exe'], [process.pid, '']], { ...free, running: true }],
+                [[[OTHER, 'node.exe'], [process.pid, 'other.exe']], free],
+                [[[OTHER, 'other.exe'], [process.pid, 'Node.EXE']], { ...free, running: true }],
+            ]) {
+                ret = rows
+                assert.deepEqual(peekRunLock(fpLock), want, JSON.stringify(rows))
             }
-            syncBuiltinESMExports()
-            try {
-                //逾時者可能已輸出一部分: 不採
-                ret = { error: Object.assign(new Error('x'), { code: 'ETIMEDOUT' }), stdout: '"other.exe","1"' }
-                assert.equal(acquireRunLock(fpLock, { pid: OTHER }).why, 'running')
-                assert.equal(peekRunLock(fpLock).running, true)
-                assert.deepEqual(calls, Array(2).fill(['tasklist', ['/FI', `PID eq ${process.pid}`, '/FO', 'CSV', '/NH'], { windowsHide: true, encoding: 'utf8', timeout: 10000 }]))
-                ret = { stdout: '"other.exe","1"' }
-                assert.deepEqual(peekRunLock(fpLock), { running: false, stale: false, pid: process.pid, startedAt: 's', beatAt: 'b' })
-                ret = { stdout: '"Node.EXE","1"' }
-                assert.equal(peekRunLock(fpLock).running, true)
+        })
+
+        it('查行程名稱之真實查詢(不用替身):鎖檔所記為執行中之 node ⇒ 所得為其映像名(查詢逾時者為 null),視為執行中', () => {
+            put({ pid: process.pid, token: 'x', startedAt: 's', beatAt: 'b' })
+            let asked = []
+            let r = peekRunLock(fpLock, {
+                isSameProgram: (name) => {
+                    asked.push(name)
+                    return true
+                },
+            })
+            assert.equal(r.running, true)
+            assert.equal(asked.length, 1)
+            assert.ok([path.basename(process.execPath).toLowerCase(), null].includes(asked[0]), String(asked[0]))
+            assert.equal(peekRunLock(fpLock).running, true)
+        })
+
+        it('Linux 上主執行緒名一律為 MainThread(Node 24 起):以執行檔名辨認 ⇒ node 為執行中、他程式為未執行;讀不到執行檔名者不能辨認 ⇒ 視為仍持有,不接手', () => {
+            let text = put({ pid: process.pid, token: 'x', startedAt: 's', beatAt: 'b' })
+            let link
+            setProp(process, 'platform', 'linux')
+            wrap('readFileSync', (orig, fp, ...args) => (fp === `/proc/${process.pid}/comm` ? 'MainThread\n' : orig(fp, ...args)))
+            wrap('readlinkSync', (orig, fp) => (fp === `/proc/${process.pid}/exe` ? link() : fail('ENOENT')))
+            procsAs(() => [[1, 'systemd'], [process.pid, 'MainThread']])
+            for (let f of [() => '/usr/bin/node', () => '/opt/node-v26/bin/node (deleted)', () => fail('EACCES')]) {
+                link = f
+                assert.equal(peekRunLock(fpLock).running, true, String(f))
+                assert.equal(acquireRunLock(fpLock, { pid: OTHER }).why, 'running', String(f))
+                assert.equal(fs.readFileSync(fpLock, 'utf8'), text, '鎖檔未動')
             }
-            finally {
-                cp.spawnSync = orig
-                syncBuiltinESMExports()
-            }
+            link = () => '/usr/bin/python3.12'
+            assert.equal(peekRunLock(fpLock).running, false)
         })
     })
 
@@ -1042,7 +1090,7 @@ describe('執行鎖之協定(R-RUN-20)', function () {
                 sleep: async (ms) => seq.push(ms),
                 readEvents: () => (++nRead >= evAt ? [{ at: now(), event: 'run-done' }] : []),
                 peekRunLock: (...args) => {
-                    assert.deepEqual(args, ['l'])
+                    assert.deepEqual(args, [path.resolve('l')], '相對路徑以呼叫當下之工作目錄定案(R-PKG-18)')
                     return { running: locks[Math.min(nPeek++, locks.length - 1)], pid: 1 }
                 },
                 existsSync: () => true,

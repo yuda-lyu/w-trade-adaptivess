@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { spawn } from 'child_process'
+import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import { P, FD_ROOT, cliMsgOf } from '../cfg.mjs'
 import { peekRunLock } from '../arsi/runner.mjs'
 import { shownOf } from '../arsi/roundLock.mjs'
@@ -40,8 +41,8 @@ if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name) || /^(con|prn|aux|nul|com[1-9
     console.log('invalid log name: must be 1 to 64 letters, digits, "-" or "_" (starting with a letter or digit; not a reserved device name)')
     process.exit(2)
 }
-//專案根(環境變數 ARSI_ROOT 或工作目錄)須為既有之資料夾(K7; 原: 指到不存在之資料夾時逕自建出 rsi/logs 於其下, 留下一個只有日誌夾之假專案根)
-if (!(fs.existsSync(FD_ROOT) && fs.statSync(FD_ROOT).isDirectory())) {
+//專案根(環境變數 ARSI_ROOT 或工作目錄)須為既有之資料夾或指向資料夾之連結(K7; 原: 指到不存在之資料夾時逕自建出 rsi/logs 於其下, 留下一個只有日誌夾之假專案根)
+if (!fsIsFolder(FD_ROOT, { followLink: true })) {
     console.log('invalid ARSI_ROOT: must be an existing directory')
     process.exit(2)
 }

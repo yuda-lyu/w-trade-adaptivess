@@ -410,6 +410,15 @@ describe('命令列旗標與位置引數之值之檢測(排程第 607 項)', fun
             }
         })
 
+        it('dreamProfile: 時間軸列各個 5 分鐘段之首個呼叫 —— 分鐘數、類別、壓成一行並截至 140 字之指令或路徑', () => {
+            let d = mkRoot('dtimeline')
+            let line = (min, name, input) => JSON.stringify({ timestamp: new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString(), message: { content: [{ type: 'tool_use', name, input }] } })
+            put(d, 'rsi/work/dream_r001/agent.log', [line(0, 'Bash', { command: 'echo a\n  b\tc' }), line(1, 'Bash', { command: 'echo second' }), line(6, 'Read', { file_path: 'x'.repeat(200) })].join('\n'))
+            let r = run('src/tools/dreamProfile.mjs', [], d)
+            assert.strictEqual(r.code, 0, `${r.out.slice(0, 200)} ${r.err.slice(0, 200)}`)
+            assert.deepStrictEqual(r.out.split('每 5 分鐘之首個呼叫:\n')[1].split('\n'), ['  +0 分 其他指令: echo a b c', `  +5 分 讀檔: ${'x'.repeat(140)}`])
+        })
+
         it('scanCheck: 每個節點 id 前綴須至少命中一個節點 ⇒ 否則離開碼 2、固定訊息(原: 未命中者靜默略過而印「與節點文件不同者 0 份」, 看似全部相同); 全部命中者照常', () => {
             let d = mkRoot('scanc')
             put(d, 'rsi/records/nodes/abcdef0123456789.json', JSON.stringify({ nodeId: 'abcdef0123456789', round: 1, attempt: 1, spec: { arms: ['A01_nt'] } }))

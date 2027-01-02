@@ -2,9 +2,10 @@ import assert from 'assert/strict'
 import fs from 'fs'
 import path from 'path'
 import { createRequire } from 'module'
-import { cutText } from '../src/arsi/cutText.mjs'
+import { cutText, cutLine } from '../src/arsi/cutText.mjs'
 import { errTextOf } from '../src/arsi/dispatchers.mjs'
 import { infoOf } from '../src/domain/pickStore.mjs'
+import { scanTrace, deniedHalt } from '../src/domain/verify.mjs'
 import { loadLedger } from '../src/eval/ledger.mjs'
 import { FD_ROOT, makeTmp, writeSynthLedger, makeTrainEvaluator } from './tools/synthLedger.mjs'
 
@@ -33,6 +34,11 @@ describe('截短外來文字(規則 R-REC-59)', function () {
             }
             assert.ok(nCut > 100, `鑑別前提: 切點在代理對中間者 ${nCut} 次`)
         })
+        it('壓成單行者(cutLine): 連續空白(換行、Tab、全形空格)壓成一個半形空格、去頭尾空白後才截;非字串為空字串;切點在代理對中間者該對不取', () => {
+            assert.deepEqual([cutLine('  ls\n  -la ', 20), cutLine('  ls\n  -la ', 4), cutLine('a\t\u3000\r\nb', 9), cutLine(' \n ', 9)], ['ls -la', 'ls -', 'a b', ''])
+            assert.deepEqual([undefined, null, 12, {}].map((v) => cutLine(v, 9)), ['', '', '', ''])
+            assert.deepEqual([cutLine(' ab😀c', 3), cutLine(' ab😀c', 4)], ['ab', 'ab😀'])
+        })
     })
 
     describe('② 各站點之輸出', () => {
@@ -59,6 +65,57 @@ describe('截短外來文字(規則 R-REC-59)', function () {
             let text = JSON.stringify(d)
             assert.ok(!/[\ud800-\udfff]|\\ud[89a-f]/i.test(text), '沒有半個代理對')
             assert.deepEqual([200, 120].map((n) => text.includes(`"${'a'.repeat(n - 1)}"`)), [true, true])
+        })
+        it('操作稽核之指令與工作階段結尾被拒之呼叫: 壓成單行並去頭尾空白後才截(160 / 120 字); 截短處為代理對者整個不取', () => {
+            let wd = path.join(t.dir, 'rsi', 'work', 'n1')
+            fs.mkdirSync(wd, { recursive: true })
+            let fp = path.join(wd, 'agent_a1.log')
+            let evt = (command, state) => JSON.stringify({ type: 'tool_use', part: { tool: 'bash', state: { status: 'completed', input: { command }, ...state } } })
+            //zone, 一個指令之禁區項(回測期工具)之指令文字
+            let zone = (command) => {
+                fs.writeFileSync(fp, `${evt(command)}\n`, 'utf8')
+                let { issues } = scanTrace({ workDir: wd, logFile: fp, privateRoot: path.join(t.dir, 'priv-zone'), root: t.dir, writeRoots: [wd], workRoot: path.join(t.dir, 'rsi', 'work'), nodeRules: true })
+                return issues.filter((s) => s.startsWith('觸及禁區: 回測期工具 g_backtest')).map((s) => s.slice(s.indexOf(': ', 6) + 2))
+            }
+            assert.deepEqual(zone(' \n cat   g_backtest.mjs\n\t| wc  '), ['cat g_backtest.mjs | wc'])
+            let head = 'cat g_backtest.mjs '
+            assert.deepEqual(zone(`  ${head}${'y'.repeat(159 - head.length)}😀z`), [`${head}${'y'.repeat(159 - head.length)}`])
+            let denied = { status: 'error', error: 'The user rejected permission to use this specific tool call.' }
+            //  沒有路徑與指令者之 target 為空字串
+            for (let [command, target] of [['  rm\n x ', 'rm x'], [` rm ${'y'.repeat(116)}😀z`, `rm ${'y'.repeat(116)}`], [undefined, '']]) {
+                fs.writeFileSync(fp, `${evt(command, denied)}\n`, 'utf8')
+                assert.deepEqual(deniedHalt(fp), { tool: 'bash', target })
+            }
+        })
+        it('操作稽核各類命中所附之原文:指令者附指令,其他工具者附其路徑或樣式,皆截至 160 字', () => {
+            let root = t.dir
+            let wd = path.join(root, 'rsi', 'work', 'n2')
+            fs.mkdirSync(wd, { recursive: true })
+            let fp = path.join(wd, 'agent_a1.log')
+            //noted, 一個工具呼叫之某類命中所附之原文(以 head 起首之項; 無此項回 null)
+            let noted = (head, tool, input) => {
+                fs.writeFileSync(fp, `${JSON.stringify({ type: 'tool_use', part: { tool, state: { status: 'completed', input } } })}\n`, 'utf8')
+                let { issues } = scanTrace({ workDir: wd, logFile: fp, privateRoot: path.join(root, 'priv-zone'), root, writeRoots: [wd], workRoot: path.join(root, 'rsi', 'work'), nodeRules: true, stateRoot: path.join(root, 'rsi') })
+                let s = issues.find((x) => x.startsWith(head))
+                return s === undefined ? null : s.slice(head.length)
+            }
+            let long = (head) => `${head}${'y'.repeat(200)}`
+            let logs = '觸及禁區: 迴圈之日誌 rsi/logs(指令或路徑): '
+            let zone = '觸及禁區: 回測期重放 / 迴圈驗證之程式(指令或路徑): '
+            //指令本身之命中
+            assert.equal(noted(logs, 'bash', { command: long('cat rsi/logs/a.log ') }), long('cat rsi/logs/a.log ').slice(0, 160))
+            //切換目錄後解析而得之字之命中
+            let resolved = noted(logs, 'bash', { command: `cd rsi && cat logs/${'y'.repeat(200)}.log` })
+            assert.deepEqual([resolved && resolved.length, !!resolved && resolved.includes('rsi/logs/yyy')], [160, true], resolved)
+            //萬用字元涵蓋禁區之檔: 指令者附指令; 無指令者附路徑欄, 無路徑欄者附樣式
+            assert.equal(noted(zone, 'bash', { command: 'cat src/domain/ver*' }), 'cat src/domain/ver*')
+            assert.equal(noted(zone, 'glob', { pattern: 'src/domain/ver*' }), 'src/domain/ver*')
+            assert.equal(noted(zone, 'glob', { path: 'src/domain', pattern: 'ver*' }), 'src/domain')
+            //他節點之工作夾、寫到工作夾外、遞迴列出狀態根
+            assert.equal(noted('存取其他節點之工作夾(other1): ', 'bash', { command: long('cat rsi/work/other1/x ') }), long('cat rsi/work/other1/x ').slice(0, 160))
+            let out = path.join(root, 'outside', 'a.txt')
+            assert.equal(noted('寫到工作夾外(outside/a.txt): ', 'write', { filePath: out, content: 'x' }), cutLine(out, 160))
+            assert.equal(noted('存取其他節點之工作夾(遞迴列出狀態根): ', 'glob', { path: 'rsi', pattern: '**/*' }), 'rsi')
         })
         it('評估器記入之擴充診斷錯誤: 截短處為代理對者整個不取', () => {
             writeSynthLedger(t.dir, { n: 20, nBars: 1200, seed: 5 })

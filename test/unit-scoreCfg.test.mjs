@@ -48,7 +48,7 @@ describe('settings.score.* 之取值與檢測(R-EV-55)', function () {
                 assert.deepEqual(evalScoreOf(s), D, JSON.stringify(s))
             }
             assert.deepEqual(evalScoreOf({ ...SC, sideFlow: { hi: 'x' } }), D)
-            assert.throws(() => evalScoreOf({ ...SC, extra: 1 }), (err) => err.message === 'invalid score: must only have keys ladder1, ladder2, ladder3, freqBands, sideFlow')
+            assert.throws(() => evalScoreOf({ ...SC, extra: 1 }), (err) => err.message === 'invalid score: must only have keys ladder1, ladder2, ladder3, freqBands, sideFlow (unknown key: extra)')
             assert.deepEqual(Object.keys(EVAL_SCORE), ['ladder1', 'ladder2', 'ladder3'])
             //與參考設定(套件根之 settings.json)一致
             let ref = JSON.parse(fs.readFileSync(path.join(FD_ROOT, 'settings.json'), 'utf8')).score

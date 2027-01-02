@@ -1,4 +1,5 @@
 import fs from 'fs'
+import fsGetAbsPath from 'wsemi/src/fsGetAbsPath.mjs'
 import getTrace from 'wsemi/src/getTrace.mjs'
 import { readEvents as readEventsDef, peekRunLock as peekRunLockDef } from './runner.mjs'
 
@@ -14,6 +15,9 @@ import { readEvents as readEventsDef, peekRunLock as peekRunLockDef } from './ru
 let CODE = { 'run-done': 0, 'run-failed': 1, 'skipped': 3 }
 let RECHECK_MS = 1500
 let waitRunEnd = async ({ fpEvents, fpLock, since, timeoutMs, pollMs, sleep = null, now = Date.now, readEvents = readEventsDef, peekRunLock = peekRunLockDef, existsSync = fs.existsSync, print = console.log, onTrace = null }) => {
+    //相對路徑以呼叫當下之工作目錄定案(規則 R-PKG-18): 每次輪詢皆重讀兩檔, 等待期間行程改變工作目錄不得讀到他處之同名檔
+    fpEvents = fsGetAbsPath(fpEvents)
+    fpLock = fsGetAbsPath(fpLock)
     let trace = getTrace({ onTrace })
     let sleepFn = typeof sleep === 'function' ? sleep : (ms) => new Promise((resolve) => setTimeout(resolve, ms))
     let t0 = now()

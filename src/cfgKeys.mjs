@@ -76,7 +76,7 @@ let SETTINGS_KEYS = {
 }
 
 /**
- * 設定物件各節之鍵名之檢查:source、eval、periods、score、backtest、rsi、records、dispatch、resources、guard 及其下各層有不認得之鍵者拋 invalid <節>: must only have keys …(列出認得之鍵名,不列輸入之鍵與值);
+ * 設定物件各節之鍵名之檢查:source、eval、periods、score、backtest、rsi、records、dispatch、resources、guard 及其下各層有不認得之鍵者拋 invalid <節>: must only have keys …(列出認得之鍵名,末尾另指出第一個不認得之鍵〔限 32 字元以內之識別字〕,不列其值);
  * 節不是一般物件者不在此處理(由各取用處檢查);最外層之鍵、agents、rsi.budget 與 profile 不在此檢查
  *
  * @param {Object} st 輸入設定物件

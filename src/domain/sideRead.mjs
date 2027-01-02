@@ -1,4 +1,5 @@
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
+import rollingCorr from 'w-statistic/src/rollingCorr.mjs'
 import { phaseText } from '../eval/cfgNum.mjs'
 import { rsiNumOf } from '../arsi/rsiNums.mjs'
 
@@ -49,7 +50,7 @@ let sideReadCfgOf = (v) => {
  * 全樹之側別讀數(純函數;規則 R-REC-50)
  *
  * rows 之每列 { id, sel, longRatio, mean, key }:sel = 選集指紋(相同者只取先出現之一列 = 相異之成品),longRatio = 回測期之選集之做多比例,mean = 七相位平均,key = 排序鍵(非有限數值者排在最後);longRatio 與 mean 皆為有限數值之列才計。
- * 相異之列少於 cfg.minNodes 或 cfg 為 null 回 null。r = Pearson 相關(任一變異數為 0 ⇒ null,不據以警示);前 cfg.top 名依 key 由高至低(同值依 id)。
+ * 相異之列少於 cfg.minNodes 或 cfg 為 null 回 null。r = Pearson 相關(longRatio 或 mean 全部相同 ⇒ null,不據以警示);前 cfg.top 名依 key 由高至低(同值依 id)。
  *
  * @param {Array<Object>} rows 輸入候選之列(呼叫端已去掉未執行、被否決與別名者)
  * @param {Object|null} cfg 輸入 sideReadCfgOf 之結果
@@ -78,17 +79,9 @@ let sideReadOf = (rows, cfg) => {
         return null
     }
     let n = xs.length
-    let mx = xs.reduce((s, x) => s + x.longRatio, 0) / n
-    let my = xs.reduce((s, x) => s + x.mean, 0) / n
-    let sxy = 0
-    let sxx = 0
-    let syy = 0
-    for (let x of xs) {
-        sxy += (x.longRatio - mx) * (x.mean - my)
-        sxx += (x.longRatio - mx) ** 2
-        syy += (x.mean - my) ** 2
-    }
-    let r = sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : null
+    //窗 = 全部之列 ⇒ 末值即單一組之相關係數; 任一欄全部相同者得 NaN(不以變異數是否大於 0 判: 平均之捨入會使相同之值留下殘值, 兩欄皆同時得 ±1)
+    let rw = rollingCorr(xs.map((x) => x.longRatio), xs.map((x) => x.mean), { window: n })[n - 1]
+    let r = Number.isNaN(rw) ? null : rw
     let kv = (x) => (Number.isFinite(x.key) ? x.key : -Infinity)
     let top = xs.slice().sort((a, b) => (kv(b) - kv(a)) || (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0))).slice(0, cfg.top)
     let lrs = top.map((x) => x.longRatio)

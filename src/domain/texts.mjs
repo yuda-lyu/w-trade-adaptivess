@@ -1,10 +1,11 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import fsGetAbsPath from 'wsemi/src/fsGetAbsPath.mjs'
 import mdQuote from 'wsemi/src/mdQuote.mjs'
 import mdTable from 'wsemi/src/mdTable.mjs'
 import strOneline from 'wsemi/src/strOneline.mjs'
-import { readJson } from '../cfg.mjs'
+import { readJson, absSettingsOf } from '../cfg.mjs'
 import { roundName, armProposalLine, FORMS, armKeyOf } from '../arsi/records.mjs'
 import { TRIALS } from './briefTrials.mjs'
 import { libSizeText, periodLenText, cadenceOf, nullDrawsOf, phaseCountOf, phaseText, horizonsOf, dateOf } from './factsText.mjs'
@@ -107,7 +108,7 @@ let guideText = (FD_ROOT, g) => {
  * 建立本專案之任務書文字產生器(節點與做夢),供通用流程件 src/arsi/arsi.mjs 使用;文內路徑皆為相對專案根
  *
  * @param {Object} opt 輸入設定物件
- * @param {Object} opt.st 輸入設定物件(getSettings 之結果),讀取 st.rsi、st.eval、st.score、st.periods 等
+ * @param {Object} opt.st 輸入設定物件(getSettings 之結果),讀取 st.rsi、st.eval、st.score、st.periods 等;其內之相對路徑與 FD_ROOT 以建立當下之工作目錄定案
  * @param {String} opt.FD_ROOT 輸入專案根路徑
  * @param {Integer} [opt.nStrategies] 輸入策略庫之隻數(任務書之規模之寫法),預設未給(讀評估帳本之 meta.json 之 nStrategies;皆無則任務書略去隻數)
  * @returns {Object} 回傳 { nodeBrief, nodePrompt, nodeTemplate, dreamBrief, dreamPrompt, dreamTemplate, ladderText }:節點任務書文字、節點提示句、節點文件範本、做夢任務書文字、做夢提示句、做夢文件範本、階梯說明文字
@@ -115,6 +116,9 @@ let guideText = (FD_ROOT, g) => {
  * let texts = makeTexts({ st, FD_ROOT })
  */
 let makeTexts = ({ st, FD_ROOT, nStrategies }) => {
+    //相對路徑以建立當下之工作目錄定案(規則 R-PKG-18): 任務書於其後逐次產生, 共同儲存區之有無與文內之相對路徑皆以此為準
+    st = absSettingsOf(st)
+    FD_ROOT = fsGetAbsPath(FD_ROOT)
     let rel = (p) => path.relative(FD_ROOT, p).replace(/\\/g, '/')
     //codeRel, 迴圈驗證之程式所在之資料夾(相對專案根; 本檔所在之夾): 安裝於專案後為 node_modules/w-trade-adaptivess/src/domain, 於套件夾內為 src/domain
     //  任務書據以寫明節點不得讀取之原始碼位置(與 verify.mjs 之禁區字樣相應)

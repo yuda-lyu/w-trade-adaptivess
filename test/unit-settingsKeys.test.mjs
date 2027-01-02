@@ -14,10 +14,14 @@ import { makeTmp, writeSynthLedger, makeTrainEvaluator, FD_ROOT } from './tools/
 import { makeSynthProject, runEntry } from './tools/synthProject.mjs'
 
 
-//設定檔之鍵名與初始化(規則 R-EV-65): 各節有不認得之鍵 ⇒ 拒絕(訊息只列認得之鍵名); 初始化遇壞掉之設定檔 ⇒ 拒絕、不寫任何檔; 只有換行不同之檔不改寫
+//設定檔之鍵名與初始化(規則 R-EV-65): 各節有不認得之鍵 ⇒ 拒絕(訊息列認得之鍵名, 並指出第一個不認得之鍵〔限 32 字元以內之識別字〕, 不帶值); 初始化遇壞掉之設定檔 ⇒ 拒絕、不寫任何檔; 只有換行不同之檔不改寫
 //  各案標 [紅] 者於改前之 src 失敗; 標 [對照] 者改前改後皆通過
 
+//SECRET, 不認得之鍵(識別字 ⇒ 訊息指出); VALUE, 其值(一律不出現於訊息)
 let SECRET = 'mySecretKey9x7'
+let VALUE = 'valueText5q8'
+//keysMsg, 不認得之鍵之訊息(ks 為認得之鍵名; key 為所指出之鍵, null = 不指出)
+let keysMsg = (where, ks, key = SECRET) => `invalid ${where}: must only have keys ${ks}${key === null ? '' : ` (unknown key: ${key})`}`
 let clone = (o) => JSON.parse(JSON.stringify(o))
 let refSt = () => JSON.parse(fs.readFileSync(path.join(FD_ROOT, 'settings.json'), 'utf8'))
 let throwsMsg = (fn, msg, name) => assert.throws(fn, (err) => {
@@ -79,16 +83,16 @@ describe('設定檔各節不認得之鍵', function () {
         t.cleanup()
     })
 
-    it('[紅] settingsKeysCheck: 每一節放入不認得之鍵 ⇒ 拋 invalid settings.<節>: must only have keys <認得之鍵>(不含輸入之鍵與值); 各節之鍵表與人工所列者相同', () => {
+    it('[紅] settingsKeysCheck: 每一節放入不認得之鍵 ⇒ 拋 invalid settings.<節>: must only have keys <認得之鍵> (unknown key: <該鍵>)(只指出第一個 32 字元以內之識別字, 不含值); 各節之鍵表與人工所列者相同', () => {
         for (let [at, ks] of Object.entries(KEYS_WANT)) {
-            throwsMsg(() => settingsKeysCheck(setAt({}, at, SECRET, SECRET), 'settings.'), `invalid settings.${at}: must only have keys ${ks}`, at)
+            throwsMsg(() => settingsKeysCheck(setAt({}, at, SECRET, VALUE), 'settings.'), keysMsg(`settings.${at}`, ks), at)
             //認得之鍵(值任意; 值由各取用處檢查)⇒ 不拋
             for (let k of ks.split(', ')) {
                 assert.doesNotThrow(() => settingsKeysCheck(setAt({}, at, k, null), 'settings.'), `${at}.${k}`)
             }
         }
         //前綴未給 ⇒ 節名不帶前綴
-        throwsMsg(() => settingsKeysCheck({ dispatch: { zz: 1 } }), 'invalid dispatch: must only have keys skillsRoot, envFile', '未給前綴')
+        throwsMsg(() => settingsKeysCheck({ dispatch: { zz: 1 } }), keysMsg('dispatch', 'skillsRoot, envFile', 'zz'), '未給前綴')
         //鑑別前提: 鍵表之每一個有下一層之節皆已列於上表
         let nested = []
         let walk = (tree, at) => {
@@ -101,6 +105,29 @@ describe('設定檔各節不認得之鍵', function () {
         }
         walk(SETTINGS_KEYS, [])
         assert.deepEqual(nested.sort(), Object.keys(KEYS_WANT).sort())
+    })
+
+    it('不認得之鍵逾 32 字元或含識別字以外之字元 ⇒ 鍵名不出現於訊息; 值一律不出現; 有多個者只看第一個(其後者不指出)', () => {
+        let long = 'k'.repeat(33)
+        let hidden = [long, 'sk-live-5q8', 'my key 5q8', 'https://u:pw5q8@host', 'a/dir5q8', '5q8abc', '鍵名5q8', 'a\u{1b}[31m5q8', '']
+        let value = { inner: VALUE, [VALUE]: 1 }
+        for (let [at, ks] of Object.entries(KEYS_WANT)) {
+            for (let k of hidden) {
+                throwsMsg(() => settingsKeysCheck(setAt({}, at, k, value), 'settings.'), keysMsg(`settings.${at}`, ks, null), `${at} ${JSON.stringify(k)}`)
+            }
+        }
+        //邊界: 恰 32 字元之識別字 ⇒ 指出; 首字元為 $ 或底線者亦為識別字
+        for (let k of ['k'.repeat(32), '$a5', '_a5']) {
+            throwsMsg(() => settingsKeysCheck(setAt({}, 'records', k, VALUE), 'settings.'), keysMsg('settings.records', KEYS_WANT.records, k), k)
+        }
+        //多個: 依物件之鍵序取第一個不認得者(認得之鍵不計); 第一個不可指出 ⇒ 不改指其後者
+        let dis = (o) => () => settingsKeysCheck({ dispatch: o }, 'settings.')
+        throwsMsg(dis({ envFile: '.env', zz: 1, yy: 2 }), keysMsg('settings.dispatch', KEYS_WANT.dispatch, 'zz'), '第一個')
+        throwsMsg(dis({ 'sk-live-5q8': 1, 'zz': 2 }), keysMsg('settings.dispatch', KEYS_WANT.dispatch, null), '第一個不可指出')
+        //直接給設定物件之入口(訊息同出一處): 各走一次
+        throwsMsg(() => evalScoreOf({ [long]: VALUE }, 'score'), keysMsg('score', KEYS_WANT.score, null), 'evalScoreOf')
+        throwsMsg(() => backtestCfg({ backtest: { grade: { 'sk-live-5q8': VALUE } } }), keysMsg('backtest.grade', KEYS_WANT['backtest.grade'], null), 'backtestCfg')
+        throwsMsg(() => normUnit({ rule: { stepSize: 0.001, minQty: 0.001, minNotional: 5 }, buffer: 0.1, uIni: 1000, [long]: VALUE }, 'unit'), keysMsg('unit', KEYS_WANT['source.unit'], null), 'normUnit')
     })
 
     it('[對照] 參考設定、最外層之自有欄、agents 與 rsi.budget 之內容、不是物件之節 ⇒ 不拋', () => {
@@ -116,8 +143,8 @@ describe('設定檔各節不認得之鍵', function () {
             fs.writeFileSync(fp, JSON.stringify(setAt(clone(st), at, key, 987654)), 'utf8')
             let r = runEntry(root, ['src', 'cli', 'rsi.mjs'], ['--mode', 'board'])
             assert.equal(r.status, 2, r.out.join('\n') + r.err)
-            assert.deepEqual(r.out, [`ERROR invalid settings.${at}: must only have keys ${KEYS_WANT[at]}`])
-            assert(!(r.out.join('') + r.err).includes('987654') && !r.out.join('').includes(`${key},`), '不回顯輸入之鍵與值')
+            assert.deepEqual(r.out, [`ERROR ${keysMsg(`settings.${at}`, KEYS_WANT[at], key)}`])
+            assert(!(r.out.join('') + r.err).includes('987654'), '不回顯輸入之值')
             assert.equal(fs.existsSync(path.join(root, 'rsi', 'ARMS_BOARD.md')), false, '未寫看板')
         }
         fs.writeFileSync(fp, JSON.stringify(st), 'utf8')
@@ -130,29 +157,29 @@ describe('設定檔各節不認得之鍵', function () {
         let { root, st } = makeSynthProject(t.dir, 'pjApi')
         assert(root)
         let inj = () => ({ dispatch: async () => ({ ok: false }), gate: null, catalogFile: path.join(root, 'cx.json') })
-        throwsMsg(() => makeProject(setAt({ ...st, rsi: { ...st.rsi } }, 'rsi', SECRET, 1), inj()), `invalid settings.rsi: must only have keys ${KEYS_WANT.rsi}`, 'makeProject rsi')
-        throwsMsg(() => makeProject({ ...st, eval: { ...st.eval, [SECRET]: 1 } }, inj()), `invalid settings.eval: must only have keys ${KEYS_WANT.eval}`, 'makeProject eval')
+        throwsMsg(() => makeProject(setAt({ ...st, rsi: { ...st.rsi } }, 'rsi', SECRET, 1), inj()), keysMsg('settings.rsi', KEYS_WANT.rsi), 'makeProject rsi')
+        throwsMsg(() => makeProject({ ...st, eval: { ...st.eval, [SECRET]: 1 } }, inj()), keysMsg('settings.eval', KEYS_WANT.eval), 'makeProject eval')
         assert.doesNotThrow(() => makeProject(st, inj()), '對照')
         //checkEvalSettings: 帳本之 meta 無效者亦檢鍵名
         for (let meta of [null, { time0: '2020-01-01T00:00:00', barHours: 4 }]) {
-            throwsMsg(() => checkEvalSettings({ ...st, periods: { ...st.periods, [SECRET]: 1 } }, meta), `invalid periods: must only have keys ${KEYS_WANT.periods}`, 'checkEvalSettings')
+            throwsMsg(() => checkEvalSettings({ ...st, periods: { ...st.periods, [SECRET]: 1 } }, meta), keysMsg('periods', KEYS_WANT.periods), 'checkEvalSettings')
         }
         //對照: 設定沒有 eval 與 score 節 ⇒ 各值取預設, 不拋(亦非原生 TypeError)
         let periods = { train: { start: '2020-01-01T00:00:00', end: '2020-07-01T00:00:00' }, backtest: { start: '2020-07-01T00:00:00', end: '2021-01-01T00:00:00' } }
         assert.doesNotThrow(() => checkEvalSettings({ periods }, { time0: '2020-01-01T00:00:00', barHours: 24 }), '沒有 eval 節')
-        throwsMsg(() => evalScoreOf({ [SECRET]: 1 }, 'score'), `invalid score: must only have keys ${KEYS_WANT.score}`, 'evalScoreOf')
-        throwsMsg(() => evalScoreOf({ ladder1: { [SECRET]: 1 } }, 'score'), `invalid score.ladder1: must only have keys ${KEYS_WANT['score.ladder1']}`, 'evalScoreOf ladder1')
-        throwsMsg(() => evalLimitsOf({ limits: { [SECRET]: 1 } }, 'eval'), `invalid eval.limits: must only have keys ${KEYS_WANT['eval.limits']}`, 'evalLimitsOf')
+        throwsMsg(() => evalScoreOf({ [SECRET]: 1 }, 'score'), keysMsg('score', KEYS_WANT.score), 'evalScoreOf')
+        throwsMsg(() => evalScoreOf({ ladder1: { [SECRET]: 1 } }, 'score'), keysMsg('score.ladder1', KEYS_WANT['score.ladder1']), 'evalScoreOf ladder1')
+        throwsMsg(() => evalLimitsOf({ limits: { [SECRET]: 1 } }, 'eval'), keysMsg('eval.limits', KEYS_WANT['eval.limits']), 'evalLimitsOf')
         for (let at of ['backtest', 'backtest.rule', 'backtest.grade']) {
-            throwsMsg(() => backtestCfg(setAt({}, at, SECRET, 1)), `invalid ${at}: must only have keys ${KEYS_WANT[at]}`, at)
+            throwsMsg(() => backtestCfg(setAt({}, at, SECRET, 1)), keysMsg(at, KEYS_WANT[at]), at)
         }
         let dir = path.join(t.dir, 'led')
         writeSynthLedger(dir, { n: 20, nBars: 1200, seed: 3 })
-        throwsMsg(() => makeTrainEvaluator(loadLedger(dir), { cadenceDays: 7, [SECRET]: 1 }), `invalid cfg: must only have keys ${KEYS_WANT.eval}`, 'makeEvaluator')
+        throwsMsg(() => makeTrainEvaluator(loadLedger(dir), { cadenceDays: 7, [SECRET]: 1 }), keysMsg('cfg', KEYS_WANT.eval), 'makeEvaluator')
         let unit = { rule: { stepSize: 0.001, minQty: 0.001, minNotional: 5 }, buffer: 0.1, uIni: 1000 }
         assert.doesNotThrow(() => normUnit(unit, 'unit'), '對照')
-        throwsMsg(() => normUnit({ ...unit, [SECRET]: 1 }, 'unit'), 'invalid unit: must only have keys rule, buffer, uIni', 'unit')
-        throwsMsg(() => normUnit({ ...unit, rule: { ...unit.rule, [SECRET]: 1 } }, 'unit'), 'invalid unit.rule: must only have keys stepSize, minQty, minNotional, asOf, source', 'unit.rule')
+        throwsMsg(() => normUnit({ ...unit, [SECRET]: 1 }, 'unit'), keysMsg('unit', KEYS_WANT['source.unit']), 'unit')
+        throwsMsg(() => normUnit({ ...unit, rule: { ...unit.rule, [SECRET]: 1 } }, 'unit'), keysMsg('unit.rule', KEYS_WANT['source.unit.rule']), 'unit.rule')
     })
 
     it('[紅] 直接呼叫 makeEvaluator、evalScoreOf、scoreOf: eval 與 score 之每一層有不認得之鍵 ⇒ 拒絕(原: eval.limits、score.sideFlow 及其下層之未知鍵不檢查, 拼錯者以預設執行); scoreOf 無評估結果者亦同', () => {
@@ -167,8 +194,8 @@ describe('設定檔各節不認得之鍵', function () {
             }
             nOf[sec]++
             //sub, 該節之物件(只含一個不認得之鍵); under, 訊息之節名(以呼叫端之物件名稱起首)
-            let sub = setAt({}, at, SECRET, SECRET)[sec]
-            let msg = (who) => `invalid ${[who, ...rest].join('.')}: must only have keys ${ks}`
+            let sub = setAt({}, at, SECRET, VALUE)[sec]
+            let msg = (who) => keysMsg([who, ...rest].join('.'), ks)
             if (sec === 'eval') {
                 throwsMsg(() => evalCfgNumsOf(sub), msg('eval'), `evalCfgNumsOf ${at}`)
                 throwsMsg(() => makeTrainEvaluator(L, { cadenceDays: 7, ...sub }), msg('cfg'), `makeEvaluator ${at}`)
@@ -182,7 +209,7 @@ describe('設定檔各節不認得之鍵', function () {
         }
         assert.deepEqual(nOf, { eval: 3, score: 6 }, '鑑別前提: 兩節之各層皆走到')
         //硬上限之未知鍵與無效值: 無評估結果者亦先檢查(原: 先回傳而不看設定)
-        throwsMsg(() => scoreOf(null, { limits: { [SECRET]: 1 } }), `invalid eval.limits: must only have keys ${KEYS_WANT['eval.limits']}`, 'limits 未知鍵')
+        throwsMsg(() => scoreOf(null, { limits: { [SECRET]: 1 } }), keysMsg('eval.limits', KEYS_WANT['eval.limits']), 'limits 未知鍵')
         throwsMsg(() => scoreOf(null, { limits: { peakHold: 'x' } }), 'invalid eval.limits.peakHold: must be a non-negative number', 'limits 無效值')
         throwsMsg(() => scoreOf(null, { score: { ladder1: { S: 'x' } } }), 'invalid score.ladder1.S: must be a finite number', 'score 無效值')
     })
@@ -278,7 +305,7 @@ describe('初始化(initProject)與既有之設定檔', function () {
     it('[紅] 既有設定有不認得之鍵、期間或求解窗給了而不是時間字串 ⇒ 拋錯、不寫任何檔(原: 靜默改寫參考版之日期或略去日期)', () => {
         let T = 'must be a time string YYYY-MM-DDTHH:mm:ss (no milliseconds and no time zone)'
         let cases = [
-            [(s) => setAt(s, 'eval', SECRET, 1), `invalid settings.eval: must only have keys ${KEYS_WANT.eval}`],
+            [(s) => setAt(s, 'eval', SECRET, 1), keysMsg('settings.eval', KEYS_WANT.eval)],
             ...[['periods.train', 'start'], ['periods.train', 'end'], ['periods.backtest', 'start'], ['periods.backtest', 'end'], ['periods', 'holdoutFrom'], ['eval.fitEnd', 'long'], ['eval.fitEnd', 'short']]
                 .flatMap(([at, k]) => ['', 20220701, '2022-07-01', '2022-07-01T00:00:00.000'].map((v) => [(s) => setAt(s, at, k, v), `invalid ${at}.${k}: ${T}`])),
         ]

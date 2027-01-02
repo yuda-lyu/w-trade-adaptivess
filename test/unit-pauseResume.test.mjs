@@ -515,10 +515,10 @@ module.exports = {
             let r = spawnSync(process.execPath, [...pre, path.join(FD_ROOT, 'src', 'cli', 'rsi.mjs'), ...args], { cwd: t.dir, env: envOf(dir, env), windowsHide: true, encoding: 'utf8', timeout: MS_CHILD })
             return { status: r.status, out: `${r.stdout}\n${r.stderr}`, ...readOut(dir) }
         }
-        //存活之他行程(模擬「持有者判為存活」或「重開機後 pid 被重用」): 只等待、不寫任何檔;本 describe 結束時一律結束並回驗
+        //存活之他行程(模擬「持有者判為存活」或「重開機後 pid 被重用」): 只等待(時長須逾 MS_CHILD, 否則子行程較慢時它已先結束)、不寫任何檔;本 describe 結束時一律結束並回驗
         let sleepers = []
         let sleeper = async () => {
-            let p = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { windowsHide: true, stdio: 'ignore' })
+            let p = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { windowsHide: true, stdio: 'ignore' })
             sleepers.push(p)
             await new Promise((resolve, reject) => {
                 p.once('spawn', resolve)
@@ -567,13 +567,16 @@ module.exports = {
             let p = spawn(process.execPath, [path.join(FD_ROOT, 'src', 'cli', 'rsi.mjs'), '--mode', 'round'], { cwd: t.dir, env: envOf(dir, { QSTUB_HANG_AT: '2' }), windowsHide: true, stdio: 'ignore' })
             let exited = new Promise((resolve) => p.on('exit', resolve))
             let t0 = Date.now()
-            while (!readOut(dir).calls.some((c) => c.hang) && Date.now() - t0 < MS_CHILD) {
+            //等到派工紀錄出現懸置之一列, 或行程已結束(不必等滿上限即可判定前提不成立)
+            while (!readOut(dir).calls.some((c) => c.hang) && !hasExited(p) && Date.now() - t0 < MS_CHILD) {
                 await new Promise((resolve) => setTimeout(resolve, 200))
             }
             let c0 = readOut(dir).calls
-            assert.ok(c0.some((c) => c.hang), '前提: 第 2 個節點已開始')
-            spawnSync('taskkill', ['/T', '/F', '/PID', String(p.pid)], { windowsHide: true })
+            let code = p.exitCode
+            //先結束行程再斷言: 前提不成立時亦不留下行程
+            await killProc(p)
             await exited
+            assert.ok(c0.some((c) => c.hang), `前提: 第 2 個節點已開始(行程之離開碼 ${code}, null 為仍在跑)`)
             assert.ok(hasExited(p), '前提: 被殺之行程已不在')
             return { done1: c0.filter((c) => c.fn === 'node' && !c.hang).map((c) => c.id), hung: c0.find((c) => c.hang).id }
         }

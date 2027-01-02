@@ -2,6 +2,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { createRequire } from 'module'
+import fsGetAbsPath from 'wsemi/src/fsGetAbsPath.mjs'
 import genDiagStreamMasker from 'wsemi/src/genDiagStreamMasker.mjs'
 import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
@@ -72,15 +73,19 @@ let errTextOf = (e, secrets, opt) => {
 //  讀到非空之清單才留用; 空清單(派工套件載不入、金鑰檔讀不了〔readEnvFile 對不存在之檔回 {}, 與空檔無從分辨〕)不留用 ⇒ 下次呼叫重讀(長時間之行程內, 一次讀不到不致使其後整個行程都不辨認金鑰)
 //  讀不到時只剩 maskDiagText 之內建樣式(網址帳密、Bearer、憑證鍵值對)照遮 —— 清單所列之金鑰此時無從辨認(已知限制); 永不拋(失敗之路徑不得再因遮罩而失敗)
 //  opt: { skillsRoot, envFile, inject: { wda } }(同 makeDispatch; 無效者視為未給); 回 (e, opt) → 字串, opt 同 errTextOf 之第三引數
+//  讀檔在其後 ⇒ 兩個路徑於建立當下即轉為絕對(規則 R-PKG-18): 其間行程改變工作目錄者, 否則讀不到金鑰清單而使金鑰不被遮罩; 以 rdOf 讀取(不拋)
 let makeErrText = (opt) => {
     let secrets = []
+    let rd = rdOf(opt)
+    let skillsRoot = fsGetAbsPath(rd('skillsRoot', undefined, () => true))
+    let envFile = fsGetAbsPath(rd('envFile', undefined, () => true))
     return (e, o) => {
         if (secrets.length === 0) {
             try {
                 let ov = isPlain(opt) ? opt : {}
                 let inject = isPlain(ov.inject) ? ov.inject : {}
-                let wda = inject.wda || createRequire(import.meta.url)(path.join(String(ov.skillsRoot), 'node_modules', 'w-dispatch-ai'))
-                let env = ov.envFile && fs.existsSync(ov.envFile) ? wda.readEnvFile(ov.envFile) : {}
+                let wda = inject.wda || createRequire(import.meta.url)(path.join(String(skillsRoot), 'node_modules', 'w-dispatch-ai'))
+                let env = envFile && fs.existsSync(envFile) ? wda.readEnvFile(envFile) : {}
                 secrets = secretsOfWda(wda, env)
             }
             catch (err) {}
@@ -355,7 +360,7 @@ let goPickOf = (wda, decs, hots) => {
  * @param {Object} opt.agents 輸入各角色設定,agents.<role> 為 { kind: 'opencode', id, variant, timeoutMin, quotaMaxPercent, fallback } 或 { kind: 'claude', model, effort, timeoutMin } 或 { kind: 'codex', model, effort, timeoutMin, quotaMaxPercent } 或 { kind: 'antigravity', model, timeoutMin, quotaMaxPercent };agents.node 另可帶 mix(同 fallback 之形之陣列);quotaMaxPercent 為該角色之用量守門百分比(優先於 maxPercent;大於 100 表示不以用量守門,被限流者仍不派)
  * @param {String} opt.skillsRoot 輸入 w-dispatch-ai 所在之技能根路徑(其 node_modules 內須有 w-dispatch-ai)
  * @param {String} [opt.envFile] 輸入金鑰環境檔路徑
- * @param {String} [opt.cwd] 輸入子程序工作路徑(codex 之可寫之工作根、antigravity 之工作區)
+ * @param {String} [opt.cwd] 輸入子程序工作路徑(codex 之可寫之工作根、antigravity 之工作區);相對路徑以建立當下之工作目錄定案(skillsRoot、envFile 亦同;各次派工之 logFile 以呼叫當下定案)
  * @param {Number} [opt.maxPercent=95] 輸入訂閱之用量守門百分比,任一視窗達此值即不派該條目(由 fallback 接手),非有限數取預設,預設95
  * @param {Object} [opt.inject] 輸入測試用之替身:{ wda(派工套件之替身;須含 orderGoKeys、agyGroupsOf、splitKeys 三函數), now(時鐘函數,回毫秒;codex、antigravity 之用量快取之計時,未給用 Date.now) }
  * @returns {Function} 回傳 async (role, { prompt, tag, logFile, slot }) → { ok, error, agent, quota, tried, ... } 之派工函數;該 role 未設定時回傳 ok 為 false;quota 為 true 表示鏈上每一家皆因額度而未能完成;agent 為 { kind, model, variant }(opencode)或 { kind, model, effort }(claude、codex;antigravity 之 effort 為 null)
@@ -376,7 +381,9 @@ let makeDispatch = (opt) => {
     //cwd(agent 之工作根: 其下 edit / write / bash 皆放行)給了而非非空字串 ⇒ 拋(安全相關; 不靜默取行程之工作目錄)
     let cwd = strOpt(rdOf(ov), 'cwd', undefined)
     let { envFile, maxPercent = 95 } = ov
-    let wda = inject.wda || createRequire(import.meta.url)(path.join(skillsRoot, 'node_modules', 'w-dispatch-ai'))
+    //相對路徑以建立當下之工作目錄定案(規則 R-PKG-18): 派工在其後; cwd 為 agent 可寫之工作根, 行程改變工作目錄不得使其指到他處。skillsRoot 須為絕對才是路徑(相對者被 require 當成套件名)
+    cwd = fsGetAbsPath(cwd)
+    let wda = inject.wda || createRequire(import.meta.url)(path.join(fsGetAbsPath(skillsRoot), 'node_modules', 'w-dispatch-ai'))
     //派工套件之純函數(orderGoKeys、agyGroupsOf、splitKeys; inject.wda 亦同)須在, 否則同步拋固定訊息(先於讀金鑰檔; 見 wdaPureCheck)
     wdaPureCheck(wda)
     let env = envFile && fs.existsSync(envFile) ? wda.readEnvFile(envFile) : {}
@@ -573,6 +580,8 @@ let makeDispatch = (opt) => {
         if (!cfg) {
             return { ok: false, error: `settings.agents.${role} 未設定`, agent: {} }
         }
+        //紀錄檔於派工期間逐塊附寫 ⇒ 相對路徑以呼叫當下定案(規則 R-PKG-18)
+        o = { ...o, logFile: fsGetAbsPath(o.logFile) }
         //混用(節點): o.slot 為非負整數 i 且 i < mix.length ⇒ mix[i] 排在鏈首; 未給、無效或超出者不用 mix(鏈與既有相同)
         let mix = Array.isArray(cfg.mix) ? cfg.mix : []
         let slot = Number.isSafeInteger(o.slot) && o.slot >= 0 ? o.slot : null
@@ -662,7 +671,7 @@ let checkQuota = async (opt) => {
     let probe = boolOpt(rdOf(o), 'probe', false)
     let probeTimeoutMs = numOr(o.probeTimeoutMs, 'timerMs', 60000)
     let { envFile, maxPercent = 95 } = o
-    let wda = inject.wda || createRequire(import.meta.url)(path.join(skillsRoot, 'node_modules', 'w-dispatch-ai'))
+    let wda = inject.wda || createRequire(import.meta.url)(path.join(fsGetAbsPath(skillsRoot), 'node_modules', 'w-dispatch-ai'))
     //派工套件之純函數須在, 否則 reject 固定訊息(先於讀金鑰檔與任何查詢; 不經下方每列之 fail-open; 見 wdaPureCheck)
     wdaPureCheck(wda)
     let env = envFile && fs.existsSync(envFile) ? wda.readEnvFile(envFile) : {}

@@ -732,7 +732,7 @@ let M = [
     ['AW07', 'src/domain/verify.mjs', [['.matchAll(/\\b[0-9a-f]{8,16}\\b/g)) {\n        let hit = (ids || [])', '.matchAll(/\\b[0-9a-f]{8,12}\\b/g)) {\n        let hit = (ids || [])']], ['unit-scanAllowWork']], //完整 id(16 碼)不算指名
     ['AW08', 'src/domain/verify.mjs', [["`${direction.claim || ''} ${direction.rationale || ''} ${direction.expect || ''}`.matchAll(/\\b", "`${direction.rationale || ''} ${direction.expect || ''}`.matchAll(/\\b"]], ['unit-scanAllowWork']], //指名只看依據與預期(不看主張)
     ['AW09', 'src/domain/verify.mjs', [["`${direction.rationale || ''} ${direction.expect || ''}`.matchAll(new RegExp(", "`${direction.claim || ''} ${direction.rationale || ''} ${direction.expect || ''}`.matchAll(new RegExp("]], ['unit-scanAllowWork']], //方向內之工作夾亦看主張
-    ['AW10', 'src/domain/verify.mjs', [["let base = String(workRel).replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')", 'let base = String(workRel)']], ['unit-scanAllowWork']], //工作夾之根之字元不當字面(「.」當萬用字元)
+    ['AW10', 'src/domain/verify.mjs', [['let base = escRe(workRel)', 'let base = String(workRel)']], ['unit-scanAllowWork']], //工作夾之根之字元不當字面(「.」當萬用字元)
     ['AW11', 'src/tools/scanCheck.mjs', [['let allowWork = allowWorkOf(d, { workRel, ids })', 'let allowWork = allowWorkOf(d, { workRel, ids: [] })']], ['unit-scanAllowWork']], //scanCheck 不認方向指名之節點(修前之現象)
     ['AW12', 'src/tools/scanCheck.mjs', [["let workRel = path.relative(root, workRoot).replace(/\\\\/g, '/')", 'let workRel = path.relative(root, workRoot)']], ['unit-scanAllowWork']], //scanCheck 之工作夾之根不轉為 /
     ['AW13', 'src/domain/domain.mjs', [['let allowWork = allowWorkOf(d, { workRel, ids })', 'let allowWork = allowWorkOf(d, { workRel, ids: [] })']], ['unit-scanAllowWork']], //重掃不認方向指名之節點
@@ -913,7 +913,7 @@ let M = [
     ['EX24', 'src/tools/fakeRound.mjs', [[".filter((n) => !Pj.exposureOf(n).blocked)", ""]], ['unit-fakeRound'], 'equiv'], //假輪次之預期之底不排除曝險者(假審計之樹無曝險之成品 ⇒ 此變異於該樹等價, 預期存活; 補位之底排除曝險者由 unit-exposure 之真樹案覆蓋)
     ['EX25', 'src/domain/domain.mjs', [["            hm = evalHintsAll(records.listNodeDocs(), st.records.workDir)", "            hm = evalHintsTwo(records.listNodeDocs(), st.records.workDir)"]], ['unit-exposure']], //--mode validate 之重掃不含側別曝險之一條(排程第 591 項之主控另加之專用案; 與兩條提示同一個判定之入口)
     ['EX26', 'src/domain/domain.mjs', [["let hs = hm ? (hm.get(d.nodeId) || []) : old.filter(isEvalHint)", "let hs = hm ? (hm.get(d.nodeId) || []) : old.filter(isTwoHint)"]], ['unit-exposure']], //重掃時判定之入口拋錯 ⇒ 既有之曝險提示被清掉(排程第 591 項之主控另加)
-    ['SR01', 'src/domain/sideRead.mjs', [["let r = sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : null", "let r = sxy / Math.sqrt(sxx * syy)"]], ['unit-sideRead']], //變異數為 0 者不回 null
+    ['SR01', 'src/domain/sideRead.mjs', [["let r = Number.isNaN(rw) ? null : rw", "let r = rw"]], ['unit-sideRead']], //任一欄全部相同者不回 null
     ['SR02', 'src/domain/sideRead.mjs', [["if (seen.has(k)) {", "if (false) {"]], ['unit-sideRead']], //同選集指紋者重複計
     ['SR03', 'src/domain/sideRead.mjs', [["if (xs.length < cfg.minNodes) {", "if (xs.length <= cfg.minNodes) {"]], ['unit-sideRead']], //恰為下限者不列
     ['SR04', 'src/domain/sideRead.mjs', [["Math.abs(r) >= cfg.corrAbs", "Math.abs(r) > cfg.corrAbs"]], ['unit-sideRead']], //相關恰為門檻者不警示
@@ -1487,7 +1487,7 @@ let M = [
     ['IN65', 'src/cli/build.mjs', [["ho !== undefined && ho !== null && !istime(ho)", "ho !== undefined && ho !== null && typeof ho !== 'string'"]], ['unit-inputGates']], //只核對型別
     ['IN66', 'src/cli/launch.mjs', [["/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name)", "/^[A-Za-z0-9._-]{1,64}$/.test(name)"]], ['unit-inputGates']],
     ['IN67', 'src/cli/launch.mjs', [[" || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name)", ""]], ['unit-inputGates']],
-    ['IN68', 'src/cli/launch.mjs', [["if (!(fs.existsSync(FD_ROOT) && fs.statSync(FD_ROOT).isDirectory())) {", "if (false) {"]], ['unit-inputGates']],
+    ['IN68', 'src/cli/launch.mjs', [["if (!fsIsFolder(FD_ROOT, { followLink: true })) {", "if (false) {"]], ['unit-inputGates']],
     //  禁區字樣之來源(verify.mjs)、rankBy、backtest 之布林與節
     ['IN70', 'src/domain/verify.mjs', [["    if (!Array.isArray(items)) {\n        throw badInput(where, 'an array of { pattern, label }')", "    if (false) {\n        throw badInput(where, 'an array of { pattern, label }')"]], ['unit-inputGates']],
     ['IN71', 'src/domain/verify.mjs', [["typeof x.label === 'string' && x.label.trim() !== '' &&", "typeof x.label === 'string' &&"]], ['unit-inputGates']],
@@ -1984,14 +1984,14 @@ let M = [
     ['DT10', 'src/domain/archiveDocs.mjs', [["|| todayTW()).replaceAll", "|| new Date().toISOString().slice(0, 10)).replaceAll"]], ['unit-dateTZ']], //未給者取 UTC 日期
     ['DT11', 'src/arsi/dayTW.mjs', [["return day || s.slice(0, 10)", "return day"]], ['unit-dateTZ']], //非時刻之已存值不照原字串
     ['DT12', 'src/arsi/dayTW.mjs', [["Number.isFinite(ms) ? date2dayTZ(ms, TZ_DOC) : ''", "date2dayTZ(ms, TZ_DOC)"]], ['unit-dateTZ']], //不限毫秒數(數字字串與 Date 亦換算)
-    ['DT13', 'src/arsi/dayTW.mjs', [["istimeTZ(s) || istimemsTZ(s)", "istimeTZ(s)"]], ['unit-dateTZ']], //三位毫秒之帶時區時刻(toISOString)不換算
-    ['DT14', 'src/arsi/dayTW.mjs', [["istimeTZ(s) || istimemsTZ(s)", "/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(s)"]], ['unit-dateTZ']], //只比寫法而不核對日曆(2 月 30 日、24 時滾動)
+    ['DT13', 'src/arsi/dayTW.mjs', [["timeTZ2ms(s)", "timeTZ2ms(s.includes('.') ? '' : s)"]], ['unit-dateTZ']], //三位毫秒之帶時區時刻(toISOString)不換算
+    ['DT14', 'src/arsi/dayTW.mjs', [["timeTZ2ms(s)", "Date.parse(/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(s) ? s : '')"]], ['unit-dateTZ']], //只比寫法而不核對日曆(2 月 30 日、24 時滾動)
     ['DT15', 'src/domain/archiveDocs.mjs', [["(v instanceof Date ? dayTWOfMs(v.getTime()) : '')", "(v instanceof Date ? dayTWOfMs(v.getTime()) && dayTWOfMs(v.getTime()) : '')"]], ['unit-dateTZ']], //抽出日期取兩次(檢測之值非使用之值)
-    ['DT16', 'src/arsi/dayTW.mjs', [["istimeTZ(s) || istimemsTZ(s)", "istimemsTZ(s)"]], ['unit-dateTZ']], //無小數秒之帶時區時刻不換算
-    ['DT17', 'src/arsi/dayTW.mjs', [["istimeTZ(s) || istimemsTZ(s)", "istimeTZ(s) || istimemsTZ(s) || s.length === 19"]], ['unit-dateTZ']], //無時區之字串依主機時區換算
+    ['DT16', 'src/arsi/dayTW.mjs', [["timeTZ2ms(s)", "timeTZ2ms(s.includes('.') ? s : '')"]], ['unit-dateTZ']], //無小數秒之帶時區時刻不換算
+    ['DT17', 'src/arsi/dayTW.mjs', [["timeTZ2ms(s)", "s.length === 19 ? Date.parse(s) : timeTZ2ms(s)"]], ['unit-dateTZ']], //無時區之字串依主機時區換算
     ['DT18', 'src/arsi/dayTW.mjs', [["date2dayTZ(ms, TZ_DOC)", "date2dayTZ(ms, '+08:00')"]], ['unit-dateTZ']], //指定時點回到固定 +08:00(只在歷史偏移之年代與正確者不同)
-    ['DT19', 'src/arsi/dayTW.mjs', [["istimeTZ(s) || istimemsTZ(s)", "istimeTZ(s) || /\\.\\d{1,3}(?:Z|[+-]\\d{2}:\\d{2})$/.test(s)"]], ['unit-dateTZ']], //一、二位之小數秒亦換算
-    ['DT20', 'src/arsi/dayTW.mjs', [["istimeTZ(s) || istimemsTZ(s)", "istimeTZ(s) || /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}(?:Z|[+-]\\d{2}:\\d{2})$/.test(s)"]], ['unit-dateTZ']], //三位毫秒者只比寫法而不核對日曆
+    ['DT19', 'src/arsi/dayTW.mjs', [["timeTZ2ms(s)", "/\\.\\d{1,3}(?:Z|[+-]\\d{2}:\\d{2})$/.test(s) ? Date.parse(s) : timeTZ2ms(s)"]], ['unit-dateTZ']], //一、二位之小數秒亦換算
+    ['DT20', 'src/arsi/dayTW.mjs', [["timeTZ2ms(s)", "/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}(?:Z|[+-]\\d{2}:\\d{2})$/.test(s) ? Date.parse(s) : timeTZ2ms(s)"]], ['unit-dateTZ']], //三位毫秒者只比寫法而不核對日曆
     //── 節點之混用與新 kind(codex、antigravity; README〈節點之混用〉; 測試 unit-dispatchMix)──
     ['MX01', 'src/arsi/dispatchers.mjs', [["let head = slot !== null && slot < mix.length ? [mix[slot]] : []", "let head = slot !== null && slot <= mix.length ? [mix[slot]] : []"]], ['unit-dispatchMix']], //序號之界(超出者之鏈首為不存在之條目)
     ['MX02', 'src/arsi/dispatchers.mjs', [["let head = slot !== null && slot < mix.length ? [mix[slot]] : []", "let head = slot !== null && slot < mix.length ? [mix[0]] : []"]], ['unit-dispatchMix']], //序號不對應(恆取 mix[0])
@@ -2375,6 +2375,59 @@ let M = [
     ['WR33', 'src/domain/domain.mjs', [["if (!(Array.isArray(items) && items.length > 0)) {", "if (!(items && items.length > 0)) {"]], ['unit-rsiCliArgs']], //字串與類陣列物件當成清單
     ['WR34', 'src/domain/domain.mjs', [["            if (!Number.isInteger(it.index)) {\n                return { ok: false, why: `第 ${i + 1} 筆之 index", "            if (false) {\n                return { ok: false, why: `第 ${i + 1} 筆之 index"]], ['unit-rsiCliArgs']], //無 index 者之訊息帶 undefined
     ['WR35', 'src/domain/domain.mjs', [["stateError = cutText((getErrorMessage(err) || 'Error')", "stateError = cutText((getErrorMessage(err) || '')"]], ['unit-fillRevise']], //無訊息之寫檔失敗當成已寫入
+    //── 改用共用函數之站點(R-BT-15、R-REC-49、R-REC-50、R-REC-59、R-PKG-13、R-PKG-16)──
+    ['CU01', 'src/cli/backtest.mjs', [["(a.length === 0 || a.every((v) => v === a[0]) ? 0 :", "(a.length === 0 ? 0 :"]], ['unit-backtestGrade']], //參照各抽全部相同者以捨入殘值為標準差
+    ['CU02', 'src/domain/backtestGrade.mjs', [["let pUpper = (z) => jStat.normal.cdf(-z, 0, 1)", "let pUpper = (z) => jStat.normal.cdf(-z, 0, 1) + 3e-8"]], ['unit-backtestGrade']], //上尾機率有 1e-8 級之誤差(分界附近之等級不同)
+    ['CU03', 'src/domain/sideRead.mjs', [["let r = Number.isNaN(rw) ? null : rw", "let mx = xs.reduce((s, x) => s + x.longRatio, 0) / n\n    let r = xs.every((x) => x.longRatio === mx) ? null : (Number.isNaN(rw) ? 0 : rw)"]], ['unit-sideRead']], //以平均判全部相同(平均有捨入者判不出)
+    ['CU04', 'src/domain/rankCompare.mjs', [["return Number.isNaN(r) ? null : r", "return r"]], ['unit-gaugeDual']], //任一組全部同值者回 NaN
+    ['CU05', 'src/arsi/cutText.mjs', [["cutText(strOneline(s), n)", "cutText(String(s).replace(/\\s+/g, ' '), n)"]], ['unit-cutText']], //不去頭尾空白, 非字串轉成文字
+    ['CU06', 'src/arsi/cutText.mjs', [["cutText(strOneline(s), n)", "strOneline(cutText(s, n))"]], ['unit-cutText']], //先截才壓成單行
+    ['CU07', 'src/domain/domain.mjs', [["if (iseint(pid, { use: 'int32', min: 1 }) && pid !== process.pid", "if (pid !== process.pid"]], ['unit-fillRevise']], //行程代號無效之暫存檔被清除
+    ['CU08', 'src/domain/domain.mjs', [["chkFsResult(fsRenameFileSafe(fpOut, postfitFileOf(st.rsi.root, id), { overwrite: true }), 'can not write postfit result file')", "fs.renameSync(fpOut, postfitFileOf(st.rsi.root, id))"]], ['unit-fillRevise']], //目標被短暫占用即失敗, 訊息帶路徑
+    ['CU09', 'src/domain/domain.mjs', [["chkFsResult(fsRenameFileSafe(fpOut, postfitFileOf(st.rsi.root, id), { overwrite: true }), 'can not write postfit result file')", "fsRenameFileSafe(fpOut, postfitFileOf(st.rsi.root, id), { overwrite: true })"]], ['unit-fillRevise']], //改名失敗當成已寫成
+    ['CU10', 'src/arsi/files.mjs', [["state: r.state === 'missing' ? 'missing' : 'broken'", "state: r.error.code === 'ENOENT' ? 'missing' : 'broken'"]], ['unit-fileIO']], //上層不是資料夾者當成檔在而讀不成
+    ['CU11', 'src/domain/domain.mjs', [["        if (r.state === 'missing') {\n            return null", "        if (r.error && r.error.code === 'ENOENT') {\n            return null"]], ['unit-fileIO']], //輪之開結判定: 同上
+    ['CU12', 'src/domain/domain.mjs', [["let why = r.state === 'corrupt' ?", "let why = r.state !== 'missing' ?"]], ['unit-fileIO']], //輪之開結判定: 讀不到者說成損毀
+    ['CU13', 'src/cli/launch.mjs', [["fsIsFolder(FD_ROOT, { followLink: true })", "fsIsFolder(FD_ROOT)"]], ['unit-inputGates']], //專案根為連結者拒收
+    ['CU14', 'src/arsi/runner.mjs', [["name === '' || name === 'mainthread' ? null : name", "name === '' ? null : name"]], ['unit-runLock']], //Linux 上讀不到執行檔名者當成他程式而接手
+    ['CU15', 'src/arsi/runner.mjs', [["name === '' || name === 'mainthread' ? null : name", "name === 'mainthread' ? null : name"]], ['unit-runLock']], //名稱為空者當成他程式而接手
+    ['CU16', 'src/arsi/runner.mjs', [["execProcessList({ useSync: true, timeout: PROC_NAME_TIMEOUT_MS })", "execProcessList({ useSync: true })"]], ['unit-runLock']], //查行程名稱不帶本庫之時限
+    ['CU17', 'src/arsi/runner.mjs', [[".find((x) => x.pid === pid)", ".find((x) => x.pid !== pid)"]], ['unit-runLock']], //取到他行程之名稱
+    ['CU18', 'src/arsi/runner.mjs', [[".replace(/^\\u{FEFF}/u, '')", ""]], ['unit-run']], //事件檔檔首之 BOM 不去除
+    ['CU19', 'src/arsi/records.mjs', [[", note: '上呈' }", " }"]], ['unit-mdOutput']], //提案帳之 note 類以英文鍵名顯示
+    ['CU20', 'src/arsi/records.mjs', [["`${ol(x.arm)} `", "`${x.arm} `"]], ['unit-mdOutput']], //提案之臂 id 不去頭尾空白
+    //── 相對路徑於呼叫當下定案(LP 系列; R-PKG-18)──
+    ['LP01', 'src/arsi/toolbox.mjs', [["    dir = fsGetAbsPath(dir)\n", ""]], ['unit-latePath']],
+    ['LP02', 'src/arsi/toolbox.mjs', [["    baselineFile = fsGetAbsPath(baselineFile)\n", ""]], ['unit-latePath']],
+    ['LP03', 'src/arsi/records.mjs', [["    nodeDir = fsGetAbsPath(nodeDir)\n", ""]], ['unit-latePath']],
+    ['LP04', 'src/arsi/records.mjs', [["    dreamDir = fsGetAbsPath(dreamDir)\n", ""]], ['unit-latePath']],
+    ['LP05', 'src/arsi/records.mjs', [["    trashDir = fsGetAbsPath(trashDir)\n", ""]], ['unit-latePath']],
+    ['LP06', 'src/arsi/runner.mjs', [["    fpLock = fsGetAbsPath(fpLock)\n", ""]], ['unit-latePath']],
+    ['LP07', 'src/arsi/arsi.mjs', [["let workRoot = fsGetAbsPath(workDir)", "let workRoot = workDir"]], ['unit-latePath']],
+    ['LP08', 'src/arsi/arsi.mjs', [["    runningDir = fsGetAbsPath(runningDir)\n", ""]], ['unit-latePath']],
+    ['LP09', 'src/arsi/dispatchers.mjs', [["let skillsRoot = fsGetAbsPath(rd('skillsRoot', undefined, () => true))", "let skillsRoot = rd('skillsRoot', undefined, () => true)"]], ['unit-latePath']],
+    ['LP10', 'src/arsi/dispatchers.mjs', [["let envFile = fsGetAbsPath(rd('envFile', undefined, () => true))", "let envFile = rd('envFile', undefined, () => true)"]], ['unit-latePath']],
+    ['LP11', 'src/arsi/dispatchers.mjs', [["    cwd = fsGetAbsPath(cwd)\n", ""]], ['unit-latePath']],
+    ['LP12', 'src/arsi/dispatchers.mjs', [["logFile: fsGetAbsPath(o.logFile)", "logFile: o.logFile"]], ['unit-latePath']],
+    ['LP13', 'src/arsi/dispatchers.mjs', [["path.join(fsGetAbsPath(skillsRoot), ", "path.join(skillsRoot, ", true]], ['unit-latePath']], //相對之技能根以套件檔之位置解析
+    ['LP14', 'src/arsi/waitEnd.mjs', [["    fpEvents = fsGetAbsPath(fpEvents)\n", ""]], ['unit-latePath']],
+    ['LP15', 'src/arsi/waitEnd.mjs', [["    fpLock = fsGetAbsPath(fpLock)\n", ""]], ['unit-runLock']],
+    ['LP16', 'src/eval/ledgerBuild.mjs', [["    libraryRoot = fsGetAbsPath(libraryRoot)\n", ""]], ['unit-latePath']],
+    ['LP17', 'src/eval/ledgerBuild.mjs', [["    outDir = fsGetAbsPath(outDir)\n", ""]], ['unit-latePath']],
+    ['LP18', 'src/eval/ledgerBuild.mjs', [["    seriesDir = fsGetAbsPath(seriesDir)\n", ""]], ['unit-latePath']],
+    ['LP19', 'src/WTradeAdaptivess.mjs', [["let fd = fsGetAbsPath(dir)", "let fd = dir"]], ['unit-latePath']],
+    ['LP20', 'src/domain/domain.mjs', [["    st = absSettingsOf(st)\n", ""]], ['unit-latePath']],
+    ['LP21', 'src/domain/domain.mjs', [["let fpCatalogOut = fsGetAbsPath(inject.catalogFile)", "let fpCatalogOut = inject.catalogFile"]], ['unit-latePath']],
+    ['LP22', 'src/domain/pickStore.mjs', [["let fdRoot = fsGetAbsPath(st.FD_ROOT)", "let fdRoot = st.FD_ROOT"]], ['unit-latePath']],
+    ['LP23', 'src/domain/pickStore.mjs', [["    st = absSettingsOf(st)\n", ""]], ['unit-latePath']],
+    ['LP24', 'src/domain/texts.mjs', [["    st = absSettingsOf(st)\n", ""]], ['unit-latePath']],
+    ['LP25', 'src/domain/texts.mjs', [["    FD_ROOT = fsGetAbsPath(FD_ROOT)\n", ""]], ['unit-latePath']],
+    ['LP26', 'src/domain/verify.mjs', [["    st = absSettingsOf(st)\n", ""]], ['unit-latePath']],
+    ['LP27', 'src/domain/verify.mjs', [["    FD_ROOT = fsGetAbsPath(FD_ROOT)\n", ""]], ['unit-latePath']],
+    ['LP28', 'src/domain/verify.mjs', [["        workDir = fsGetAbsPath(workDir)\n", ""]], ['unit-latePath']],
+    ['LP29', 'src/cfg.mjs', [["eval: ['ledgerDir'], rsi: ['root'],", "eval: [], rsi: ['root'],"]], ['unit-latePath']],
+    ['LP30', 'src/cfg.mjs', [["backtest: ['privateRoot', 'ledgerDir', 'resultDir'] }", "backtest: [] }"]], ['unit-latePath']],
+    ['LP31', 'src/cfg.mjs', [["        if (ks.length) {\n            r = {", "        if (keys.length) {\n            r = {"]], ['unit-latePath']], //各路徑皆為絕對者亦回複本
 ]
 
 let args = process.argv.slice(2)

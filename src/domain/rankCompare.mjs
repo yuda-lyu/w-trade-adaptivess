@@ -1,3 +1,6 @@
+import rollingCorr from 'w-statistic/src/rollingCorr.mjs'
+
+
 //量尺之主鍵改為挑選內容時對名次之影響之估法(規則 R-REC-49; 純函數; 唯讀): 供主控於設定 rsi.rankBy 之前讀出兩種次序之差
 //  rows 之每列 { id, key, content, exposure }: key = 排序鍵(rankKeyOf), content = 挑選內容(contentOf 之 v), exposure = 是否為側別曝險(布林)
 //  呼叫端已取「可信、未被否決、有挑選內容之值、排序鍵為有限數值」之成品; 兩種次序:
@@ -20,20 +23,12 @@ let avgRanks = (vals) => {
     }
     return r
 }
-let pearson = (x, y) => {
-    let n = x.length
-    let mx = x.reduce((a, b) => a + b, 0) / n
-    let my = y.reduce((a, b) => a + b, 0) / n
-    let sxy = 0
-    let sxx = 0
-    let syy = 0
-    for (let i = 0; i < n; i++) {
-        sxy += (x[i] - mx) * (y[i] - my)
-        sxx += (x[i] - mx) ** 2
-        syy += (y[i] - my) ** 2
-    }
-    return sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : null
+//corrOf, 兩組數(等長, 至少 2 個)之相關係數(w-statistic rollingCorr; 窗 = 全長 ⇒ 取末值; 夾於 [-1, 1]); 任一組全部相同者回 null
+let corrOf = (x, y) => {
+    let r = rollingCorr(x, y, { window: x.length })[x.length - 1]
+    return Number.isNaN(r) ? null : r
 }
+//kendallB, Kendall τ-b(w-statistic 無此函數)
 let kendallB = (x, y) => {
     let c = 0
     let d = 0
@@ -84,7 +79,7 @@ let rankCompareOf = (rows, { k = 10 } = {}) => {
     let topC = byContent.slice(0, kk)
     let inC = new Set(topC.map((x) => x.id))
     let n = xs.length
-    let spearman = n >= 2 ? pearson(avgRanks(xs.map((x) => x.key)), avgRanks(xs.map((x) => x.content))) : null
+    let spearman = n >= 2 ? corrOf(avgRanks(xs.map((x) => x.key)), avgRanks(xs.map((x) => x.content))) : null
     let kendall = n >= 2 ? kendallB(xs.map((x) => x.key), xs.map((x) => x.content)) : null
     return {
         n,

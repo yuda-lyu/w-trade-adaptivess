@@ -234,11 +234,8 @@ let refSettingsOf = (text, h) => {
 //  原: 讀不到即當成沒有設定 ⇒ 以每根 4 小時產出合約與進入檔, 與設定檔原意不符而無任何提示
 let SETTINGS_MSG = 'invalid settings.json: must be a readable JSON file with an object (fix or remove settings.json in the project root)'
 let projStOf = (fp) => {
-    if (!fs.existsSync(fp)) {
-        return null
-    }
     let r = fsReadJson(fp)
-    if (r.error && r.error.code === 'ENOENT') {
+    if (r.state === 'missing') {
         return null
     }
     if (r.error || !isPlainObj(r.success)) {

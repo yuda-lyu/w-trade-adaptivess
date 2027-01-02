@@ -343,7 +343,7 @@ describe('範圍參數: 評估(evalPolicy 之 opt、cfg.fitEnd、L.endBar)', fun
         for (let side of ['long', 'short']) {
             throwsMsg(() => makeTrainEvaluator(L, { ...CFG, fitEnd: { [side]: '' } }), `invalid cfg.fitEnd.${side}: ${G}`, side)
         }
-        throwsMsg(() => makeTrainEvaluator(L, { ...CFG, fitEnd: { lnog: L.meta.time0 } }), 'invalid cfg.fitEnd: must only have keys long, short', '拼錯')
+        throwsMsg(() => makeTrainEvaluator(L, { ...CFG, fitEnd: { lnog: L.meta.time0 } }), 'invalid cfg.fitEnd: must only have keys long, short (unknown key: lnog)', '拼錯')
         for (let v of ['2022-07-01T00:00:00', 1, true, []]) {
             throwsMsg(() => makeTrainEvaluator(L, { ...CFG, fitEnd: v }), 'invalid cfg.fitEnd: must be an object', nameOf(v))
         }

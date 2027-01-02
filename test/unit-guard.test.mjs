@@ -221,7 +221,7 @@ describe('守門:架構邊界', function () {
             }
         }
         //範圍未壞: 代表之呼叫點皆被找到(脫離式之包裝與其字串內之呼叫、子行程之共用函數、測試內之呼叫)
-        for (let [f, k] of [['src/cli/launch.mjs', 2], ['src/domain/proc.mjs', 1], ['src/arsi/runner.mjs', 1], ['test/unit-package.test.mjs', 2]]) {
+        for (let [f, k] of [['src/cli/launch.mjs', 2], ['src/domain/proc.mjs', 1], ['test/unit-package.test.mjs', 2]]) {
             assert((seen[f] || 0) >= k, `${f} 應掃到至少 ${k} 處呼叫, 實得 ${seen[f] || 0}`)
         }
     })

@@ -262,6 +262,11 @@ describe('建帳本之外部序列(buildLedger 之 seriesDir)', function () {
         let meta = await buildLedger({ libraryRoot: lib, keyOhlc: 'SYM_4hr', endTime: END, outDir: path.join(t.dir, 'noDir'), seriesDir: path.join(t.dir, 'nonexistent'), log: (s) => lines.push(String(s)) })
         assert.deepEqual(meta.seriesNames, [])
         assert(lines.some((s) => s.includes('不存在')), `應註明 seriesDir 不存在: ${lines.join(' | ')}`)
+        //完成之一列帶策略數、核對之母數與帳本鍵
+        let done = lines.find((s) => s.startsWith('帳本完成: ')) || ''
+        for (let x of [`策略 ${meta.nStrategies},`, `/${meta.check.compared},`, `鍵 ${meta.key},`]) {
+            assert(done.includes(x), `${x} 不在: ${done}`)
+        }
         fs.mkdirSync(path.join(t.dir, 'emptyDir'), { recursive: true })
         let meta2 = await buildLedger({ libraryRoot: lib, keyOhlc: 'SYM_4hr', endTime: END, outDir: path.join(t.dir, 'emptyOut'), seriesDir: path.join(t.dir, 'emptyDir'), log })
         assert.deepEqual(meta2.seriesNames, [])

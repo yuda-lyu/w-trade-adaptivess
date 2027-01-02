@@ -1,11 +1,12 @@
 import fs from 'fs'
 import path from 'path'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
+import fsGetAbsPath from 'wsemi/src/fsGetAbsPath.mjs'
 import fsWriteBufferAtomic from 'wsemi/src/fsWriteBufferAtomic.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import mdTable from 'wsemi/src/mdTable.mjs'
 import strOneline from 'wsemi/src/strOneline.mjs'
-import { readJson } from '../cfg.mjs'
+import { readJson, absSettingsOf } from '../cfg.mjs'
 import { writeTextReq, readDocOrNull } from '../arsi/files.mjs'
 import { loadPick } from '../eval/pickLoader.mjs'
 import { timePOf } from '../eval/score.mjs'
@@ -15,7 +16,7 @@ import { postfitInfoOf, memberInfoOf, FILL_DIR } from './fillPlan.mjs'
 import { pickHashOf, evaluatorFpOf, readFill } from './fillKeys.mjs'
 import { recentDiagOf } from './diagRead.mjs'
 import { phaseCountOf, phaseText, phaseCountOfAll } from './factsText.mjs'
-import { cutText } from '../arsi/cutText.mjs'
+import { cutLine } from '../arsi/cutText.mjs'
 
 //共同儲存「自適應挑選策略」區(規則 R-REC-25): <狀態根>/picks/
 //  目的: 各節點(探索與驗證皆含)交付之挑選模組統一歸檔 —— 程式碼之逐位複本 + 由迴圈以同一評估器重跑所得之回測期績效與必要之欄位,
@@ -170,7 +171,7 @@ let crossOf = (file) => {
 }
 
 let num = (v, d = 2) => (typeof v === 'number' && Number.isFinite(v) ? Number(v.toFixed(d)) : null)
-let clip = (s, n) => (typeof s === 'string' && s.trim() ? cutText(s.trim().replace(/\s+/g, ' '), n) : null)
+let clip = (s, n) => cutLine(s, n) || null //非字串或只有空白者 null
 let WRITE_MSG = 'can not write shared store file'
 
 //writeStore, 寫入共同儲存區之一檔(write 為實際之寫入): 寫不成 ⇒ 先印一列檔名(拋出者為固定訊息, 看不出是哪一檔; 只印檔名與節點, 不印路徑)再拋原錯誤
@@ -452,7 +453,7 @@ let readmeText = (storeRel, n, asOf, crossOn = false, fillOn = false, hoFrom = n
  * 儲存區之檔寫不成者先印一列檔名(不含路徑),再拋 can not write shared store file(系統錯誤者帶 code)
  * 入口與每個節點載入後亦比對受保護之內建物件(成品之延後執行之程式、前次更新留下之改動皆於寫檔前偵測); 其他載入錯誤(靜態檢查未過、匯入失敗)不中止: 該策略之 meta 為 null、仍收錄
  *
- * @param {Object} st 輸入設定物件(getSettings 之結果),讀取 st.records.nodeDir、st.records.workDir、st.records.dreamDir、st.rsi.root、st.FD_ROOT
+ * @param {Object} st 輸入設定物件(getSettings 之結果),讀取 st.records.nodeDir、st.records.workDir、st.records.dreamDir、st.rsi.root、st.FD_ROOT(相對路徑以呼叫當下之工作目錄定案)
  * @returns {Promise<Object>} 回傳 { dir, n, copied, skipped, holdoutSigned, cross }:儲存區路徑、策略數、新複製之程式碼數、略過清單(各帶原因;含讀不成之節點文件、做夢文件與 _holdout.json 之檔名)、已有保留期正負號之數量、其他標的之正負號之統計(無 _cross.json 為 null;有而形狀不合為 { invalid: true, signed: 0, ignored: 0 };可用為 { invalid: false, signed, ignored }:至少有一個號之策略數、區內策略之檔內不是號而被忽略之值之數)
  * @example
  * let r = await buildPickStore(st)
@@ -460,8 +461,12 @@ let readmeText = (storeRel, n, asOf, crossOn = false, fillOn = false, hoFrom = n
 let buildPickStore = async (st) => {
     //入口比對(規則 R-EV-35 ②): 本行程之內建物件已被改者(前次更新載入之成品所改, 迴圈行程不因此終止)不再更新 —— 無候選、各候選皆於載入前被拒者亦然
     assertIntrinsics('pick-store', ABORT_NOTE)
+    //相對路徑以呼叫當下之工作目錄定案(規則 R-PKG-18): 載入各成品為非同步, 其間行程改變工作目錄不影響讀寫之位置; 回傳之 dir 維持所給之形式(dirGiven)
+    let dirGiven = path.join(st.rsi.root, 'picks')
+    let fdRoot = fsGetAbsPath(st.FD_ROOT)
+    st = absSettingsOf(st)
     let dir = path.join(st.rsi.root, 'picks')
-    let rel = (p) => (p ? path.relative(st.FD_ROOT, p).replace(/\\/g, '/') : '')
+    let rel = (p) => (p ? path.relative(fdRoot, p).replace(/\\/g, '/') : '')
     let storeRel = rel(dir)
     let skipped = []
     //讀不成之文件不得靜默少列: 檔名併入略過清單(節點文件、所讀之做夢文件〔家族名〕、保留期之正負號檔)
@@ -567,7 +572,7 @@ let buildPickStore = async (st) => {
     putTop('README.md', phSub(readmeText(storeRel, items.length, hoAsOf, !!cr, fillOn, st.periods && typeof st.periods.holdoutFrom === 'string' && st.periods.holdoutFrom ? st.periods.holdoutFrom.slice(0, 10) : null, memberOn), nPh))
     //cross: 無 _cross.json ⇒ null; 有而形狀不合 ⇒ { invalid: true, signed: 0, ignored: 0 }(總表不列其欄); 可用 ⇒ { invalid: false, signed〔至少有一個號之策略數〕, ignored〔區內策略之檔內不是號而被忽略之值之數〕}
     let cross = !crExists ? null : (cr ? { invalid: false, signed: cr.signed(), ignored: cr.ignored() } : { invalid: true, signed: 0, ignored: 0 })
-    return { dir, n: items.length, copied, skipped, holdoutSigned: items.filter((x) => x.holdout.perf !== null).length, cross }
+    return { dir: dirGiven, n: items.length, copied, skipped, holdoutSigned: items.filter((x) => x.holdout.perf !== null).length, cross }
 }
 
 export { buildPickStore, infoOf, familyMap, crossOf, extRowOf, FIELD_DEFS, COLUMNS, CROSS_FIELD_DEFS, CROSS_COLUMNS, SCHEMA }

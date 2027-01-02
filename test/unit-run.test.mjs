@@ -162,6 +162,16 @@ describe('runner:單一執行之鎖與事件檔', function () {
         assert(evs.every((e) => /^\d{4}-\d{2}-\d{2}T/.test(e.at)))
     })
 
+    it('readEvents:檔首之 BOM 略過 ⇒ 第一列照讀(連續失敗之計數含之);只去一個,列中與其後各列之 U+FEFF 不動', () => {
+        let fp = path.join(t.dir, 'bom.jsonl')
+        let bad = (i) => JSON.stringify({ event: 'round-done', ok: false, i })
+        fs.writeFileSync(fp, `\u{FEFF}${bad(1)}\n${bad(2)}\n`)
+        assert.deepEqual(readEvents(fp).map((e) => e.i), [1, 2])
+        assert.equal(trailingFailures(readEvents(fp)), 2)
+        fs.writeFileSync(fp, `\u{FEFF}${JSON.stringify({ event: 'a\u{FEFF}b' })}\n\u{FEFF}${bad(2)}\n${bad(3)}\n`)
+        assert.deepEqual(readEvents(fp).map((e) => e.event), ['a\u{FEFF}b', 'round-done'], '第二列之列首帶 U+FEFF 者為壞列')
+    })
+
     it('trailingFailures:自末尾往前數連續失敗之輪(round-done 而 ok 為 false、或 run-failed);未啟動與起訖事件不計也不打斷;遇成功之一輪即止', () => {
         let ok = { event: 'round-done', ok: true }
         let bad = { event: 'round-done', ok: false }

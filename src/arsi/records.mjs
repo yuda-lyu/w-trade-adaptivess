@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import fsGetAbsPath from 'wsemi/src/fsGetAbsPath.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import mdCodeBlock from 'wsemi/src/mdCodeBlock.mjs'
 import mdQuote from 'wsemi/src/mdQuote.mjs'
@@ -182,7 +183,8 @@ let armKeyOf = (arms) => (Array.isArray(arms) ? [...new Set(arms)].sort().join('
  * @type {Array}
  */
 let ARM_KINDS = ['new', 'layer', 'revise', 'retire']
-let ARM_LABELS = { new: '新臂', layer: '新層', revise: '修訂', retire: '停用' }
+//ARM_LABELS, 提案類別之顯示文字; note 不在 ARM_KINDS(節點與做夢文件不收), 為引擎提案帳所收之其他類別, 列帳時以此顯示
+let ARM_LABELS = { new: '新臂', layer: '新層', revise: '修訂', retire: '停用', note: '上呈' }
 
 let isStr = (x) => typeof x === 'string'
 let isArr = (x) => Array.isArray(x)
@@ -229,8 +231,9 @@ let checkArmProposals = (xs, where) => {
     })
     return e
 }
-//armProposalLine, 一筆提案之單行文字(節點文件、做夢文件、提案帳共用); 各值為 agent 所寫, 可含換行 ⇒ 併為一行
-let armProposalLine = (x) => strOneline(`〔${ARM_LABELS[x.kind] || x.kind}〕${x.arm ? `${x.arm} ` : ''}${x.title ? `${x.title}` : ''}${x.layer ? `(層:${x.layer})` : ''}:${x.mechanism}${x.boundary ? `;與既有臂之界線:${x.boundary}` : ''}${x.evidence ? `(依據:${x.evidence})` : ''}${isArr(x.sources) && x.sources.length ? `(出處:${x.sources.join('、')})` : ''}`)
+//armProposalLine, 一筆提案之單行文字(節點文件、做夢文件、提案帳共用); 各值為 agent 所寫, 可含換行與頭尾空白 ⇒ 逐欄併為一行並去頭尾空白(ol), 欄與標點之間不留空白; 與引擎提案帳之列同形
+let ol = (v) => strOneline(String(v))
+let armProposalLine = (x) => strOneline(`〔${ARM_LABELS[x.kind] || x.kind}〕${x.arm ? `${ol(x.arm)} ` : ''}${x.title ? ol(x.title) : ''}${x.layer ? `(層:${ol(x.layer)})` : ''}:${ol(x.mechanism)}${x.boundary ? `;與既有臂之界線:${ol(x.boundary)}` : ''}${x.evidence ? `(依據:${ol(x.evidence)})` : ''}${isArr(x.sources) && x.sources.length ? `(出處:${x.sources.map(ol).join('、')})` : ''}`)
 
 //agent 交付之節點文件部分(plan / code / results / conclusion)之檢核 ⇒ 問題清單(空 = 合格)
 /**
@@ -926,6 +929,8 @@ let roundName = (r) => `r${String(r).padStart(3, '0')}`
  * 寫入皆先寫同夾暫存檔再改名:JSON 正本寫不成拋固定訊息(原檔內容不變);Markdown 只供閱讀,寫不成者記入 opt.log 而不拋。讀取時無檔回 null;檔在而讀不成(讀不到、非 JSON 或內容不是物件)者亦回 null(列表略過),並經 opt.log 每檔記一次。
  * 讀後會寫入同一份文件者,須以 getNodeDoc(id, { strict: true })、getDreamDoc(r, { strict: true }) 讀取:無檔照回 null,檔在而讀不成者經 opt.log 記檔名後拋固定訊息 can not read node document、can not read dream document(錯誤帶 transient: true),不當成沒有文件而以新內容覆寫。
  *
+ * 各資料夾給相對路徑者,以建立當下之工作目錄定案,其後行程改變工作目錄不影響讀寫之位置;回傳之 paths 與 removeNodeDoc 回傳之路徑維持所給之形式。
+ *
  * @param {Object} opt 輸入設定物件
  * @param {String} opt.nodeDir 輸入節點文件資料夾
  * @param {String} opt.dreamDir 輸入做夢文件資料夾
@@ -945,16 +950,23 @@ let createFileRecords = (opt) => {
     let dreamDir = strReq(o.dreamDir, 'opt.dreamDir')
     let trashDir = strOpt(rdOf(o), 'trashDir', undefined)
     let log = typeof o.log === 'function' ? o.log : () => {}
+    //相對路徑以建立當下之工作目錄定案(規則 R-PKG-18): 其後讀寫一律用絕對路徑(paths), 行程改變工作目錄不影響去處; 對外之 paths 與 removeNodeDoc 之回傳維持使用端所給之形式(pathsGiven、trashGiven)
+    let pathsOf = (dn, dd) => ({
+        nodeJson: (id) => path.join(dn, `${id}.json`),
+        nodeMd: (id) => path.join(dn, `${id}.md`),
+        dreamJson: (r) => path.join(dd, `${roundName(r)}.json`),
+        dreamMd: (r) => path.join(dd, `${roundName(r)}.md`),
+    })
+    let pathsGiven = pathsOf(nodeDir, dreamDir)
+    let trashGiven = trashDir
+    nodeDir = fsGetAbsPath(nodeDir)
+    dreamDir = fsGetAbsPath(dreamDir)
+    trashDir = fsGetAbsPath(trashDir)
+    let paths = pathsOf(nodeDir, dreamDir)
     let ensure = () => {
         for (let d of [nodeDir, dreamDir, trashDir].filter(Boolean)) {
             fs.mkdirSync(d, { recursive: true })
         }
-    }
-    let paths = {
-        nodeJson: (id) => path.join(nodeDir, `${id}.json`),
-        nodeMd: (id) => path.join(nodeDir, `${id}.md`),
-        dreamJson: (r) => path.join(dreamDir, `${roundName(r)}.json`),
-        dreamMd: (r) => path.join(dreamDir, `${roundName(r)}.md`),
     }
     //壞檔(檔在而讀不成, 含內容不是物件)仍略過, 但須留下記錄: 靜默略過者, 該節點自看板、審計與做夢之範圍消失而無人知
     let told = new Set()
@@ -1001,9 +1013,9 @@ let createFileRecords = (opt) => {
         let moved = []
         for (let fp of [paths.nodeJson(id), paths.nodeMd(id)]) {
             if (fs.existsSync(fp)) {
-                let to = path.join(trashDir, `${new Date().toISOString().replace(/[:.]/g, '-')}_${path.basename(fp)}`)
-                fs.renameSync(fp, to)
-                moved.push(to)
+                let name = `${new Date().toISOString().replace(/[:.]/g, '-')}_${path.basename(fp)}`
+                fs.renameSync(fp, path.join(trashDir, name))
+                moved.push(path.join(trashGiven, name))
             }
         }
         if (moved.length) {
@@ -1023,7 +1035,7 @@ let createFileRecords = (opt) => {
         ensure()
         return fs.readdirSync(dreamDir).filter((f) => /^r\d+\.json$/.test(f)).map((f) => readJson(path.join(dreamDir, f))).filter(Boolean).sort((a, b) => a.round - b.round)
     }
-    return { paths, putNodeDoc, getNodeDoc, listNodeDocs, removeNodeDoc, putDreamDoc, getDreamDoc, listDreamDocs }
+    return { paths: pathsGiven, putNodeDoc, getNodeDoc, listNodeDocs, removeNodeDoc, putDreamDoc, getDreamDoc, listDreamDocs }
 }
 
 

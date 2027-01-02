@@ -280,6 +280,12 @@ describe('進入檔之拒跑:合成專案實跑(命令列程式與工具)', func
         assert(!fs.existsSync(path.join(root, 'sub')) && !fs.existsSync(path.join(root, 'prev')))
     })
 
+    it('tools/quota.mjs --all ⇒ 另印 Claude 訂閱之全部視窗(派工套件自所設之技能根載入)', () => {
+        let r = run(['tools', 'quota.mjs'], ['--all'], null)
+        assert.equal(r.status, 0, r.stdout + r.stderr)
+        assert(r.stdout.split('\n').some((l) => l.startsWith('Claude 訂閱之全部視窗:') && !l.includes('查詢失敗')), r.stdout)
+    })
+
     it('唯讀之模式與工具:帶角色與不帶者之輸出與離開碼逐字相同,專案夾不變(g_rsi 之 status / dry / frontier / fill --dry、只列出內容之工具、initProject --dry)', () => {
         let cases = [
             [['cli', 'rsi.mjs'], []],

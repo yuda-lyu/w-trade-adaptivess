@@ -8,6 +8,7 @@ import iseint from 'wsemi/src/iseint.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import istime from 'wsemi/src/istime.mjs'
 import fsReadJson from 'wsemi/src/fsReadJson.mjs'
+import fsGetAbsPath from 'wsemi/src/fsGetAbsPath.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
 import fsDeleteFileSafe from 'wsemi/src/fsDeleteFileSafe.mjs'
 import fsWriteTextAtomic from 'wsemi/src/fsWriteTextAtomic.mjs'
@@ -345,6 +346,11 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     }
     //基礎單位之設定(規則 R-EV-43): 先於讀任何檔檢查(不合者不耗時)
     let nu = normUnit(unit, 'unit')
+    //相對路徑以呼叫當下之工作目錄定案(規則 R-PKG-18): 其後之動態匯入須等待, 其間行程改變工作目錄不影響讀寫之位置; 帳本之 meta.libraryRoot 與各記錄維持所給之原字串(given)
+    let given = { libraryRoot, outDir, seriesDir }
+    libraryRoot = fsGetAbsPath(libraryRoot)
+    outDir = fsGetAbsPath(outDir)
+    seriesDir = fsGetAbsPath(seriesDir)
     //每根棒之名義之函數(回測套件之 calcBaseUnitQuantity): 給了 unit 才動態匯入 ⇒ 未給者不依賴之; 相依之回測套件不含此函數(或其所匯入之相依缺漏)者拋 invalid unit…(不留載入失敗之堆疊; 原錯誤保留於 err.cause)
     let unitNotionalOf = null
     if (nu) {
@@ -457,7 +463,7 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
     let stats = []
     if (seriesDir !== undefined && seriesDir !== null) {
         if (!fs.existsSync(seriesDir)) {
-            log(`注意: 外部序列夾不存在, 不建入外部序列: ${seriesDir}`)
+            log(`注意: 外部序列夾不存在, 不建入外部序列: ${given.seriesDir}`)
         }
         else {
             seriesNames = listJson(seriesDir, 'invalid seriesDir: must be a readable folder').filter((f) => !f.startsWith('_')).map((f) => f.slice(0, -5)).sort()
@@ -819,7 +825,7 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
         version: LEDGER_VERSION,
         key,
         builtAt: new Date().toISOString(),
-        libraryRoot,
+        libraryRoot: given.libraryRoot,
         keyOhlc,
         endTime,
         ...(hasStart ? { startTime } : {}),
@@ -851,7 +857,7 @@ let buildLedger = async ({ libraryRoot, keyOhlc, endTime, startTime = null, outD
         let tfs = strTruncate(String(JSON.stringify(chk.skippedFirst.t)), 40, { ellipsis: '' })
         log(`${chk.n === 0 ? 'WARN' : '注意:'} ${chk.skipped} 隻策略之求解窗起點(summary.timeOhlcStart)不在本帳本之棒上(帳本起點 ${time0}; 早於帳本起點者即帳本未涵蓋完整之求解窗, 或不在棒之開盤時間), 未納入一致性核對${chk.n === 0 ? '(全數略過 ⇒ 無一隻受核對)' : ''}; 第一個: ${chk.skippedFirst.f} 之 summary.timeOhlcStart = ${tfs}`)
     }
-    log(`帳本完成: 策略 ${ns}, 訂單 ${E.length}(未結 ${nUnsettled}), first-touch 表 ${kpFt.size}, 一致性 ${chk.same}/${chk.n}, 鍵 ${key}, ${meta.buildSec}s → ${outDir}`)
+    log(`帳本完成: 策略 ${ns}, 訂單 ${E.length}(未結 ${nUnsettled}), first-touch 表 ${kpFt.size}, 一致性 ${chk.same}/${chk.n}, 鍵 ${key}, ${meta.buildSec}s → ${given.outDir}`)
     return meta
 }
 

@@ -61,11 +61,16 @@ describe('全樹之側別讀數(sideRead.mjs;規則 R-REC-50)', function () {
         assert.strictEqual(sideReadOf(rows, sideReadCfgOf({ minNodes: 10 })), null)
         assert.equal(sideReadOf(rows, sideReadCfgOf({ minNodes: 9 })).n, 9)
         assert.strictEqual(sideReadOf(rows, null), null)
-        //變異數為 0 ⇒ r = null(不據以警示)
-        let flat = rowsOf(6, (i) => ({ longRatio: 0.5, mean: 10 + i, key: i }))
-        let sf = sideReadOf(flat, sideReadCfgOf({ minNodes: 5 }))
-        assert.strictEqual(sf.r, null)
-        assert.equal(sf.warn.corr, false)
+        //做多比例或七相位平均全部相同 ⇒ r = null(不據以警示; 文字為「—」): 含平均有捨入之值(0.55、0.62、12.34)
+        for (let [n, v, mean] of [[6, 0.5, null], [42, 0.62, null], [10, 0.55, null], [10, 0.55, 12.34], [42, 0.62, 12.34]]) {
+            let flat = rowsOf(n, (i) => ({ longRatio: v, mean: mean === null ? 10 + i : mean, key: i }))
+            let sf = sideReadOf(flat, sideReadCfgOf({ minNodes: 5 }))
+            assert.strictEqual(sf.r, null, `${n} 列 ${v} ${mean}`)
+            assert.equal(sf.warn.corr, false, `${n} 列 ${v} ${mean}`)
+            assert(sideReadTextOf(sf).line.includes('之相關 —;'), sideReadTextOf(sf).line)
+        }
+        let flatMean = sideReadOf(rowsOf(10, (i) => ({ longRatio: 0.3 + i * 0.01, mean: 0.1, key: i })), sideReadCfgOf({ minNodes: 5 }))
+        assert.deepEqual([flatMean.r, flatMean.warn.corr], [null, false], '七相位平均全部相同')
     })
 
     it('警示之邊界:|r| 恰為門檻者命中、略高之門檻不命中;前幾名之做多比例皆 ≤ lo(恰為 lo 者含)/ 皆 ≥ hi 者命中,有一列越過即不命中', () => {
